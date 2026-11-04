@@ -1,0 +1,257 @@
+import { describe, expect, it } from "vitest";
+import { Registry, Session, defineType, type Node, type RootSnapshot } from "./index";
+
+const page = defineType({
+  type: "test:page",
+  version: 1,
+  groups: [],
+  props: {},
+  slots: { main: { kind: "blocks", accept: { groups: ["block"] } } },
+  editor: { label: "ページ" },
+});
+const box = defineType({
+  type: "test:box",
+  version: 1,
+  groups: ["block"],
+  props: {},
+  slots: { body: { kind: "blocks", accept: { groups: ["block"] }, max: 2 } },
+  editor: { label: "箱" },
+});
+const text = defineType({
+  type: "test:text",
+  version: 1,
+  groups: ["block"],
+  props: {
+    text: { kind: "string", label: "本文", default: "" },
+    tone: {
+      kind: "enum",
+      label: "調子",
+      options: [
+        { value: "a", label: "A" },
+        { value: "b", label: "B" },
+      ],
+      default: "a",
+    },
+  },
+  slots: {},
+  editor: { label: "テキスト" },
+});
+const registry = new Registry([page, box, text]);
+
+function node(type: string, id: string, extra: Partial<Node> = {}): Node {
+  return { ...registry.createNode(type), id, ...extra };
+}
+
+function open(children: Node[] = []): Session {
+  const root = node("test:page", "root");
+  root.slots = { main: children };
+  const snapshot: RootSnapshot = { format: "tajushin/1", id: "p", kind: "page", revision: 3, node: root };
+  return new Session(registry, snapshot);
+}
+
+const ids = (s: Session, parent = "root", slot = "main") =>
+  (s.get(parent)?.slots?.[slot] ?? []).map((n) => n.id);
+
+describe("insert", () => {
+  it("after で位置を指して挿入し、undo で消える", () => {
+    const s = open([node("test:text", "a"), node("test:text", "c")]);
+    expect(s.apply({ ops: [{ op: "insert", parent: "root", slot: "main", after: "a", node: node("test:text", "b") }] }).ok).toBe(true);
+    expect(ids(s)).toEqual(["a", "b", "c"]);
+    s.undo();
+    expect(ids(s)).toEqual(["a", "c"]);
+    s.redo();
+    expect(ids(s)).toEqual(["a", "b", "c"]);
+  });
+
+  it("after: null は先頭", () => {
+    const s = open([node("test:text", "a")]);
+    s.apply({ ops: [{ op: "insert", parent: "root", slot: "main", after: null, node: node("test:text", "z") }] });
+    expect(ids(s)).toEqual(["z", "a"]);
+  });
+
+  it("挿入した Node は呼び出し側の値と切り離される", () => {
+    const s = open();
+    const n = node("test:text", "a");
+    s.apply({ ops: [{ op: "insert", parent: "root", slot: "main", after: null, node: n }] });
+    n.props.text = "changed";
+    expect(s.get("a")?.props.text).toBe("");
+  });
+
+  it("置けない型・存在しない Slot・max 超え・ID の重複を拒否する", () => {
+    const s = open([node("test:box", "box", { slots: { body: [node("test:text", "x"), node("test:text", "y")] } })]);
+    const cases = [
+      { parent: "root", slot: "main", node: node("test:page", "p2") },
+      { parent: "root", slot: "nope", node: node("test:text", "t1") },
+      { parent: "box", slot: "body", node: node("test:text", "t2") },
+      { parent: "root", slot: "main", node: node("test:text", "x") },
+    ];
+    for (const c of cases) {
+      const result = s.apply({ ops: [{ op: "insert", after: null, ...c }] });
+      expect(result.ok, JSON.stringify(c)).toBe(false);
+    }
+    expect(s.canUndo).toBe(false);
+  });
+
+  it("未登録の型や不正な props を含む部分木を拒否する", () => {
+    const s = open();
+    const unknown = { id: "u", type: "test:unknown", version: 1, props: {} };
+    const badProp = node("test:text", "b", { props: { text: 1 } });
+    expect(s.apply({ ops: [{ op: "insert", parent: "root", slot: "main", after: null, node: unknown }] }).ok).toBe(false);
+    expect(s.apply({ ops: [{ op: "insert", parent: "root", slot: "main", after: null, node: badProp }] }).ok).toBe(false);
+  });
+});
+
+describe("remove", () => {
+  it("部分木ごと消え、undo で元の位置に戻る", () => {
+    const s = open([
+      node("test:text", "a"),
+      node("test:box", "box", { slots: { body: [node("test:text", "inner")] } }),
+      node("test:text", "c"),
+    ]);
+    s.apply({ ops: [{ op: "remove", id: "box" }] });
+    expect(ids(s)).toEqual(["a", "c"]);
+    expect(s.get("inner")).toBeUndefined();
+    s.undo();
+    expect(ids(s)).toEqual(["a", "box", "c"]);
+    expect(s.locate("inner")?.parent).toBe("box");
+  });
+
+  it("ルートは消せない", () => {
+    expect(open().apply({ ops: [{ op: "remove", id: "root" }] }).ok).toBe(false);
+  });
+});
+
+describe("move", () => {
+  it("同じ Slot の中で並べ替え、undo で戻る", () => {
+    const s = open([node("test:text", "a"), node("test:text", "b"), node("test:text", "c")]);
+    s.apply({ ops: [{ op: "move", id: "a", parent: "root", slot: "main", after: "c" }] });
+    expect(ids(s)).toEqual(["b", "c", "a"]);
+    s.undo();
+    expect(ids(s)).toEqual(["a", "b", "c"]);
+  });
+
+  it("別の Slot へ移し、locate が新しい親を返す", () => {
+    const s = open([node("test:box", "box"), node("test:text", "a")]);
+    s.apply({ ops: [{ op: "move", id: "a", parent: "box", slot: "body", after: null }] });
+    expect(ids(s)).toEqual(["box"]);
+    expect(s.locate("a")).toMatchObject({ parent: "box", slot: "body", index: 0 });
+  });
+
+  it("自分の子孫の中へは動かせない", () => {
+    const s = open([node("test:box", "outer", { slots: { body: [node("test:box", "inner")] } })]);
+    expect(s.apply({ ops: [{ op: "move", id: "outer", parent: "inner", slot: "body", after: null }] }).ok).toBe(false);
+    expect(s.apply({ ops: [{ op: "move", id: "outer", parent: "outer", slot: "body", after: null }] }).ok).toBe(false);
+  });
+
+  it("同じ Slot の中の移動は max に数えない", () => {
+    const s = open([node("test:box", "box", { slots: { body: [node("test:text", "x"), node("test:text", "y")] } })]);
+    expect(s.apply({ ops: [{ op: "move", id: "x", parent: "box", slot: "body", after: "y" }] }).ok).toBe(true);
+    expect(ids(s, "box", "body")).toEqual(["y", "x"]);
+  });
+});
+
+describe("setProps", () => {
+  it("キー単位で変え、undo で元の値に戻る", () => {
+    const s = open([node("test:text", "a")]);
+    s.apply({ ops: [{ op: "setProps", id: "a", set: { text: "hello", tone: "b" } }] });
+    expect(s.get("a")?.props).toMatchObject({ text: "hello", tone: "b" });
+    s.undo();
+    expect(s.get("a")?.props).toMatchObject({ text: "", tone: "a" });
+  });
+
+  it("unset したキーは undo で戻る", () => {
+    const s = open([node("test:text", "a", { props: { text: "x", tone: "a" } })]);
+    s.apply({ ops: [{ op: "setProps", id: "a", unset: ["text"] }] });
+    expect(Object.hasOwn(s.get("a")!.props, "text")).toBe(false);
+    s.undo();
+    expect(s.get("a")?.props.text).toBe("x");
+  });
+
+  it("定義にないキー・型の合わない値・選択肢にない値を拒否する", () => {
+    const s = open([node("test:text", "a")]);
+    expect(s.apply({ ops: [{ op: "setProps", id: "a", set: { nope: "x" } }] }).ok).toBe(false);
+    expect(s.apply({ ops: [{ op: "setProps", id: "a", set: { text: 1 } }] }).ok).toBe(false);
+    expect(s.apply({ ops: [{ op: "setProps", id: "a", set: { tone: "c" } }] }).ok).toBe(false);
+  });
+});
+
+describe("Transaction", () => {
+  it("途中の Operation が失敗したら、それまでの変更も巻き戻す", () => {
+    const s = open([node("test:text", "a")]);
+    const result = s.apply({
+      ops: [
+        { op: "setProps", id: "a", set: { text: "changed" } },
+        { op: "insert", parent: "root", slot: "main", after: "a", node: node("test:text", "b") },
+        { op: "remove", id: "missing" },
+      ],
+    });
+    expect(result.ok).toBe(false);
+    expect(ids(s)).toEqual(["a"]);
+    expect(s.get("a")?.props.text).toBe("");
+    expect(s.dirty).toBe(false);
+  });
+
+  it("複数の Operation は 1 回の undo でまとめて戻る", () => {
+    const s = open([node("test:text", "a")]);
+    s.apply({
+      ops: [
+        { op: "insert", parent: "root", slot: "main", after: "a", node: node("test:text", "b") },
+        { op: "move", id: "a", parent: "root", slot: "main", after: "b" },
+      ],
+    });
+    expect(ids(s)).toEqual(["b", "a"]);
+    s.undo();
+    expect(ids(s)).toEqual(["a"]);
+  });
+});
+
+describe("履歴", () => {
+  it("同じ merge キーの連続は 1 つの undo になり、sealHistory で区切れる", () => {
+    const s = open([node("test:text", "a")]);
+    const type = (value: string) =>
+      s.apply({ ops: [{ op: "setProps", id: "a", set: { text: value } }], meta: { merge: "a:text" } });
+    type("h");
+    type("he");
+    type("hey");
+    s.sealHistory();
+    type("hey!");
+    s.undo();
+    expect(s.get("a")?.props.text).toBe("hey");
+    s.undo();
+    expect(s.get("a")?.props.text).toBe("");
+    expect(s.canUndo).toBe(false);
+  });
+
+  it("新しい変更で redo の履歴は消える", () => {
+    const s = open([node("test:text", "a")]);
+    s.apply({ ops: [{ op: "setProps", id: "a", set: { text: "1" } }] });
+    s.undo();
+    expect(s.canRedo).toBe(true);
+    s.apply({ ops: [{ op: "setProps", id: "a", set: { text: "2" } }] });
+    expect(s.canRedo).toBe(false);
+  });
+});
+
+describe("保存の状態", () => {
+  it("snapshot は revision を持ち、markSaved で dirty が解除される", () => {
+    const s = open([node("test:text", "a")]);
+    expect(s.dirty).toBe(false);
+    s.apply({ ops: [{ op: "setProps", id: "a", set: { text: "x" } }] });
+    expect(s.dirty).toBe(true);
+    expect(s.snapshot()).toMatchObject({ id: "p", revision: 3 });
+    s.markSaved(4);
+    expect(s.dirty).toBe(false);
+    expect(s.snapshot().revision).toBe(4);
+  });
+
+  it("未知の型の Node を含む Root も開け、そのまま保存できる", () => {
+    const unknown = { id: "u", type: "other:thing", version: 9, props: { x: 1 } };
+    const s = open([unknown]);
+    expect(s.snapshot().node.slots?.main?.[0]).toEqual(unknown);
+    expect(s.apply({ ops: [{ op: "setProps", id: "u", set: { x: 2 } }] }).ok).toBe(false);
+  });
+
+  it("ID が重複した Root は開けない", () => {
+    expect(() => open([node("test:text", "a"), node("test:text", "a")])).toThrow();
+  });
+});

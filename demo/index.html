@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>サンプルサイト</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <p class="site-title">サンプルサイト</p>
+      <nav class="site-nav">
+        <a href="/">ホーム</a>
+        <a href="#">お知らせ</a>
+        <a href="#">お問い合わせ</a>
+      </nav>
+      <button type="button" class="edit-button" id="tajushin-edit">編集</button>
+    </header>
+
+    <!-- tajushin が描く場所 -->
+    <main class="content" id="content"></main>
+
+    <footer class="site-footer">
+      tajushin 開発用デモ ・ <button type="button" id="reset-demo">初期の内容に戻す</button>
+    </footer>
+
+    <!-- tajushin の Editor を置く場所 -->
+    <div id="tajushin-editor"></div>
+
+    <script type="module" src="./site/main.ts"></script>
+  </body>
+</html>

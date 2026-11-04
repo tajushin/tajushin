@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import type { ResolvedNode } from "../core/index";
+import { createHtmlRenderer, escapeHtml, markerStart, safeUrl } from "./index";
+
+const tree: ResolvedNode = {
+  key: "root",
+  id: "root",
+  type: "t:page",
+  props: {},
+  slots: {
+    main: [
+      { key: "a", id: "a", type: "t:text", props: { text: "<b>hi</b>" }, slots: {} },
+      { key: "b", id: "b", type: "t:missing", props: {}, slots: {} },
+    ],
+  },
+};
+
+const renderer = createHtmlRenderer({
+  "t:page": ({ slots }) => `<main>${slots.main}</main>`,
+  "t:text": ({ props }) => `<p>${escapeHtml(String(props.text))}</p>`,
+});
+
+describe("createHtmlRenderer", () => {
+  it("公開モードではマーカーを出さず、未登録の型は何も出さない", async () => {
+    expect(await renderer.renderToString(tree, { mode: "publish" })).toBe("<main><p>&lt;b&gt;hi&lt;/b&gt;</p></main>");
+  });
+
+  it("編集モードでは各 Node をコメントのマーカーで囲む", async () => {
+    const html = await renderer.renderToString(tree, { mode: "edit" });
+    expect(html.startsWith("<!--tj:root--><main><!--tj:a--><p>")).toBe(true);
+    expect(html).toContain("<!--/tj:a-->");
+    expect(html).toContain("data-tajushin-unknown");
+    expect(html.endsWith("</main><!--/tj:root-->")).toBe(true);
+  });
+
+  it("コメントを壊すキーは拒否する", () => {
+    expect(() => markerStart("a-->b")).toThrow();
+    expect(() => markerStart("a--b")).toThrow();
+    expect(markerStart("0b6e1c7a-2f4d-4e8a-9c1b-3d5f7a9b1c2e")).toContain("tj:0b6e");
+  });
+});
+
+describe("safeUrl", () => {
+  it("許可したスキームと相対 URL は通す", () => {
+    for (const url of ["https://example.com/", "/about", "./a", "list/", "#top", "?q=1", "mailto:a@example.com", "tel:0123"]) {
+      expect(safeUrl(url)).toBe(url);
+    }
+  });
+
+  it("危険なスキームは # にする（大文字・空白・改行が混ざっても）", () => {
+    for (const url of ["javascript:alert(1)", "JavaScript:alert(1)", " javascript:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "vbscript:x"]) {
+      expect(safeUrl(url)).toBe("#");
+    }
+  });
+});

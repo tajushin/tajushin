@@ -1,0 +1,401 @@
+import {
+  Session,
+  resolve,
+  type Node as TjNode,
+  type NodeId,
+  type PropSpec,
+  type Registry,
+  type RootId,
+  type TypeName,
+} from "../core/index";
+import { PROTOCOL, isProtocolMessage, type FromPreview, type ToPreview } from "../preview/protocol";
+import type { StorageAdapter } from "../storage/index";
+import editorCss from "./editor.css?inline";
+
+// 管理画面に組み込む Editor（CORE_DESIGN.md 10.1・13 章）。
+// 編集中の状態の正本（Session）はここが持ち、プレビュー iframe には Resolved Tree を送るだけ
+
+export interface MountEditorOptions {
+  /** Editor を置く要素。中に Shadow DOM を作る */
+  container: HTMLElement;
+  registry: Registry;
+  storage: StorageAdapter;
+  rootId: RootId;
+  /** プレビュー iframe に読み込むページ。そこで Preview Agent を起動しておく */
+  previewUrl: string;
+  /** プレビューのオリジン。既定は previewUrl から求める */
+  previewOrigin?: string;
+  /** パレットに出す型のグループ */
+  paletteGroups?: readonly string[];
+  onClose?: (result: { saved: boolean }) => void;
+}
+
+export interface EditorHandle {
+  /** 未保存の変更があれば確認してから閉じる。閉じたら true */
+  close(): boolean;
+}
+
+export async function mountEditor(options: MountEditorOptions): Promise<EditorHandle> {
+  const { registry, storage } = options;
+  const snapshot = await storage.load(options.rootId);
+  if (!snapshot) throw new Error(`Root が見つかりません: ${options.rootId}`);
+  const session = new Session(registry, snapshot);
+
+  const previewUrl = new URL(options.previewUrl, location.href);
+  const previewOrigin = options.previewOrigin ?? previewUrl.origin;
+  const paletteGroups = options.paletteGroups ?? ["block"];
+  const labels = Object.fromEntries(registry.list().map((d) => [d.type, d.editor.label]));
+
+  let selectedId: NodeId | null = null;
+  let previewReady = false;
+  let savedOnce = false;
+  /** インスペクタの入力から変更したとき、インスペクタを作り直さない（入力中のフォーカスを保つ） */
+  let editingInInspector = false;
+
+  // ───────────── UI ─────────────
+
+  const host = document.createElement("div");
+  host.className = "tajushin-editor";
+  const shadow = host.attachShadow({ mode: "open" });
+  const style = document.createElement("style");
+  style.textContent = editorCss;
+
+  const undoButton = h("button", { type: "button", title: "元に戻す (Ctrl+Z)" }, "元に戻す");
+  const redoButton = h("button", { type: "button", title: "やり直す (Ctrl+Shift+Z)" }, "やり直す");
+  const status = h("span", { class: "status" });
+  const saveButton = h("button", { type: "button", class: "primary" }, "保存");
+  const closeButton = h("button", { type: "button" }, "閉じる");
+  const palette = h("aside", { class: "palette" }, h("h2", {}, "ブロックを追加"));
+  const inspector = h("aside", { class: "inspector" });
+  const iframe = h("iframe", { title: "プレビュー", src: previewUrl.href });
+
+  for (const def of registry.list()) {
+    if (!def.groups.some((g) => paletteGroups.includes(g))) continue;
+    const button = h("button", { type: "button" }, `＋ ${def.editor.label}`);
+    button.addEventListener("click", () => addBlock(def.type));
+    palette.append(button);
+  }
+
+  shadow.append(
+    style,
+    h(
+      "div",
+      { class: "app" },
+      h(
+        "header",
+        { class: "toolbar" },
+        h("span", { class: "brand" }, "tajushin"),
+        h("span", { class: "page-id" }, `ページ: ${session.rootId}`),
+        h("span", { class: "spacer" }),
+        status,
+        undoButton,
+        redoButton,
+        saveButton,
+        closeButton,
+      ),
+      palette,
+      h("main", { class: "stage" }, iframe),
+      inspector,
+    ),
+  );
+  options.container.append(host);
+
+  // 編集中は下のページをスクロールさせない
+  const previousOverflow = document.documentElement.style.overflow;
+  document.documentElement.style.overflow = "hidden";
+
+  // ───────────── プレビューとのやり取り ─────────────
+
+  function send(message: ToPreview): void {
+    if (previewReady) iframe.contentWindow?.postMessage(message, previewOrigin);
+  }
+
+  let renderFrame = 0;
+  function scheduleRender(): void {
+    cancelAnimationFrame(renderFrame);
+    renderFrame = requestAnimationFrame(() => {
+      send({ protocol: PROTOCOL, type: "render", tree: resolve(session.root), selected: selectedId, labels });
+    });
+  }
+
+  function onMessage(e: MessageEvent): void {
+    if (e.source !== iframe.contentWindow || e.origin !== previewOrigin || !isProtocolMessage(e.data)) return;
+    const message = e.data as FromPreview;
+    switch (message.type) {
+      case "ready": // iframe を読み込み直したとき（HMR の全体再読み込みなど）にも来る
+        previewReady = true;
+        scheduleRender();
+        break;
+      case "select":
+        select(message.key);
+        break;
+      case "command":
+        runCommand(message.command);
+        break;
+      case "error":
+        setStatus(`プレビューの描画に失敗しました: ${message.message}`);
+        break;
+      case "rendered":
+        break;
+    }
+  }
+
+  // ───────────── 操作 ─────────────
+
+  function select(id: NodeId | null, reveal = false): void {
+    selectedId = id !== null && session.get(id) ? id : null;
+    renderInspector();
+    send({ protocol: PROTOCOL, type: "select", key: selectedId, reveal });
+  }
+
+  function report(result: { ok: true } | { ok: false; error: string }): boolean {
+    if (!result.ok) setStatus(result.error);
+    return result.ok;
+  }
+
+  function addBlock(type: TypeName): void {
+    const target = findInsertTarget(type);
+    if (!target) {
+      setStatus(`${labels[type] ?? type} を置ける場所がありません`);
+      return;
+    }
+    const node = registry.createNode(type);
+    const ok = report(
+      session.apply({ ops: [{ op: "insert", ...target, node }], meta: { label: `${labels[type]}を追加` } }),
+    );
+    if (ok) select(node.id, true);
+  }
+
+  /** 選択中のブロックの後ろ → 選択中のブロックの中 → ルートの末尾、の順に置き場所を探す */
+  function findInsertTarget(type: TypeName): { parent: NodeId; slot: string; after: NodeId | null } | null {
+    const selected = selectedId !== null ? session.get(selectedId) : undefined;
+    if (selected) {
+      const loc = session.locate(selected.id);
+      if (loc) {
+        const spec = registry.get(session.get(loc.parent)!.type)?.slots[loc.slot];
+        if (spec?.kind === "blocks" && registry.accepts(spec, type)) {
+          return { parent: loc.parent, slot: loc.slot, after: selected.id };
+        }
+      }
+      const inside = appendTarget(selected, type);
+      if (inside) return inside;
+    }
+    return appendTarget(session.root, type);
+  }
+
+  function appendTarget(node: TjNode, type: TypeName): { parent: NodeId; slot: string; after: NodeId | null } | null {
+    const def = registry.get(node.type);
+    for (const [slot, spec] of Object.entries(def?.slots ?? {})) {
+      if (spec.kind !== "blocks" || !registry.accepts(spec, type)) continue;
+      const children = node.slots?.[slot] ?? [];
+      return { parent: node.id, slot, after: children.at(-1)?.id ?? null };
+    }
+    return null;
+  }
+
+  function moveBy(id: NodeId, delta: -1 | 1): void {
+    const loc = session.locate(id);
+    if (!loc) return;
+    const { siblings, index } = loc;
+    let after: NodeId | null;
+    if (delta < 0) {
+      if (index === 0) return;
+      after = index >= 2 ? siblings[index - 2]!.id : null;
+    } else {
+      if (index >= siblings.length - 1) return;
+      after = siblings[index + 1]!.id;
+    }
+    if (report(session.apply({ ops: [{ op: "move", id, parent: loc.parent, slot: loc.slot, after }] }))) {
+      send({ protocol: PROTOCOL, type: "select", key: id, reveal: true });
+    }
+  }
+
+  function removeNode(id: NodeId): void {
+    const loc = session.locate(id);
+    if (!loc) return; // ルートは消さない
+    const next = loc.siblings[loc.index + 1]?.id ?? loc.siblings[loc.index - 1]?.id ?? null;
+    if (report(session.apply({ ops: [{ op: "remove", id }], meta: { label: "削除" } }))) select(next);
+  }
+
+  function setProp(id: NodeId, key: string, value: string): void {
+    editingInInspector = true;
+    try {
+      report(session.apply({ ops: [{ op: "setProps", id, set: { [key]: value } }], meta: { merge: `${id}:${key}` } }));
+    } finally {
+      editingInInspector = false;
+    }
+  }
+
+  function runCommand(command: "undo" | "redo" | "delete"): void {
+    if (command === "undo") session.undo();
+    else if (command === "redo") session.redo();
+    else if (selectedId !== null) removeNode(selectedId);
+  }
+
+  async function save(): Promise<boolean> {
+    session.sealHistory();
+    const snap = session.snapshot();
+    saveButton.disabled = true;
+    try {
+      const result = await storage.save(snap, snap.revision);
+      if (!result.ok) {
+        setStatus("ほかの場所で更新されたため保存できませんでした。閉じて開き直してください。");
+        return false;
+      }
+      session.markSaved(result.revision);
+      savedOnce = true;
+      setStatus("保存しました");
+      return true;
+    } finally {
+      saveButton.disabled = !session.dirty;
+    }
+  }
+
+  function close(): boolean {
+    if (session.dirty && !confirm("保存していない変更があります。破棄して閉じますか？")) return false;
+    destroy();
+    options.onClose?.({ saved: savedOnce });
+    return true;
+  }
+
+  // ───────────── 表示の更新 ─────────────
+
+  /** 一時的な通知（保存しました・エラーなど）。消えたら未保存かどうかの表示に戻る */
+  let notice: string | null = null;
+  let noticeTimer = 0;
+  function setStatus(text: string): void {
+    notice = text;
+    clearTimeout(noticeTimer);
+    noticeTimer = window.setTimeout(() => {
+      notice = null;
+      updateToolbar();
+    }, 4000);
+    updateToolbar();
+  }
+
+  function updateToolbar(): void {
+    undoButton.disabled = !session.canUndo;
+    redoButton.disabled = !session.canRedo;
+    saveButton.disabled = !session.dirty;
+    status.textContent = notice ?? (session.dirty ? "未保存の変更があります" : "");
+  }
+
+  function renderInspector(): void {
+    inspector.replaceChildren();
+    const node = selectedId !== null ? session.get(selectedId) : undefined;
+    if (!node) {
+      inspector.append(
+        h("h2", {}, "編集"),
+        h("p", { class: "hint" }, "プレビューのブロックをクリックすると、ここで内容を編集できます。"),
+      );
+      return;
+    }
+    const def = registry.get(node.type);
+    inspector.append(h("p", { class: "node-title" }, def?.editor.label ?? `不明な型（${node.type}）`));
+    if (!def) {
+      inspector.append(h("p", { class: "hint" }, "この型の Definition が登録されていないため編集できません。"));
+      return;
+    }
+    for (const [key, spec] of Object.entries(def.props)) {
+      inspector.append(field(node, key, spec));
+    }
+    const loc = session.locate(node.id);
+    if (loc) {
+      const up = h("button", { type: "button" }, "↑ 上へ");
+      const down = h("button", { type: "button" }, "↓ 下へ");
+      const del = h("button", { type: "button", class: "danger" }, "削除");
+      up.disabled = loc.index === 0;
+      down.disabled = loc.index >= loc.siblings.length - 1;
+      up.addEventListener("click", () => moveBy(node.id, -1));
+      down.addEventListener("click", () => moveBy(node.id, 1));
+      del.addEventListener("click", () => removeNode(node.id));
+      inspector.append(h("div", { class: "actions" }, up, down, del));
+    }
+  }
+
+  function field(node: TjNode, key: string, spec: PropSpec): HTMLElement {
+    const current = node.props[key];
+    const value = typeof current === "string" ? current : spec.default;
+    let control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+    if (spec.kind === "enum") {
+      control = h("select", {}, ...spec.options.map((o) => h("option", { value: o.value }, o.label)));
+    } else if (spec.kind === "string" && spec.multiline) {
+      control = h("textarea", {});
+    } else {
+      // url も相対 URL を受けたいので type="url" にはしない
+      control = h("input", { type: "text", ...(spec.kind === "url" ? { inputmode: "url", spellcheck: "false" } : {}) });
+    }
+    control.value = value;
+    control.addEventListener("input", () => setProp(node.id, key, control.value));
+    control.addEventListener("change", () => session.sealHistory());
+    return h("label", { class: "field" }, h("span", {}, spec.label), control);
+  }
+
+  // ───────────── イベント ─────────────
+
+  const unsubscribe = session.subscribe(() => {
+    scheduleRender();
+    updateToolbar();
+    // undo などで選択中の Node が消えていたら選択を外す
+    if (selectedId !== null && !session.get(selectedId)) select(null);
+    else if (!editingInInspector) renderInspector();
+  });
+
+  function onKeyDown(e: KeyboardEvent): void {
+    const target = e.composedPath()[0];
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+      return; // 入力欄の中ではブラウザ本来の取り消しを使う
+    }
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    if (mod && key === "z") {
+      e.preventDefault();
+      runCommand(e.shiftKey ? "redo" : "undo");
+    } else if (mod && key === "y") {
+      e.preventDefault();
+      runCommand("redo");
+    } else if (mod && key === "s") {
+      e.preventDefault();
+      void save();
+    }
+  }
+
+  function onBeforeUnload(e: BeforeUnloadEvent): void {
+    if (session.dirty) e.preventDefault();
+  }
+
+  undoButton.addEventListener("click", () => session.undo());
+  redoButton.addEventListener("click", () => session.redo());
+  saveButton.addEventListener("click", () => void save());
+  closeButton.addEventListener("click", () => close());
+  addEventListener("message", onMessage);
+  addEventListener("keydown", onKeyDown);
+  addEventListener("beforeunload", onBeforeUnload);
+
+  function destroy(): void {
+    cancelAnimationFrame(renderFrame);
+    clearTimeout(noticeTimer);
+    unsubscribe();
+    removeEventListener("message", onMessage);
+    removeEventListener("keydown", onKeyDown);
+    removeEventListener("beforeunload", onBeforeUnload);
+    document.documentElement.style.overflow = previousOverflow;
+    host.remove();
+  }
+
+  updateToolbar();
+  renderInspector();
+  return { close };
+}
+
+/** 小さな DOM 生成の補助 */
+function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string>,
+  ...children: (globalThis.Node | string)[]
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value);
+  el.append(...children);
+  return el;
+}
