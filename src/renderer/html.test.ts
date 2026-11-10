@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HTML_BLOCK, sanitizeHtml } from "./index";
+import { HTML_BLOCK, HTML_INLINE, sanitizeHtml } from "./index";
 
 const clean = (html: string) => sanitizeHtml(html, HTML_BLOCK);
 
@@ -62,5 +62,16 @@ describe("sanitizeHtml の style", () => {
     expect(clean('<span style="background-image: linear-gradient(transparent 50%, #fff 60%)">a</span>')).toBe("<span>a</span>");
     expect(clean('<span style="color: #000; color: expression(x)">a</span>')).toBe('<span style="color: #000000">a</span>');
     expect(clean('<p style="color: #000">a</p>')).toBe("<p>a</p>");
+  });
+
+  it("html-inline は段落・リンク・文字の大きさを落とし、改行・太字・斜体・色・背景色を残す", () => {
+    const inline = (html: string) => sanitizeHtml(html, HTML_INLINE);
+    expect(inline('<p>a<br><a href="/x">b</a></p><p><span style="font-size: 1.25em">c</span></p>')).toBe(
+      "a<br>b<span>c</span>",
+    );
+    const kept =
+      '<strong>a</strong><em>b</em><span style="color: #dc2626">c</span>' +
+      '<span style="background-image: linear-gradient(transparent 70%, #fff176 70%)">d</span>';
+    expect(inline(kept)).toBe(kept);
   });
 });

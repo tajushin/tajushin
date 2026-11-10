@@ -1,14 +1,11 @@
-import type { Attrs, Mark, MarkType } from "prosemirror-model";
+import type { Attrs, Mark, MarkType, Schema } from "prosemirror-model";
 import type { Command, EditorState } from "prosemirror-state";
-import { htmlBlockSchema, marks } from "./schema";
 
-// 装飾（マーク）を読み書きする操作
+// 装飾（マーク）を読み書きする操作。形式ごとにスキーマが違うので、マークは state.schema から引く
 
 /** 選択範囲にそのマークがあるか。カーソルだけのときは、次に打つ文字に付くか */
 export function markActive(state: EditorState, type: MarkType): boolean {
-  const { from, to, empty, $from } = state.selection;
-  if (empty) return type.isInSet(state.storedMarks ?? $from.marks()) !== undefined;
-  return state.doc.rangeHasMark(from, to, type);
+  return markAt(state, type) !== null;
 }
 
 /** 選択範囲で最初に見つかったそのマーク（色などの属性を読むため）。カーソルだけのときは、次に打つ文字に付くもの */
@@ -44,11 +41,16 @@ export function setMark(type: MarkType, attrs: Attrs | null): Command {
 }
 
 /** 書式（太字・斜体・大きさ・色・背景色）。リンクは書式ではないので含めない */
-const FORMAT_MARKS = [marks.strong, marks.em, marks.size, marks.color, marks.highlight];
+const FORMAT_MARK_NAMES = ["strong", "em", "size", "color", "highlight"];
+
+/** スキーマにある書式のマーク */
+export function formatMarks(schema: Schema): MarkType[] {
+  return FORMAT_MARK_NAMES.flatMap((name) => schema.marks[name] ?? []);
+}
 
 /** 選択範囲（カーソルだけのときは次に打つ文字）に書式があるか */
 export function hasFormatting(state: EditorState): boolean {
-  return FORMAT_MARKS.some((type) => markActive(state, type));
+  return formatMarks(state.schema).some((type) => markActive(state, type));
 }
 
 /** 書式を取り消す。リンクは残す */
@@ -56,7 +58,7 @@ export const clearFormatting: Command = (state, dispatch) => {
   if (!hasFormatting(state)) return false;
   const { from, to, empty } = state.selection;
   const tr = state.tr;
-  for (const type of FORMAT_MARKS) {
+  for (const type of formatMarks(state.schema)) {
     if (empty) tr.removeStoredMark(type);
     else tr.removeMark(from, to, type);
   }
@@ -65,15 +67,19 @@ export const clearFormatting: Command = (state, dispatch) => {
 };
 
 export const insertHardBreak: Command = (state, dispatch) => {
-  dispatch?.(state.tr.replaceSelectionWith(htmlBlockSchema.nodes.hard_break!.create()).scrollIntoView());
+  const type = state.schema.nodes.hard_break;
+  if (!type) return false;
+  dispatch?.(state.tr.replaceSelectionWith(type.create()).scrollIntoView());
   return true;
 };
 
 /** 選択範囲にかかるリンクの範囲。カーソルだけのときは、カーソルのあるリンク全体 */
 export function linkRange(state: EditorState): { from: number; to: number } | null {
+  const link = state.schema.marks.link;
+  if (!link) return null;
   const { from, to, empty, $from } = state.selection;
-  if (!empty) return state.doc.rangeHasMark(from, to, marks.link) ? { from, to } : null;
-  const mark = marks.link.isInSet($from.marks());
+  if (!empty) return state.doc.rangeHasMark(from, to, link) ? { from, to } : null;
+  const mark = link.isInSet($from.marks());
   if (!mark) return null;
   // カーソルを含む、同じリンクが続く範囲を段落の中で探す
   const base = $from.start();

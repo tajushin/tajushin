@@ -8,6 +8,11 @@ export interface StringProp {
   default: string;
   /** 複数行の入力にする */
   multiline?: boolean;
+  /**
+   * プレビューで直接（装飾の無い文字として）編集できるようにする（ボタンのラベルなど）。
+   * Renderer は editableProp() を付けた要素に、値をエスケープしただけの文字を入れて描く
+   */
+  inline?: boolean;
 }
 
 export interface UrlProp {

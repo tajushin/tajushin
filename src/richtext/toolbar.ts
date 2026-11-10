@@ -1,11 +1,13 @@
 import { toggleMark } from "prosemirror-commands";
+import type { Mark, MarkType, Schema } from "prosemirror-model";
+import type { Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
-import { UI_ATTRIBUTE } from "../preview/inline";
-import { HIGHLIGHT_HEIGHTS, highlightBackground, safeUrl, type HighlightHeight, type TextSize } from "../renderer/html";
+import { createUiHost } from "../preview/inline";
+import { HIGHLIGHT_HEIGHTS, escapeHtml, highlightBackground, safeUrl, type HighlightHeight, type TextSize } from "../renderer/html";
 import { clearFormatting, hasFormatting, linkRange, markActive, markAt, setMark } from "./commands";
-import { marks } from "./schema";
 
-// 編集中の要素の上に出すツールバー。サイトの CSS に影響されないよう Shadow DOM に入れ、<html> の直下に置く
+// 編集中の要素の上に出すツールバー。サイトの CSS に影響されないよう Shadow DOM に入れ、<html> の直下に置く。
+// 形式のスキーマにあるマークのボタンだけを出す
 
 export interface ColorChoice {
   label: string;
@@ -16,13 +18,15 @@ export interface ColorChoice {
 export interface ToolbarOptions {
   /** 編集中の ProseMirror（ツールバーより後に作るので関数で受ける） */
   view: () => EditorView;
+  /** 編集する形式のスキーマ。これにあるマークのボタンだけを出す */
+  schema: Schema;
   textColors: readonly ColorChoice[];
   highlightColors: readonly ColorChoice[];
 }
 
 export interface Toolbar {
   host: HTMLElement;
-  /** 編集中の要素に合わせて置き直す */
+  /** 編集中の要素に合わせて置き直す（次のフレームで） */
   place(): void;
   /** 選択範囲の装飾をボタンの状態に映す */
   update(): void;
@@ -33,7 +37,21 @@ export interface Toolbar {
   destroy(): void;
 }
 
-type PanelName = "color" | "highlight" | "link";
+type ColorPanelName = "color" | "highlight";
+type PanelName = ColorPanelName | "link";
+
+/** 文字の色・背景色のパネル。違うのはマークと、色から付ける属性だけ */
+interface ColorPanelSpec {
+  mark: MarkType;
+  choices: readonly ColorChoice[];
+  /** 「色なし」の見本のラベル */
+  none: string;
+  /** 色が付いていないときにピッカーに出す色 */
+  fallback: string;
+  /** パネルの閉じ方の案内 */
+  hint: string;
+  attrs(color: string): Record<string, string>;
+}
 
 const HEIGHT_LABELS: Record<HighlightHeight, string> = { hairline: "細線", bold: "太線", half: "半分", full: "全体" };
 const SIZE_BUTTONS: { size: TextSize | null; label: string; title: string }[] = [
@@ -43,72 +61,113 @@ const SIZE_BUTTONS: { size: TextSize | null; label: string; title: string }[] = 
 ];
 
 export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
-  const host = doc.createElement("tajushin-richtext-toolbar");
-  host.setAttribute(UI_ATTRIBUTE, "");
-  host.style.cssText = "position:fixed;left:0;top:0;z-index:2147483647;display:block;";
-  const shadow = host.attachShadow({ mode: "open" });
-  shadow.innerHTML = `<style>${CSS}</style>
-    <div class="bar">
-      <div class="row">
-        <button type="button" class="strong" title="太字 (Ctrl+B)">B</button>
-        <button type="button" class="em" title="斜体 (Ctrl+I)">I</button>
-        <span class="sep"></span>
-        ${SIZE_BUTTONS.map((b) => `<button type="button" data-size="${b.size ?? ""}" title="${b.title}">${b.label}</button>`).join("")}
-        <span class="sep"></span>
-        <button type="button" class="open-color" title="文字の色" aria-expanded="false"><span class="glyph color-glyph">A</span></button>
-        <button type="button" class="open-highlight" title="背景色" aria-expanded="false"><span class="glyph highlight-glyph">A</span></button>
-        <span class="sep"></span>
-        <button type="button" class="link" title="リンク (Ctrl+K)">リンク</button>
-        <span class="sep"></span>
-        <button type="button" class="clear" title="書式を取り消す (Ctrl+\\)" aria-label="書式を取り消す"><span class="glyph clear-glyph">T</span></button>
-      </div>
-      <div class="panel" data-panel="color" hidden>
-        <div class="swatches">${swatchButtons(options.textColors, "既定の色")}</div>
-        <label class="picker"><input type="color" /> その他の色</label>
-        <p class="hint">選んでいる色をもう一度クリックすると閉じます</p>
-      </div>
-      <div class="panel" data-panel="highlight" hidden>
-        <div class="heights">
-          ${(Object.keys(HIGHLIGHT_HEIGHTS) as HighlightHeight[])
-            .map((h) => `<button type="button" data-height="${h}"><span class="sample">あ</span>${HEIGHT_LABELS[h]}</button>`)
-            .join("")}
-        </div>
-        <div class="swatches">${swatchButtons(options.highlightColors, "背景色なし")}</div>
-        <label class="picker"><input type="color" /> その他の色</label>
-        <p class="hint">選んでいる色をもう一度クリックすると閉じます</p>
-      </div>
-      <form class="panel" data-panel="link" hidden>
-        <input type="text" inputmode="url" spellcheck="false" placeholder="https://" aria-label="リンク先" />
-        <button type="submit" class="apply">設定</button>
-        <button type="button" class="cancel">取消</button>
-      </form>
-    </div>`;
-  doc.documentElement.append(host);
-
-  const $ = <T extends Element = HTMLElement>(selector: string) => shadow.querySelector<T>(selector)!;
-  const $$ = <T extends Element = HTMLButtonElement>(selector: string) => [...shadow.querySelectorAll<T>(selector)];
-  const bar = $(".bar");
-  const row = $(".row");
-  const panels = Object.fromEntries($$<HTMLElement>(".panel").map((p) => [p.dataset.panel, p])) as Record<PanelName, HTMLElement>;
-  const strongButton = $<HTMLButtonElement>(".strong");
-  const emButton = $<HTMLButtonElement>(".em");
-  const linkButton = $<HTMLButtonElement>(".link");
-  const clearButton = $<HTMLButtonElement>(".clear");
-  const colorButton = $<HTMLButtonElement>(".open-color");
-  const highlightButton = $<HTMLButtonElement>(".open-highlight");
-  const linkForm = panels.link as HTMLFormElement;
-  const linkInput = $<HTMLInputElement>("form input");
-  const colorPicker = $<HTMLInputElement>('[data-panel="color"] input');
-  const highlightPicker = $<HTMLInputElement>('[data-panel="highlight"] input');
-
   const view = options.view;
+  const m = options.schema.marks;
   let open: PanelName | null = null;
   /** 次に背景色を塗る高さ */
   let highlightHeight: HighlightHeight = "half";
   let picking = false;
   let destroyed = false;
 
-  const run = (command: ReturnType<typeof setMark>): void => {
+  const specs: Partial<Record<ColorPanelName, ColorPanelSpec>> = {};
+  if (m.color) {
+    specs.color = {
+      mark: m.color,
+      choices: options.textColors,
+      none: "既定の色",
+      fallback: "#000000",
+      hint: "選んでいる色をもう一度クリックすると閉じます",
+      attrs: (color) => ({ color }),
+    };
+  }
+  if (m.highlight) {
+    specs.highlight = {
+      mark: m.highlight,
+      choices: options.highlightColors,
+      none: "背景色なし",
+      fallback: options.highlightColors[0]?.color ?? "#fff176",
+      hint: "選んでいる高さか色をもう一度クリックすると閉じます",
+      attrs: (color) => ({ color, height: highlightHeight }),
+    };
+  }
+  const heights = Object.keys(HIGHLIGHT_HEIGHTS) as HighlightHeight[];
+  const button = (className: string, title: string, label: string, extra = ""): string =>
+    `<button type="button" class="${className}" title="${title}"${extra}>${label}</button>`;
+  const expandable = ' aria-expanded="false"';
+
+  // ボタンの組。無い組は出さず、組の間に区切りを入れる
+  const groups = [
+    (m.strong ? button("strong", "太字 (Ctrl+B)", "B") : "") + (m.em ? button("em", "斜体 (Ctrl+I)", "I") : ""),
+    m.size
+      ? SIZE_BUTTONS.map((b) => `<button type="button" data-size="${b.size ?? ""}" title="${b.title}">${b.label}</button>`).join("")
+      : "",
+    (specs.color ? button("open-color", "文字の色", '<span class="glyph color-glyph">A</span>', expandable) : "") +
+      (specs.highlight ? button("open-highlight", "背景色", '<span class="glyph highlight-glyph">A</span>', expandable) : ""),
+    m.link ? button("link", "リンク (Ctrl+K)", "リンク") : "",
+    button("clear", "書式を取り消す (Ctrl+\\)", '<span class="glyph clear-glyph">T</span>', ' aria-label="書式を取り消す"'),
+  ];
+
+  const { host, shadow } = createUiHost(doc, "tajushin-richtext-toolbar", {
+    // 最初に置き場所を決めるまで隠す
+    style: "visibility:hidden;",
+    css: CSS,
+    html: `
+      <div class="bar">
+        <div class="row">${groups.filter(Boolean).join('<span class="sep"></span>')}</div>
+        ${specs.color ? colorPanelHtml("color", specs.color, "") : ""}
+        ${
+          specs.highlight
+            ? colorPanelHtml(
+                "highlight",
+                specs.highlight,
+                `<div class="heights">${heights
+                  .map((h) => `<button type="button" data-height="${h}"><span class="sample">あ</span>${HEIGHT_LABELS[h]}</button>`)
+                  .join("")}</div>`,
+              )
+            : ""
+        }
+        ${
+          m.link
+            ? `<form class="panel" data-panel="link" hidden>
+                <input type="text" inputmode="url" spellcheck="false" placeholder="https://" aria-label="リンク先" />
+                <button type="submit" class="apply">設定</button>
+                <button type="button" class="cancel">取消</button>
+              </form>`
+            : ""
+        }
+      </div>`,
+  });
+
+  const $ = <T extends Element = HTMLButtonElement>(selector: string) => shadow.querySelector<T>(selector);
+  const $$ = <T extends Element = HTMLButtonElement>(selector: string) => [...shadow.querySelectorAll<T>(selector)];
+  const bar = $<HTMLElement>(".bar")!;
+  const row = $<HTMLElement>(".row")!;
+  const panels: Partial<Record<PanelName, HTMLElement>> = Object.fromEntries(
+    $$<HTMLElement>(".panel").map((p) => [p.dataset.panel, p]),
+  );
+  const strongButton = $(".strong");
+  const emButton = $(".em");
+  const linkButton = $(".link");
+  const clearButton = $(".clear")!;
+  const sizeButtons = $$("[data-size]");
+  const heightButtons = $$("[data-height]").map((button) => ({
+    button,
+    height: button.dataset.height as HighlightHeight,
+    sample: button.querySelector<HTMLElement>(".sample")!,
+  }));
+  const colorGlyphButton = $(".open-color");
+  const highlightGlyph = $<HTMLElement>(".highlight-glyph");
+  const linkForm = $<HTMLFormElement>("form");
+  const linkInput = $<HTMLInputElement>("form input");
+  const colorPanels = (Object.keys(specs) as ColorPanelName[]).map((name) => ({
+    name,
+    ...specs[name]!,
+    toggle: $(`.open-${name}`)!,
+    swatches: [...panels[name]!.querySelectorAll<HTMLButtonElement>(".swatch")],
+    picker: panels[name]!.querySelector<HTMLInputElement>("input")!,
+  }));
+
+  const run = (command: Command): void => {
     command(view().state, view().dispatch);
   };
 
@@ -129,48 +188,27 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
   };
   doc.addEventListener("mousedown", onDocumentMouseDown, true);
 
-  strongButton.addEventListener("click", () => run(toggleMark(marks.strong)));
-  emButton.addEventListener("click", () => run(toggleMark(marks.em)));
-  for (const button of $$("[data-size]")) {
-    button.addEventListener("click", () => run(setMark(marks.size, button.dataset.size ? { size: button.dataset.size } : null)));
+  if (m.strong) strongButton?.addEventListener("click", () => run(toggleMark(m.strong!)));
+  if (m.em) emButton?.addEventListener("click", () => run(toggleMark(m.em!)));
+  for (const button of sizeButtons) {
+    button.addEventListener("click", () => run(setMark(m.size!, button.dataset.size ? { size: button.dataset.size } : null)));
   }
-  colorButton.addEventListener("click", () => togglePanel("color"));
-  highlightButton.addEventListener("click", () => togglePanel("highlight"));
-  linkButton.addEventListener("click", () => toggleLink());
+  linkButton?.addEventListener("click", () => toggleLink());
   clearButton.addEventListener("click", () => run(clearFormatting));
 
-  // ── 文字の色 ──
-  for (const button of $$('[data-panel="color"] [data-color]')) {
-    button.addEventListener("click", () => {
-      if (isSelected(button)) return closePanel();
-      run(setMark(marks.color, button.dataset.color ? { color: button.dataset.color } : null));
-    });
-  }
-  colorPicker.addEventListener("input", () => run(setMark(marks.color, { color: colorPicker.value })));
-
-  // ── 背景色 ──
-  for (const button of $$('[data-panel="highlight"] [data-color]')) {
-    button.addEventListener("click", () => {
-      if (isSelected(button)) return closePanel();
-      const color = button.dataset.color;
-      run(setMark(marks.highlight, color ? { color, height: highlightHeight } : null));
-    });
-  }
-  highlightPicker.addEventListener("input", () =>
-    run(setMark(marks.highlight, { color: highlightPicker.value, height: highlightHeight })),
-  );
-  for (const button of $$("[data-height]")) {
-    button.addEventListener("click", () => {
-      highlightHeight = button.dataset.height as HighlightHeight;
-      // すでに背景色があれば、その色のまま高さだけ変える
-      const current = markAt(view().state, marks.highlight);
-      if (current) run(setMark(marks.highlight, { color: current.attrs.color, height: highlightHeight }));
-      else update();
-    });
-  }
-
-  // カラーピッカーはブラウザの別の窓で開くことがあり、その間はフォーカスが外れたように見える
-  for (const picker of [colorPicker, highlightPicker]) {
+  // ── 文字の色・背景色 ──
+  for (const panel of colorPanels) {
+    panel.toggle.addEventListener("click", () => setPanel(open === panel.name ? null : panel.name));
+    for (const swatch of panel.swatches) {
+      swatch.addEventListener("click", () => {
+        if (isSelected(swatch)) return closePanel();
+        const color = swatch.dataset.color;
+        run(setMark(panel.mark, color ? panel.attrs(color) : null));
+      });
+    }
+    const picker = panel.picker;
+    picker.addEventListener("input", () => run(setMark(panel.mark, panel.attrs(picker.value))));
+    // カラーピッカーはブラウザの別の窓で開くことがあり、その間はフォーカスが外れたように見える
     picker.addEventListener("click", () => (picking = true));
     picker.addEventListener("change", () => {
       picking = false;
@@ -178,33 +216,47 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
     });
     picker.addEventListener("blur", () => (picking = false));
   }
+  for (const { button, height } of heightButtons) {
+    button.addEventListener("click", () => {
+      if (isSelected(button)) return closePanel();
+      highlightHeight = height;
+      // すでに背景色があれば、その色のまま高さだけ変える
+      const current = markAt(view().state, m.highlight!);
+      if (current) run(setMark(m.highlight!, specs.highlight!.attrs(String(current.attrs.color))));
+      else update();
+    });
+  }
 
   // ── リンク ──
   function toggleLink(): void {
+    if (!m.link || !linkInput) return;
     const range = linkRange(view().state);
     if (range) {
-      view().dispatch(view().state.tr.removeMark(range.from, range.to, marks.link));
+      view().dispatch(view().state.tr.removeMark(range.from, range.to, m.link));
       return;
     }
     if (view().state.selection.empty) return;
-    togglePanel("link", true);
+    setPanel("link");
     linkInput.value = "";
     linkInput.removeAttribute("aria-invalid");
     linkInput.focus();
   }
-  linkForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const href = linkInput.value.trim();
-    if (!href || safeUrl(href) !== href) {
-      linkInput.setAttribute("aria-invalid", "true");
-      return;
-    }
-    const { from, to } = view().state.selection;
-    view().dispatch(view().state.tr.addMark(from, to, marks.link.create({ href })));
-    closePanel();
-  });
-  $(".cancel").addEventListener("click", () => closePanel());
-  linkInput.addEventListener("input", () => linkInput.removeAttribute("aria-invalid"));
+  if (m.link && linkForm && linkInput) {
+    const link = m.link;
+    linkForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const href = linkInput.value.trim();
+      if (!href || safeUrl(href) !== href) {
+        linkInput.setAttribute("aria-invalid", "true");
+        return;
+      }
+      const { from, to } = view().state.selection;
+      view().dispatch(view().state.tr.addMark(from, to, link.create({ href })));
+      closePanel();
+    });
+    $(".cancel")!.addEventListener("click", () => closePanel());
+    linkInput.addEventListener("input", () => linkInput.removeAttribute("aria-invalid"));
+  }
   shadow.addEventListener("keydown", (e) => {
     if ((e as KeyboardEvent).key === "Escape" && open) {
       e.preventDefault();
@@ -214,14 +266,12 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
 
   // ── 開閉と表示 ──
 
-  function togglePanel(name: PanelName, force?: boolean): void {
-    const next = (force ?? open !== name) ? name : null;
+  function setPanel(next: PanelName | null): void {
     open = next;
-    for (const [panelName, panel] of Object.entries(panels)) panel.hidden = panelName !== next;
-    colorButton.setAttribute("aria-expanded", String(next === "color"));
-    highlightButton.setAttribute("aria-expanded", String(next === "highlight"));
+    for (const [name, panel] of Object.entries(panels)) panel.hidden = name !== next;
+    for (const panel of colorPanels) panel.toggle.setAttribute("aria-expanded", String(next === panel.name));
     if (next === "highlight") {
-      const current = markAt(view().state, marks.highlight);
+      const current = markAt(view().state, m.highlight!);
       if (current) highlightHeight = current.attrs.height as HighlightHeight;
     }
     update();
@@ -229,8 +279,15 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
 
   /** パネルを閉じる。focus: エディタにフォーカスを戻す（エディタを押して閉じるときは要らない） */
   function closePanel(focus = true): void {
-    togglePanel(open ?? "link", false);
+    setPanel(null);
     if (focus) view().focus();
+  }
+
+  // 置き場所を決めるには配置を読むので、打つたびに読まず、フレームごとにまとめる
+  let placeFrame = 0;
+  function schedulePlace(): void {
+    cancelAnimationFrame(placeFrame);
+    placeFrame = requestAnimationFrame(place);
   }
 
   function place(): void {
@@ -243,8 +300,9 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
     if (!above) top = rect.bottom + 8;
     const left = Math.max(4, Math.min(rect.right - size.width, innerWidth - size.width - 4));
     host.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+    host.style.visibility = "";
     // パネルは文字に重ならない向きに開く。上に入らなければ下に開く
-    const panel = open ? panels[open] : null;
+    const panel = open ? panels[open] : undefined;
     const panelHeight = panel ? panel.getBoundingClientRect().height : 0;
     bar.dataset.dir = above && top - panelHeight - 4 >= 4 ? "up" : "down";
   }
@@ -252,52 +310,55 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
   function update(): void {
     if (destroyed) return;
     const state = view().state;
-    strongButton.setAttribute("aria-pressed", String(markActive(state, marks.strong)));
-    emButton.setAttribute("aria-pressed", String(markActive(state, marks.em)));
+    if (m.strong) strongButton?.setAttribute("aria-pressed", String(markActive(state, m.strong)));
+    if (m.em) emButton?.setAttribute("aria-pressed", String(markActive(state, m.em)));
 
-    const size = (markAt(state, marks.size)?.attrs.size as string | undefined) ?? "";
-    for (const button of $$("[data-size]")) button.setAttribute("aria-pressed", String(button.dataset.size === size));
+    if (m.size) {
+      const size = (markAt(state, m.size)?.attrs.size as string | undefined) ?? "";
+      for (const button of sizeButtons) button.setAttribute("aria-pressed", String(button.dataset.size === size));
+    }
 
-    const color = (markAt(state, marks.color)?.attrs.color as string | undefined) ?? "";
-    colorButton.style.setProperty("--current", color || "currentColor");
-    for (const button of $$('[data-panel="color"] [data-color]')) {
-      button.setAttribute("aria-pressed", String(button.dataset.color === color));
+    const current: Partial<Record<ColorPanelName, Mark>> = {};
+    for (const panel of colorPanels) {
+      const mark = markAt(state, panel.mark);
+      const color = mark ? String(mark.attrs.color) : "";
+      if (mark) current[panel.name] = mark;
+      for (const swatch of panel.swatches) swatch.setAttribute("aria-pressed", String(swatch.dataset.color === color));
+      if (!picking) panel.picker.value = color || panel.fallback;
     }
-    if (!picking) colorPicker.value = color || "#000000";
-
-    const highlight = markAt(state, marks.highlight);
-    const highlightColor = (highlight?.attrs.color as string | undefined) ?? "";
-    const sampleColor = highlightColor || options.highlightColors[0]?.color || "#fff176";
-    $(".highlight-glyph").style.backgroundImage = highlightColor
-      ? highlightBackground(highlightColor, highlight!.attrs.height as HighlightHeight)
-      : "none";
-    for (const button of $$('[data-panel="highlight"] [data-color]')) {
-      button.setAttribute("aria-pressed", String(button.dataset.color === highlightColor));
+    colorGlyphButton?.style.setProperty("--current", current.color ? String(current.color.attrs.color) : "currentColor");
+    if (specs.highlight) {
+      const highlight = current.highlight;
+      highlightGlyph!.style.backgroundImage = highlight
+        ? highlightBackground(String(highlight.attrs.color), highlight.attrs.height as HighlightHeight)
+        : "none";
+      const sampleColor = highlight ? String(highlight.attrs.color) : specs.highlight.fallback;
+      for (const { button, height, sample } of heightButtons) {
+        button.setAttribute("aria-pressed", String(height === highlightHeight));
+        sample.style.backgroundImage = highlightBackground(sampleColor, height);
+      }
     }
-    for (const button of $$("[data-height]")) {
-      const height = button.dataset.height as HighlightHeight;
-      button.setAttribute("aria-pressed", String(height === highlightHeight));
-      button.querySelector<HTMLElement>(".sample")!.style.backgroundImage = highlightBackground(sampleColor, height);
-    }
-    if (!picking) highlightPicker.value = highlightColor || sampleColor;
 
     clearButton.disabled = !hasFormatting(state);
 
-    const inLink = linkRange(state) !== null;
-    linkButton.setAttribute("aria-pressed", String(inLink));
-    linkButton.title = inLink ? "リンクを外す (Ctrl+K)" : "リンク (Ctrl+K)";
-    linkButton.disabled = !inLink && state.selection.empty;
-    place();
+    if (linkButton) {
+      const inLink = linkRange(state) !== null;
+      linkButton.setAttribute("aria-pressed", String(inLink));
+      linkButton.title = inLink ? "リンクを外す (Ctrl+K)" : "リンク (Ctrl+K)";
+      linkButton.disabled = !inLink && state.selection.empty;
+    }
+    schedulePlace();
   }
 
   return {
     host,
-    place,
+    place: schedulePlace,
     update,
     toggleLink,
     pickerOpen: () => picking,
     destroy(): void {
       destroyed = true;
+      cancelAnimationFrame(placeFrame);
       doc.removeEventListener("mousedown", onDocumentMouseDown, true);
       host.remove();
     },
@@ -307,26 +368,22 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
 /** 押してもパネルを閉じないもの: 色見本・高さ・ピッカー・リンクの入力欄と、パネルを開くボタン（開閉は自分で行う） */
 const KEEP_PANEL_OPEN = ".swatch, [data-height], .picker, form, .open-color, .open-highlight";
 
-/** 選んでいる色の見本か（もう一度押したらパネルを閉じる） */
+/** 選んでいる色の見本・高さか（もう一度押したらパネルを閉じる） */
 function isSelected(button: HTMLElement): boolean {
   return button.getAttribute("aria-pressed") === "true";
 }
 
-function swatchButtons(choices: readonly ColorChoice[], noneLabel: string): string {
-  const none = `<button type="button" class="swatch none" data-color="" title="${noneLabel}" aria-label="${noneLabel}"></button>`;
-  return (
-    none +
-    choices
-      .map(
-        (c) =>
-          `<button type="button" class="swatch" data-color="${c.color}" title="${escapeAttr(c.label)}" aria-label="${escapeAttr(c.label)}" style="--swatch:${c.color}"></button>`,
-      )
-      .join("")
-  );
-}
-
-function escapeAttr(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** 色のパネル。extra はパネルの先頭に置くもの（背景色の高さ） */
+function colorPanelHtml(name: ColorPanelName, spec: ColorPanelSpec, extra: string): string {
+  const swatch = (color: string, label: string, className: string): string =>
+    `<button type="button" class="${className}" data-color="${escapeHtml(color)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" style="--swatch:${escapeHtml(color)}"></button>`;
+  return `
+    <div class="panel" data-panel="${name}" hidden>
+      ${extra}
+      <div class="swatches">${swatch("", spec.none, "swatch none")}${spec.choices.map((c) => swatch(c.color, c.label, "swatch")).join("")}</div>
+      <label class="picker"><input type="color" /> その他の色</label>
+      <p class="hint">${spec.hint}</p>
+    </div>`;
 }
 
 const CSS = `

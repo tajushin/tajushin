@@ -87,13 +87,13 @@ async function openEditor(mode: PreviewMode): Promise<void> {
   if (editorOpen) return;
   editorOpen = true;
   try {
-    const { mountEditor } = await import("tajushin/editor");
+    const [{ mountEditor }, preview] = await Promise.all([import("tajushin/editor"), previewSource(mode)]);
     await mountEditor({
       container: document.querySelector<HTMLElement>("#tajushin-editor")!,
       registry,
       storage,
       rootId: ROOT_ID,
-      preview: await previewSource(mode),
+      preview,
       onClose: ({ saved }) => {
         editorOpen = false;
         if (saved) void renderPage();

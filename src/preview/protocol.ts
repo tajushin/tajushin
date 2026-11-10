@@ -17,6 +17,11 @@ export type ToPreview =
         labels: Record<string, string>;
         /** 型ごとの、その場で編集できる props と、その値の形式（props のキー → format） */
         inline: Record<string, Record<string, string>>;
+        /**
+         * この描画が、プレビューから送られたその場での編集（setProp）だけを反映したものか。
+         * 編集中の Agent は描き直さない（画面はもうその内容になっていて、描き直すと編集が途切れる）
+         */
+        echo: boolean;
       }
     >
   | Message<"select", { key: string | null; reveal: boolean }>;
@@ -30,7 +35,7 @@ export type FromPreview =
   /** その場での編集で props の値が変わった。編集中は打つたびに来る */
   | Message<"setProp", { id: string; prop: string; value: string }>
   /** その場での編集を始めた・終えた。親は undo の履歴の区切りに使う */
-  | Message<"editing", { id: string; prop: string; active: boolean }>
+  | Message<"editing", { active: boolean }>
   | Message<"error", { message: string }>;
 
 export function isProtocolMessage(data: unknown): data is { protocol: typeof PROTOCOL; type: string } {

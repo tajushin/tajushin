@@ -35,6 +35,12 @@ export interface HtmlAllowList {
 export const TEXT_SIZES = { large: "1.25em", small: "0.8em" } as const;
 export type TextSize = keyof typeof TEXT_SIZES;
 
+/** font-size の値から文字の大きさを読む。TEXT_SIZES のどれでもなければ null */
+export function parseTextSize(value: string): TextSize | null {
+  const v = value.trim();
+  return (Object.keys(TEXT_SIZES) as TextSize[]).find((size) => TEXT_SIZES[size] === v) ?? null;
+}
+
 /** 背景色を塗る高さ。値は塗り始める位置（文字の上端からの %）。full は文字の高さ全体 */
 export const HIGHLIGHT_HEIGHTS = { hairline: 90, bold: 70, half: 50, full: 0 } as const;
 export type HighlightHeight = keyof typeof HIGHLIGHT_HEIGHTS;
@@ -53,14 +59,31 @@ export function highlightBackground(color: string, height: HighlightHeight): str
   return `linear-gradient(transparent ${at}%, ${color} ${at}%)`;
 }
 
-/** highlightBackground の出力を読み戻す。それ以外の形なら null */
-export function parseHighlightBackground(value: string): { color: string; height: HighlightHeight } | null {
-  const m = /^linear-gradient\(\s*transparent\s+(\d+)%\s*,\s*(#[0-9a-fA-F]{3,6})\s+(\d+)%\s*\)$/.exec(value.trim());
+/**
+ * highlightBackground の出力を読み戻す。それ以外の形なら null。
+ * toHex で色を "#rrggbb" にする。ブラウザが読み直した style（色が rgb()、transparent が rgba(0, 0, 0, 0)）を
+ * 読むときは、CSS の色を解釈できる関数を渡す
+ */
+export function parseHighlightBackground(
+  value: string,
+  toHex: (color: string) => string | null = normalizeHexColor,
+): { color: string; height: HighlightHeight } | null {
+  const m = /^linear-gradient\(\s*(?:transparent|rgba\(\s*0,\s*0,\s*0,\s*0\s*\))\s+(\d+)%\s*,\s*(.+?)\s+(\d+)%\s*\)$/.exec(
+    value.trim(),
+  );
   if (!m || m[1] !== m[3]) return null;
   const height = (Object.keys(HIGHLIGHT_HEIGHTS) as HighlightHeight[]).find((h) => String(HIGHLIGHT_HEIGHTS[h]) === m[1]);
-  const color = normalizeHexColor(m[2]!);
+  const color = toHex(m[2]!);
   return height && color ? { color, height } : null;
 }
+
+const COLOR_STYLE = { color: normalizeHexColor };
+const HIGHLIGHT_STYLE = {
+  "background-image": (value: string) => {
+    const bg = parseHighlightBackground(value);
+    return bg ? highlightBackground(bg.color, bg.height) : null;
+  },
+};
 
 /**
  * リッチテキストの形式 "html-block" で残すもの。段落（p）の並びで、中に改行・太字・斜体・リンクと、
@@ -76,13 +99,27 @@ export const HTML_BLOCK: HtmlAllowList = {
     span: ["style"],
   },
   styles: {
-    color: normalizeHexColor,
-    "font-size": (value) => (Object.values(TEXT_SIZES) as string[]).find((size) => size === value.trim()) ?? null,
-    "background-image": (value) => {
-      const bg = parseHighlightBackground(value);
-      return bg ? highlightBackground(bg.color, bg.height) : null;
+    ...COLOR_STYLE,
+    "font-size": (value) => {
+      const size = parseTextSize(value);
+      return size && TEXT_SIZES[size];
     },
+    ...HIGHLIGHT_STYLE,
   },
+};
+
+/**
+ * リッチテキストの形式 "html-inline" で残すもの。段落を持たない 1 つの文（見出しなど）で、
+ * 改行・太字・斜体と、span の style による色・背景色を持てる（大きさとリンクは持たない）
+ */
+export const HTML_INLINE: HtmlAllowList = {
+  tags: {
+    br: [],
+    strong: [],
+    em: [],
+    span: ["style"],
+  },
+  styles: { ...COLOR_STYLE, ...HIGHLIGHT_STYLE },
 };
 
 const VOID_TAGS = new Set(["br", "hr", "img", "wbr"]);
@@ -95,7 +132,6 @@ const URL_ATTRIBUTES = new Set(["href", "src"]);
 const TOKEN =
   /<!--[\s\S]*?(?:-->|$)|<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|<\/([a-zA-Z][a-zA-Z0-9-]*)[^>]*>|<[!?][^>]*>/g;
 const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-const ENTITY = /&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/y;
 
 /**
  * 保存されたリッチテキストの HTML から、許したタグと属性だけを残す。
@@ -162,8 +198,10 @@ function sanitizeAttributes(
     seen.add(name);
     let value = decodeEntities(m[2] ?? m[3] ?? m[4] ?? "");
     if (URL_ATTRIBUTES.has(name)) value = safeUrl(value);
-    if (name === "style") value = sanitizeStyle(value, styles);
-    if (name === "style" && !value) continue;
+    if (name === "style") {
+      value = sanitizeStyle(value, styles);
+      if (!value) continue;
+    }
     out += ` ${name}="${escapeHtml(value)}"`;
   }
   return out;
@@ -185,17 +223,7 @@ function sanitizeStyle(source: string, styles: NonNullable<HtmlAllowList["styles
 
 /** テキストを出す。文字参照（&amp; など）はそのまま通し、それ以外の & と < > をエスケープする */
 function escapeText(text: string): string {
-  let out = "";
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]!;
-    if (c === "&") {
-      ENTITY.lastIndex = i;
-      out += ENTITY.test(text) ? "&" : "&amp;";
-    } else if (c === "<") out += "&lt;";
-    else if (c === ">") out += "&gt;";
-    else out += c;
-  }
-  return out;
+  return text.replace(/&(?!#\d+;|#x[0-9a-fA-F]+;|[a-zA-Z][a-zA-Z0-9]*;)|[<>]/g, (c) => ESCAPES[c]!);
 }
 
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };

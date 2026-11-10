@@ -72,11 +72,27 @@ body {
   padding: 40px 24px 64px;
 }
 
+.heading {
+  margin: 1.6em 0 0.6em;
+  line-height: 1.4;
+}
+
+.heading:first-child {
+  margin-top: 0;
+}
+
 .text p {
   margin: 0 0 1em;
 }
 
 /* 編集時だけ出る、空のテキストの目印（その場で編集を始めると中身が入って消える） */
+.heading--empty:empty::before {
+  content: "（空の見出し）";
+  color: var(--site-muted);
+  font-style: italic;
+  font-weight: normal;
+}
+
 .text--empty:empty::before {
   content: "（空のテキスト）";
   color: var(--site-muted);

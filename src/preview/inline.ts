@@ -31,3 +31,22 @@ export interface InlineEditor {
  * Agent はこの中のクリックやキー入力を横取りしない
  */
 export const UI_ATTRIBUTE = "data-tajushin-ui";
+
+/**
+ * プレビューの文書に、tajushin の UI（Overlay・ツールバーなど）を置く要素を作る。
+ * サイトの CSS が届かないよう Shadow DOM に入れ、<body> の外（<html> の直下）に、いちばん手前に置く。
+ * UI_ATTRIBUTE を付けるので、Agent は中のクリックやキー入力を横取りしない
+ */
+export function createUiHost(
+  doc: Document,
+  tag: string,
+  options: { css: string; html: string; style?: string },
+): { host: HTMLElement; shadow: ShadowRoot } {
+  const host = doc.createElement(tag);
+  host.setAttribute(UI_ATTRIBUTE, "");
+  host.style.cssText = `position:fixed;left:0;top:0;z-index:2147483647;display:block;${options.style ?? ""}`;
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = `<style>${options.css}</style>${options.html}`;
+  doc.documentElement.append(host);
+  return { host, shadow };
+}

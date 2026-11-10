@@ -5,11 +5,11 @@ import { renderer } from "./renderer";
 
 /** container を省くと、テンプレートの data-tajushin-root の要素に描く */
 export async function startPreview(container?: HTMLElement): Promise<void> {
-  const [{ startPreviewAgent }, { createHtmlBlockEditor }] = await Promise.all([
-    import("tajushin/preview"),
-    import("tajushin/richtext"),
-  ]);
-  const agent = startPreviewAgent({ container, renderer, editors: [createHtmlBlockEditor()] });
+  // ProseMirror は大きいので、読み込みを待たずに描き始め、読み込めたらその場の編集を足す
+  const richtext = import("tajushin/richtext");
+  const { startPreviewAgent } = await import("tajushin/preview");
+  const agent = startPreviewAgent({ container, renderer });
+  for (const editor of (await richtext).createRichTextEditors()) agent.addEditor(editor);
   // renderer.ts を保存したら、編集中の内容を保ったまま描き直す
   if (import.meta.hot) {
     import.meta.hot.accept("./renderer", (mod) => {

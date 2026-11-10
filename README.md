@@ -11,7 +11,7 @@ npm run dev      # http://localhost:5173/
 ```
 
 デモの「既存サイト」が開く。右上の「編集」のボタンで tajushin の編集画面が開き、
-テキストとボタンを追加・選択・編集・並べ替え・削除して保存できる。
+見出し・テキスト・ボタンを追加・選択・編集・並べ替え・削除して保存できる。
 ボタンはプレビューに何を使うかの違いで、どれでも同じページの内容（Root）を編集する。
 
 | ボタン | プレビュー | `mountEditor` の `preview` |
@@ -52,7 +52,7 @@ src/            tajushin 本体（"tajushin/<名前>" で import する）
   renderer/     Renderer の契約と、HTML 文字列で描く Adapter（編集時はコメントのマーカーを出す）
   editor/       管理画面に組み込む Editor（Shadow DOM の中に UI を作る）
   preview/      プレビュー iframe の中で動く Preview Agent と、親とのメッセージ。Part 編集 UI の契約もここ
-  richtext/     リッチテキスト（形式 "html-block"）を ProseMirror で編集する Part 編集 UI
+  richtext/     リッチテキストと文字列を ProseMirror でその場で編集する Part 編集 UI
   storage/      Storage の契約と localStorage 版
 demo/           「既存サイト」役のデモ
   index.html    サイトのページ。?tajushin=preview を付けるとプレビュー iframe として動く
@@ -79,3 +79,15 @@ demo/           「既存サイト」役のデモ
 Editor とプレビューのやり取りは postMessage だけで行うので、別オリジンにするときは
 `mountEditor` の `preview` の URL と `startPreviewAgent` の `parentOrigin` を変えればよい。
 HTML で渡すテンプレート（`srcdoc`）は常に管理画面と同じオリジンになる。
+
+### その場で編集できる props
+
+プレビューで選んだブロックの文字をもう一度クリックする（または Enter キーを押す）と、その場で編集できる。
+どの props をその場で編集するかは Definition で決め、Renderer はその要素に `editableProp(ctx, キー)` を付けて描く。
+`tajushin/richtext` の `createRichTextEditors()` を Preview Agent に足すと、次の 3 つの形式を編集できる。
+
+| props の定義 | 形式 | 使える装飾 | Renderer で通すもの | Enter |
+| --- | --- | --- | --- | --- |
+| `richText`・`format: "html-block"` | 段落のある本文（テキスト） | 太字・斜体・大きさ・色・背景色・リンク | `sanitizeHtml(値, HTML_BLOCK)` | 段落を分ける |
+| `richText`・`format: "html-inline"` | 段落の無い 1 つの文（見出し） | 太字・斜体・色・背景色 | `sanitizeHtml(値, HTML_INLINE)` | 編集を終える（Shift+Enter で改行） |
+| `string`・`inline: true` | 装飾の無い文字（ボタンのラベル） | なし | `escapeHtml(値)` | 編集を終える |

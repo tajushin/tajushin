@@ -1,9 +1,9 @@
 import type { ResolvedNode } from "../core/index";
 import { EDITABLE_ATTRIBUTE, type Renderer } from "../renderer/index";
-import { UI_ATTRIBUTE, type InlineEditor, type InlineEditorPlugin } from "./inline";
+import { UI_ATTRIBUTE, createUiHost, type InlineEditor, type InlineEditorPlugin } from "./inline";
 import { PROTOCOL, isProtocolMessage, type FromPreview, type ToPreview } from "./protocol";
 
-export { UI_ATTRIBUTE } from "./inline";
+export { UI_ATTRIBUTE, createUiHost } from "./inline";
 export type { InlineEditor, InlineEditorOptions, InlineEditorPlugin } from "./inline";
 export { PROTOCOL, isProtocolMessage } from "./protocol";
 export type { FromPreview, ToPreview } from "./protocol";
@@ -25,6 +25,8 @@ export interface PreviewAgentOptions {
 }
 
 export interface PreviewAgent {
+  /** その場で編集する UI を後から足す（重いプラグインを、最初の描画を待たせずに読み込むため） */
+  addEditor(plugin: InlineEditorPlugin): void;
   /** Renderer を差し替えて描き直す（HMR 用） */
   setRenderer(renderer: Renderer): void;
   destroy(): void;
@@ -45,8 +47,6 @@ interface Editing {
   prop: string;
   element: HTMLElement;
   editor?: InlineEditor;
-  /** 親に送った値。親から戻ってきた描画がこのどれかなら、自分の編集の反映なので描き直さない */
-  sent: Set<string>;
 }
 
 export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
@@ -55,7 +55,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   // srcdoc の文書では location.origin が "null" になるので、引き継いだオリジン（self.origin）を使う
   const parentOrigin = options.parentOrigin ?? self.origin;
   let renderer = options.renderer;
-  const editors = options.editors ?? [];
+  const editors = [...(options.editors ?? [])];
 
   let tree: ResolvedNode | null = null;
   let labels: Record<string, string> = {};
@@ -77,6 +77,11 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     window.parent.postMessage(message, parentOrigin);
   }
 
+  function reportError(err: unknown): void {
+    console.error(err);
+    post({ protocol: PROTOCOL, type: "error", message: err instanceof Error ? err.message : String(err) });
+  }
+
   function requestRender(): void {
     if (pointerDown) renderPending = true;
     else void render();
@@ -93,8 +98,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       updateOverlay();
       post({ protocol: PROTOCOL, type: "rendered" });
     } catch (err) {
-      console.error(err);
-      post({ protocol: PROTOCOL, type: "error", message: err instanceof Error ? err.message : String(err) });
+      reportError(err);
     }
   }
 
@@ -113,7 +117,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     frame = requestAnimationFrame(() => {
       const selectedRect = rectOf(selected);
       const label = selected ? labels[nodes.get(selected)?.type ?? ""] : undefined;
-      overlay.place("selected", selectedRect, label && editing ? `${label}を編集中` : label);
+      overlay.place("selected", selectedRect, label && editing ? `${label}を編集中` : label, editing !== null);
       overlay.place("hover", hovered !== selected ? rectOf(hovered) : null);
       if (pendingReveal !== null && pendingReveal === selected && selectedRect) {
         pendingReveal = null;
@@ -163,21 +167,20 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     stopEditing();
     const current = node.props[prop];
     const value = typeof current === "string" ? current : "";
-    const session: Editing = { key, id: node.id, prop, element, sent: new Set([value]) };
+    const session: Editing = { key, id: node.id, prop, element };
     editing = session;
     hovered = null;
     if (selected !== key) {
       selected = key;
       post({ protocol: PROTOCOL, type: "select", key });
     }
-    post({ protocol: PROTOCOL, type: "editing", id: node.id, prop, active: true });
+    post({ protocol: PROTOCOL, type: "editing", active: true });
     try {
       const editor = plugin.mount(element, {
         value,
         at,
         onChange(next) {
           if (editing !== session) return;
-          session.sent.add(next);
           post({ protocol: PROTOCOL, type: "setProp", id: session.id, prop, value: next });
         },
         onExit() {
@@ -187,8 +190,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       if (editing === session) session.editor = editor;
       else editor.destroy(); // mount の途中で終わった
     } catch (err) {
-      console.error(err);
-      post({ protocol: PROTOCOL, type: "error", message: err instanceof Error ? err.message : String(err) });
+      reportError(err);
       stopEditing();
       return false;
     }
@@ -206,7 +208,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     } catch (err) {
       console.error(err);
     }
-    post({ protocol: PROTOCOL, type: "editing", id: session.id, prop: session.prop, active: false });
+    post({ protocol: PROTOCOL, type: "editing", active: false });
     requestRender();
     updateOverlay();
   }
@@ -253,7 +255,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     updateOverlay();
   };
   const onKeyDown = (e: KeyboardEvent): void => {
-    if (isOwnUi(e) || isEditable(e.target)) return; // サイトの入力欄では通常どおり打てるようにする
+    // エディタが処理したキー（Enter で編集を終えたときなど）と、サイトの入力欄でのキーは扱わない
+    if (e.defaultPrevented || isOwnUi(e) || isEditable(e.target)) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     let command: "undo" | "redo" | "delete" | null = null;
@@ -278,12 +281,11 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     const message = e.data as ToPreview;
     switch (message.type) {
       case "render": {
-        const previous = tree;
         tree = message.tree;
         labels = message.labels;
         inline = message.inline;
         nodes = collectNodes(message.tree);
-        if (editing && previous && isOwnEdit(previous, message.tree, editing)) {
+        if (editing && message.echo) {
           updateOverlay(); // 打った内容が親から戻ってきただけ。描き直すと編集が途切れる
           break;
         }
@@ -318,6 +320,9 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   post({ protocol: PROTOCOL, type: "ready" });
 
   return {
+    addEditor(plugin) {
+      editors.push(plugin);
+    },
     setRenderer(next) {
       renderer = next;
       if (editing) stopEditing();
@@ -395,58 +400,28 @@ function collectNodes(tree: ResolvedNode): Map<string, ResolvedNode> {
   return map;
 }
 
-/**
- * next が、previous から「編集中の props が、自分が送った値のどれかに変わった」だけのものか。
- * 打つたびに親へ送った値は、少し遅れて描画の依頼として戻ってくる。
- * 送った順に戻るとは限らないので、最新の値だけでなく送ったすべての値と比べる
- */
-export function isOwnEdit(
-  previous: ResolvedNode,
-  next: ResolvedNode,
-  editing: { key: string; prop: string; sent: ReadonlySet<string> },
-): boolean {
-  const value = collectNodes(next).get(editing.key)?.props[editing.prop];
-  if (typeof value !== "string" || !editing.sent.has(value)) return false;
-  const before = collectNodes(previous).get(editing.key)?.props[editing.prop];
-  return JSON.stringify(replaceProp(next, editing.key, editing.prop, before)) === JSON.stringify(previous);
-}
-
-function replaceProp(node: ResolvedNode, key: string, prop: string, value: ResolvedNode["props"][string] | undefined): ResolvedNode {
-  const slots: ResolvedNode["slots"] = {};
-  for (const [name, children] of Object.entries(node.slots)) {
-    slots[name] = children.map((child) => replaceProp(child, key, prop, value));
-  }
-  if (node.key !== key) return { ...node, slots };
-  const props = { ...node.props };
-  if (value === undefined) delete props[prop];
-  else props[prop] = value;
-  return { ...node, props, slots };
-}
-
-/**
- * Overlay は Shadow DOM に入れ、<body> の外（<html> の直下）に置く。
- * サイトの CSS（body > :last-child など）に影響させないため
- */
+/** 選択とホバーの枠（Overlay）。サイトの CSS（body > :last-child など）に影響させないよう createUiHost に置く */
 function createOverlay() {
-  const host = document.createElement("tajushin-overlay");
-  host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647;display:block;";
-  const shadow = host.attachShadow({ mode: "open" });
-  shadow.innerHTML = `
-    <style>
+  const { host, shadow } = createUiHost(document, "tajushin-overlay", {
+    style: "inset:0;pointer-events:none;",
+    css: `
       .box { position: fixed; box-sizing: border-box; pointer-events: none; border-radius: 2px; }
       .box[hidden] { display: none; }
       .hover { outline: 1px dashed #0969da; outline-offset: 2px; }
       .selected { outline: 2px solid #0969da; outline-offset: 2px; }
+      /* その場で編集している間は、選択中（青）と見分けられるよう緑にする */
+      .selected.editing { outline-color: #1a7f37; }
+      .selected.editing .label { background: #1a7f37; }
       .label {
         position: absolute; left: -4px; bottom: 100%; margin-bottom: 4px;
         background: #0969da; color: #fff; font: 600 11px/18px system-ui, sans-serif;
         padding: 0 6px; border-radius: 3px; white-space: nowrap;
       }
-      .label:empty { display: none; }
-    </style>
-    <div class="box hover" hidden></div>
-    <div class="box selected" hidden><span class="label"></span></div>`;
-  document.documentElement.append(host);
+      .label:empty { display: none; }`,
+    html: `
+      <div class="box hover" hidden></div>
+      <div class="box selected" hidden><span class="label"></span></div>`,
+  });
   const boxes = {
     hover: shadow.querySelector<HTMLElement>(".hover")!,
     selected: shadow.querySelector<HTMLElement>(".selected")!,
@@ -454,7 +429,8 @@ function createOverlay() {
   const label = shadow.querySelector<HTMLElement>(".label")!;
 
   return {
-    place(which: keyof typeof boxes, rect: DOMRect | null, text?: string): void {
+    /** editing: その場で編集している最中（選択中の枠の色を変える） */
+    place(which: keyof typeof boxes, rect: DOMRect | null, text?: string, editing = false): void {
       const box = boxes[which];
       if (!rect) {
         box.hidden = true;
@@ -465,7 +441,10 @@ function createOverlay() {
       box.style.top = `${rect.top}px`;
       box.style.width = `${rect.width}px`;
       box.style.height = `${Math.max(rect.height, 4)}px`;
-      if (which === "selected") label.textContent = text ?? "";
+      if (which === "selected") {
+        label.textContent = text ?? "";
+        box.classList.toggle("editing", editing);
+      }
     },
     destroy(): void {
       host.remove();

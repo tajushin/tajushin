@@ -4,11 +4,13 @@ import { escapeHtml } from "./html";
 export {
   HIGHLIGHT_HEIGHTS,
   HTML_BLOCK,
+  HTML_INLINE,
   TEXT_SIZES,
   escapeHtml,
   highlightBackground,
   normalizeHexColor,
   parseHighlightBackground,
+  parseTextSize,
   safeUrl,
   sanitizeHtml,
   type HighlightHeight,

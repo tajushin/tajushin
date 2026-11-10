@@ -41,27 +41,32 @@ export interface EditorHandle {
 
 export async function mountEditor(options: MountEditorOptions): Promise<EditorHandle> {
   const { registry, storage } = options;
-  const snapshot = await storage.load(options.rootId);
+  const [snapshot, previewSource] = await Promise.all([
+    storage.load(options.rootId),
+    resolvePreviewSource(options.preview, location.href),
+  ]);
   if (!snapshot) throw new Error(`Root が見つかりません: ${options.rootId}`);
   const session = new Session(registry, snapshot);
-
-  const previewSource = await resolvePreviewSource(options.preview, location.href);
   const previewOrigin = previewSource.origin;
   const paletteGroups = options.paletteGroups ?? ["block"];
   const labels = Object.fromEntries(registry.list().map((d) => [d.type, d.editor.label]));
-  /** 型ごとの、プレビューでその場で編集する props（リッチテキスト）と、その形式 */
+  /** 型ごとの、プレビューでその場で編集する props（リッチテキストと inline の文字列）と、その形式 */
   const inline: Record<TypeName, Record<string, string>> = {};
   for (const def of registry.list()) {
     for (const [key, spec] of Object.entries(def.props)) {
-      if (spec.kind === "richText") (inline[def.type] ??= {})[key] = spec.format;
+      const format = spec.kind === "richText" ? spec.format : spec.kind === "string" && spec.inline ? "text" : null;
+      if (format !== null) (inline[def.type] ??= {})[key] = format;
     }
   }
 
   let selectedId: NodeId | null = null;
   let previewReady = false;
   let savedOnce = false;
-  /** インスペクタの入力から変更したとき、インスペクタを作り直さない（入力中のフォーカスを保つ） */
-  let editingInInspector = false;
+  /**
+   * いま適用している変更の出どころ。インスペクタから変えたときはインスペクタを作り直さず（入力中のフォーカスを保つ）、
+   * プレビューから変えたときはプレビューに描き直させない（その場での編集が途切れる）
+   */
+  let changeFrom: "inspector" | "preview" | null = null;
 
   // ───────────── UI ─────────────
 
@@ -124,10 +129,15 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   }
 
   let renderFrame = 0;
-  function scheduleRender(): void {
+  /** 次に送る描画に入る変更が、すべてプレビューからのものか */
+  let renderEcho = true;
+  function scheduleRender(echo = false): void {
+    renderEcho &&= echo;
     cancelAnimationFrame(renderFrame);
     renderFrame = requestAnimationFrame(() => {
-      send({ protocol: PROTOCOL, type: "render", tree: resolve(session.root), selected: selectedId, labels, inline });
+      const tree = resolve(session.root);
+      send({ protocol: PROTOCOL, type: "render", tree, selected: selectedId, labels, inline, echo: renderEcho });
+      renderEcho = true;
     });
   }
 
@@ -237,12 +247,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     if (report(session.apply({ ops: [{ op: "remove", id }], meta: { label: "削除" } }))) select(next);
   }
 
-  function setProp(id: NodeId, key: string, value: string): void {
-    editingInInspector = true;
+  /** props を 1 つ変える。入力中の 1 文字ずつを、出どころと props ごとに undo の 1 つにまとめる */
+  function setProp(id: NodeId, key: string, value: string, from: "inspector" | "preview" = "inspector"): void {
+    changeFrom = from;
     try {
-      report(session.apply({ ops: [{ op: "setProps", id, set: { [key]: value } }], meta: { merge: `${id}:${key}` } }));
+      report(session.apply({ ops: [{ op: "setProps", id, set: { [key]: value } }], meta: { merge: `${from}:${id}:${key}` } }));
     } finally {
-      editingInInspector = false;
+      changeFrom = null;
     }
   }
 
@@ -250,7 +261,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   function setInlineProp(id: NodeId, key: string, value: unknown): void {
     const node = session.get(id);
     if (!node || typeof value !== "string" || inline[node.type]?.[key] === undefined) return;
-    report(session.apply({ ops: [{ op: "setProps", id, set: { [key]: value } }], meta: { merge: `inline:${id}:${key}` } }));
+    setProp(id, key, value, "preview");
   }
 
   function runCommand(command: "undo" | "redo" | "delete"): void {
@@ -307,8 +318,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     status.textContent = notice ?? (session.dirty ? "未保存の変更があります" : "");
   }
 
+  /** インスペクタの入力欄（props のキーごと）。プレビューで編集した値を映すため */
+  let controls = new Map<string, HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>();
+
   function renderInspector(): void {
     inspector.replaceChildren();
+    controls = new Map();
     const node = selectedId !== null ? session.get(selectedId) : undefined;
     if (!node) {
       inspector.append(
@@ -340,6 +355,16 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     }
   }
 
+  /** プレビューで編集した値を、作り直さずに（入力欄の状態を保って）インスペクタの入力欄に映す */
+  function syncInspector(): void {
+    const node = selectedId !== null ? session.get(selectedId) : undefined;
+    if (!node) return;
+    for (const [key, control] of controls) {
+      const value = node.props[key];
+      if (typeof value === "string" && control.value !== value) control.value = value;
+    }
+  }
+
   function field(node: TjNode, key: string, spec: PropSpec): HTMLElement {
     if (spec.kind === "richText") {
       return h(
@@ -365,19 +390,22 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       control = h("input", { type: "text", ...(spec.kind === "url" ? { inputmode: "url", spellcheck: "false" } : {}) });
     }
     control.value = value;
+    controls.set(key, control);
     control.addEventListener("input", () => setProp(node.id, key, control.value));
     control.addEventListener("change", () => session.sealHistory());
-    return h("label", { class: "field" }, h("span", {}, spec.label), control);
+    const hint = spec.kind === "string" && spec.inline ? [h("p", { class: "hint" }, "プレビューで直接編集することもできます。")] : [];
+    return h("label", { class: "field" }, h("span", {}, spec.label), control, ...hint);
   }
 
   // ───────────── イベント ─────────────
 
   const unsubscribe = session.subscribe(() => {
-    scheduleRender();
+    scheduleRender(changeFrom === "preview");
     updateToolbar();
     // undo などで選択中の Node が消えていたら選択を外す
     if (selectedId !== null && !session.get(selectedId)) select(null);
-    else if (!editingInInspector) renderInspector();
+    else if (changeFrom === null) renderInspector();
+    else if (changeFrom === "preview") syncInspector();
   });
 
   function onKeyDown(e: KeyboardEvent): void {

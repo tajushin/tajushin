@@ -1,3 +1,5 @@
+import { escapeHtml } from "../renderer/html";
+
 // プレビュー iframe に何を読み込むか（CORE_DESIGN.md 10.2）。
 // サイトのページ・テンプレートのページを URL で読み込むか、テンプレートの HTML を srcdoc で流し込む
 
@@ -41,25 +43,15 @@ export async function resolvePreviewSource(
 }
 
 /**
- * HTML の </head> の直前（無ければ <body> の前、それも無ければ先頭）にタグを足す。
- * 先頭に足しても、<link> と <script> はブラウザが <head> に入れる
+ * HTML の先頭（<!doctype> があればその後ろ）にタグを足す。<link> と <script> はブラウザが <head> に入れる。
+ * テンプレート自身の <style> より前に入るので、サイトの CSS はテンプレートの CSS で上書きできる
  */
 export function addHeadTags(html: string, add: { scripts?: readonly string[]; stylesheets?: readonly string[] }): string {
   const tags = [
-    ...(add.stylesheets ?? []).map((href) => `<link rel="stylesheet" href="${escapeAttribute(href)}">`),
-    ...(add.scripts ?? []).map((src) => `<script type="module" src="${escapeAttribute(src)}"></script>`),
+    ...(add.stylesheets ?? []).map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`),
+    ...(add.scripts ?? []).map((src) => `<script type="module" src="${escapeHtml(src)}"></script>`),
   ].join("");
-  if (!tags) return html;
-  const at = html.search(/<\/head\s*>/i);
-  if (at >= 0) return html.slice(0, at) + tags + html.slice(at);
-  const body = html.search(/<body[\s>]/i);
-  if (body >= 0) return html.slice(0, body) + tags + html.slice(body);
   // <!doctype> の前に足すと互換モードになるので、その後ろに置く
-  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
-  const head = doctype ? doctype[0].length : 0;
-  return html.slice(0, head) + tags + html.slice(head);
-}
-
-function escapeAttribute(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const at = /^\s*<!doctype[^>]*>/i.exec(html)?.[0].length ?? 0;
+  return html.slice(0, at) + tags + html.slice(at);
 }

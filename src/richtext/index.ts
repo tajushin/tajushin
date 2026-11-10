@@ -1,17 +1,17 @@
 import { baseKeymap, toggleMark } from "prosemirror-commands";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
-import { EditorState, Plugin, TextSelection } from "prosemirror-state";
+import { EditorState, Plugin, TextSelection, type Command } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import type { InlineEditor, InlineEditorOptions, InlineEditorPlugin } from "../preview/inline";
-import { clearFormatting, insertHardBreak } from "./commands";
-import { marks, parseHtmlBlock, serializeHtmlBlock } from "./schema";
-import { createToolbar, type ColorChoice } from "./toolbar";
+import { clearFormatting, formatMarks, insertHardBreak } from "./commands";
+import { htmlBlockFormat, htmlInlineFormat, plainTextFormat, type TextFormat } from "./schema";
+import { createToolbar, type ColorChoice, type Toolbar } from "./toolbar";
 
-// リッチテキストの形式 "html-block" を ProseMirror で編集する Part 編集 UI（CORE_DESIGN.md 13 章）。
-// 形式の中身は schema.ts を参照
+// リッチテキストを ProseMirror でその場で編集する Part 編集 UI（CORE_DESIGN.md 13 章）。
+// 形式（html-block・html-inline・text）の中身は schema.ts を参照
 
-export { cssColorToHex, htmlBlockSchema, parseHtmlBlock, serializeHtmlBlock } from "./schema";
+export { cssColorToHex, htmlBlockFormat, htmlInlineFormat, plainTextFormat, type TextFormat } from "./schema";
 export type { ColorChoice } from "./toolbar";
 
 /** 文字の色の基本色 */
@@ -40,7 +40,7 @@ export const DEFAULT_HIGHLIGHT_COLORS: readonly ColorChoice[] = [
   { label: "灰", color: "#e0e0e0" },
 ];
 
-export interface HtmlBlockEditorOptions {
+export interface RichTextEditorOptions {
   /** 空のときに出す案内 */
   placeholder?: string;
   /** 文字の色の基本色。既定は DEFAULT_TEXT_COLORS */
@@ -49,66 +49,122 @@ export interface HtmlBlockEditorOptions {
   highlightColors?: readonly ColorChoice[];
 }
 
-/** "html-block" 形式のリッチテキストを編集するプラグイン。startPreviewAgent の editors に渡す */
-export function createHtmlBlockEditor(options: HtmlBlockEditorOptions = {}): InlineEditorPlugin {
-  const settings = {
-    placeholder: options.placeholder ?? "テキストを入力",
+/**
+ * "html-block" 形式（段落のある本文）を編集するプラグイン。startPreviewAgent の editors に渡す。
+ * 太字・斜体・大きさ・色・背景色・リンクを付けられる。Enter で段落を分ける
+ */
+export function createHtmlBlockEditor(options: RichTextEditorOptions = {}): InlineEditorPlugin {
+  return createEditorPlugin(htmlBlockFormat, { placeholder: "テキストを入力", ...options });
+}
+
+/**
+ * "html-inline" 形式（見出しなど、段落の無い 1 つの文）を編集するプラグイン。
+ * 太字・斜体・色・背景色を付けられる（大きさとリンクは無い）。Shift+Enter で改行し、Enter で編集を終える
+ */
+export function createHtmlInlineEditor(options: RichTextEditorOptions = {}): InlineEditorPlugin {
+  return createEditorPlugin(htmlInlineFormat, { placeholder: "見出しを入力", ...options });
+}
+
+/**
+ * 装飾の無い文字列（string の props で inline: true のもの。ボタンのラベルなど）を編集するプラグイン。
+ * 1 行で、Enter で編集を終える
+ */
+export function createPlainTextEditor(options: Pick<RichTextEditorOptions, "placeholder"> = {}): InlineEditorPlugin {
+  return createEditorPlugin(plainTextFormat, { placeholder: "文字を入力", ...options });
+}
+
+/** 上の 3 つをまとめて作る。案内はそれぞれの既定のものにする */
+export function createRichTextEditors(options: Omit<RichTextEditorOptions, "placeholder"> = {}): InlineEditorPlugin[] {
+  return [createHtmlBlockEditor(options), createHtmlInlineEditor(options), createPlainTextEditor()];
+}
+
+function createEditorPlugin(format: TextFormat, options: RichTextEditorOptions): InlineEditorPlugin {
+  const settings: Required<RichTextEditorOptions> = {
+    placeholder: options.placeholder ?? "",
     textColors: options.textColors ?? DEFAULT_TEXT_COLORS,
     highlightColors: options.highlightColors ?? DEFAULT_HIGHLIGHT_COLORS,
   };
   return {
-    format: "html-block",
-    mount: (element, mountOptions) => mountEditor(element, mountOptions, settings),
+    format: format.name,
+    mount: (element, mountOptions) => mountEditor(element, format, mountOptions, settings),
   };
 }
 
 function mountEditor(
   element: HTMLElement,
+  format: TextFormat,
   options: InlineEditorOptions,
-  settings: Required<HtmlBlockEditorOptions>,
+  settings: Required<RichTextEditorOptions>,
 ): InlineEditor {
   const doc = element.ownerDocument;
+  const { schema } = format;
+  const m = schema.marks;
   injectStyle(doc);
   let destroyed = false;
-  const toolbar = createToolbar(doc, {
-    view: () => view,
-    textColors: settings.textColors,
-    highlightColors: settings.highlightColors,
-  });
+  // 装飾が無い形式（text）にはツールバーを出さない
+  const toolbar: Toolbar | null =
+    formatMarks(schema).length > 0
+      ? createToolbar(doc, {
+          view: () => view,
+          schema,
+          textColors: settings.textColors,
+          highlightColors: settings.highlightColors,
+        })
+      : null;
+
+  const exit: Command = () => {
+    options.onExit();
+    return true;
+  };
+  /** 段落の無い形式（文書がそのまま 1 つの文）。Enter では段落を分けず、編集を終える */
+  const singleBlock = schema.topNodeType.isTextblock;
+  const keys: Record<string, Command> = {
+    "Mod-z": undo,
+    "Shift-Mod-z": redo,
+    "Mod-y": redo,
+    // その形式に無い装飾は、ブラウザ本来の動作（<b> を入れるなど）もさせない
+    "Mod-b": m.strong ? toggleMark(m.strong) : () => true,
+    "Mod-i": m.em ? toggleMark(m.em) : () => true,
+    "Mod-u": () => true,
+    Escape: exit,
+  };
+  if (toolbar) {
+    keys["Mod-\\"] = clearFormatting;
+    if (m.link) {
+      keys["Mod-k"] = () => {
+        toolbar.toggleLink();
+        return true;
+      };
+    }
+  }
+  keys["Shift-Enter"] = schema.nodes.hard_break ? insertHardBreak : exit;
+  if (singleBlock) keys.Enter = exit;
 
   const plugins = [
     history(),
-    keymap({
-      "Mod-z": undo,
-      "Shift-Mod-z": redo,
-      "Mod-y": redo,
-      "Mod-b": toggleMark(marks.strong),
-      "Mod-i": toggleMark(marks.em),
-      "Mod-\\": clearFormatting,
-      "Mod-k": () => {
-        toolbar.toggleLink();
-        return true;
-      },
-      "Shift-Enter": insertHardBreak,
-      Escape: () => {
-        options.onExit();
-        return true;
-      },
-    }),
+    keymap(keys),
     keymap(baseKeymap),
     placeholderPlugin(settings.placeholder),
-    new Plugin({ view: () => ({ update: () => toolbar.update() }) }),
+    ...(toolbar ? [new Plugin({ view: () => ({ update: () => toolbar.update() }) })] : []),
   ];
 
-  const initial = parseHtmlBlock(options.value);
+  const initial = format.parse(options.value);
   const view: EditorView = new EditorView(
     { mount: element },
     {
       state: EditorState.create({ doc: initial, plugins, selection: TextSelection.atEnd(initial) }),
       attributes: { "data-tj-editing": "" },
+      // 装飾の無い形式には文字だけを貼り付ける。複数行は 1 行につなぐ
+      handlePaste: toolbar
+        ? undefined
+        : (pasteView, event) => {
+            const text = event.clipboardData?.getData("text/plain").replace(/\s*[\r\n]+\s*/g, " ") ?? "";
+            if (text) pasteView.dispatch(pasteView.state.tr.insertText(text).scrollIntoView());
+            return true;
+          },
       dispatchTransaction(tr) {
         view.updateState(view.state.apply(tr));
-        if (tr.docChanged) options.onChange(serializeHtmlBlock(view.state.doc));
+        if (tr.docChanged) options.onChange(format.serialize(view.state.doc));
       },
     },
   );
@@ -121,15 +177,15 @@ function mountEditor(
     }
   }
   view.focus();
-  toolbar.update();
+  toolbar?.update();
 
   // ── フォーカスがエディタとツールバーの外に出たら終わる（プレビューの外をクリックしたときも） ──
 
   function focusInside(): boolean {
-    if (toolbar.pickerOpen()) return true;
+    if (toolbar?.pickerOpen()) return true;
     if (!doc.hasFocus()) return false;
     const active = doc.activeElement;
-    return active !== null && (view.dom.contains(active) || active === toolbar.host);
+    return active !== null && (view.dom.contains(active) || active === toolbar?.host);
   }
   const onFocusOut = (): void => {
     setTimeout(() => {
@@ -137,10 +193,12 @@ function mountEditor(
     }, 0);
   };
   view.dom.addEventListener("focusout", onFocusOut);
-  toolbar.host.addEventListener("focusout", onFocusOut);
+  toolbar?.host.addEventListener("focusout", onFocusOut);
   addEventListener("blur", onFocusOut);
-  addEventListener("scroll", toolbar.place, { capture: true, passive: true });
-  addEventListener("resize", toolbar.place);
+  if (toolbar) {
+    addEventListener("scroll", toolbar.place, { capture: true, passive: true });
+    addEventListener("resize", toolbar.place);
+  }
 
   return {
     destroy(): void {
@@ -148,9 +206,11 @@ function mountEditor(
       destroyed = true;
       view.dom.removeEventListener("focusout", onFocusOut);
       removeEventListener("blur", onFocusOut);
-      removeEventListener("scroll", toolbar.place, { capture: true });
-      removeEventListener("resize", toolbar.place);
-      toolbar.destroy();
+      if (toolbar) {
+        removeEventListener("scroll", toolbar.place, { capture: true });
+        removeEventListener("resize", toolbar.place);
+        toolbar.destroy();
+      }
       view.destroy();
     },
   };
@@ -159,7 +219,12 @@ function mountEditor(
 function placeholderPlugin(text: string): Plugin {
   return new Plugin({
     props: {
+      // 段落の無い形式では、編集している要素そのものに案内を出す
+      attributes(state): Record<string, string> {
+        return state.doc.isTextblock && state.doc.content.size === 0 ? { class: "tj-placeholder", "data-placeholder": text } : {};
+      },
       decorations(state) {
+        if (state.doc.isTextblock) return null;
         const first = state.doc.firstChild;
         if (state.doc.childCount !== 1 || !first || first.content.size !== 0) return null;
         return DecorationSet.create(state.doc, [
@@ -188,7 +253,8 @@ function injectStyle(doc: Document): void {
       outline: none;
       cursor: text;
     }
-    .ProseMirror[data-tj-editing] .tj-placeholder::before {
+    .ProseMirror[data-tj-editing] .tj-placeholder::before,
+    .ProseMirror[data-tj-editing].tj-placeholder::before {
       content: attr(data-placeholder);
       float: left;
       height: 0;
