@@ -45,6 +45,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const previewOrigin = options.previewOrigin ?? previewUrl.origin;
   const paletteGroups = options.paletteGroups ?? ["block"];
   const labels = Object.fromEntries(registry.list().map((d) => [d.type, d.editor.label]));
+  /** 型ごとの、プレビューでその場で編集する props（リッチテキスト）と、その形式 */
+  const inline: Record<TypeName, Record<string, string>> = {};
+  for (const def of registry.list()) {
+    for (const [key, spec] of Object.entries(def.props)) {
+      if (spec.kind === "richText") (inline[def.type] ??= {})[key] = spec.format;
+    }
+  }
 
   let selectedId: NodeId | null = null;
   let previewReady = false;
@@ -114,7 +121,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   function scheduleRender(): void {
     cancelAnimationFrame(renderFrame);
     renderFrame = requestAnimationFrame(() => {
-      send({ protocol: PROTOCOL, type: "render", tree: resolve(session.root), selected: selectedId, labels });
+      send({ protocol: PROTOCOL, type: "render", tree: resolve(session.root), selected: selectedId, labels, inline });
     });
   }
 
@@ -131,6 +138,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         break;
       case "command":
         runCommand(message.command);
+        break;
+      case "setProp":
+        setInlineProp(message.id, message.prop, message.value);
+        break;
+      case "editing":
+        // その場での編集 1 回を、undo の履歴の 1 つにまとめる
+        session.sealHistory();
         break;
       case "error":
         setStatus(`プレビューの描画に失敗しました: ${message.message}`);
@@ -226,6 +240,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     }
   }
 
+  /** プレビューでのその場の編集を反映する。iframe からの値なので、その場で編集できる props かを確かめる */
+  function setInlineProp(id: NodeId, key: string, value: unknown): void {
+    const node = session.get(id);
+    if (!node || typeof value !== "string" || inline[node.type]?.[key] === undefined) return;
+    report(session.apply({ ops: [{ op: "setProps", id, set: { [key]: value } }], meta: { merge: `inline:${id}:${key}` } }));
+  }
+
   function runCommand(command: "undo" | "redo" | "delete"): void {
     if (command === "undo") session.undo();
     else if (command === "redo") session.redo();
@@ -314,6 +335,18 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   }
 
   function field(node: TjNode, key: string, spec: PropSpec): HTMLElement {
+    if (spec.kind === "richText") {
+      return h(
+        "div",
+        { class: "field" },
+        h("span", {}, spec.label),
+        h(
+          "p",
+          { class: "hint" },
+          "プレビューで直接編集します。選んだブロックの文字をクリックするか Enter キーで編集を始め、Esc かほかの場所をクリックすると終わります。",
+        ),
+      );
+    }
     const current = node.props[key];
     const value = typeof current === "string" ? current : spec.default;
     let control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;

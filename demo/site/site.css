@@ -66,7 +66,9 @@ body {
   margin: 0 0 1em;
 }
 
-.text--empty {
+/* 編集時だけ出る、空のテキストの目印（その場で編集を始めると中身が入って消える） */
+.text--empty:empty::before {
+  content: "（空のテキスト）";
   color: var(--site-muted);
   font-style: italic;
 }

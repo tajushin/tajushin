@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import { HTML_BLOCK, sanitizeHtml } from "./index";
+
+const clean = (html: string) => sanitizeHtml(html, HTML_BLOCK);
+
+describe("sanitizeHtml", () => {
+  it("許したタグはそのまま通す", () => {
+    const html = '<p>a<br><strong>b</strong><em>c</em><a href="https://example.com/?x=1&amp;y=2">d</a></p>';
+    expect(clean(html)).toBe(html);
+  });
+
+  it("許さないタグは外して中身を残し、script などは中身ごと捨てる", () => {
+    expect(clean("<p><u class=x>a</u><b>b</b></p>")).toBe("<p>ab</p>");
+    expect(clean("<p>a<script>alert(1)</script>b<style>p{}</style></p>")).toBe("<p>ab</p>");
+    expect(clean("<p>a<SCRIPT>alert(1)</SCRIPT >b</p>")).toBe("<p>ab</p>");
+    expect(clean("<p>a<!-- c --></p><!DOCTYPE html>")).toBe("<p>a</p>");
+  });
+
+  it("許さない属性を落とし、URL は safeUrl に通す", () => {
+    expect(clean('<p onclick="x()" class="y">a</p>')).toBe("<p>a</p>");
+    expect(clean('<a href="javascript:alert(1)" onmouseover=x>a</a>')).toBe('<a href="#">a</a>');
+    expect(clean('<a href="&#106;avascript:alert(1)">a</a>')).toBe('<a href="#">a</a>');
+    expect(clean("<a href='java\tscript:alert(1)'>a</a>")).toBe('<a href="#">a</a>');
+    expect(clean('<a href="/x" href="javascript:y">a</a>')).toBe('<a href="/x">a</a>');
+    expect(clean('<a href="x&quot; onclick=&quot;y">a</a>')).toBe('<a href="x&quot; onclick=&quot;y">a</a>');
+  });
+
+  it("閉じ忘れを閉じ、対応しない閉じタグを捨てる", () => {
+    expect(clean("<p><strong>a")).toBe("<p><strong>a</strong></p>");
+    expect(clean("<p>a</em></p></strong>")).toBe("<p>a</p>");
+    expect(clean("<p><em>a</p>b")).toBe("<p><em>a</em></p>b");
+    expect(clean("<p>a<p>b")).toBe("<p>a</p><p>b</p>");
+  });
+
+  it("テキストの < > と、文字参照でない & をエスケープする", () => {
+    expect(clean("1 < 2 > 0 & 3 &amp; &#169; &copy;")).toBe("1 &lt; 2 &gt; 0 &amp; 3 &amp; &#169; &copy;");
+    expect(clean('<p title="a>b">c</p>')).toBe("<p>c</p>");
+    expect(clean('<a href="x>y')).toBe('&lt;a href="x&gt;y');
+  });
+
+  it("プレーンテキストはエスケープだけして通す", () => {
+    expect(clean("改行\nを含む")).toBe("改行\nを含む");
+  });
+});
+
+describe("sanitizeHtml の style", () => {
+  it("許したプロパティだけを、正規形にして残す", () => {
+    expect(clean('<span style="color:#FF0000">a</span>')).toBe('<span style="color: #ff0000">a</span>');
+    expect(clean('<span style="color: #f00; position: fixed">a</span>')).toBe('<span style="color: #ff0000">a</span>');
+    expect(clean('<span style="font-size: 1.25em">a</span><span style="font-size:0.8em">b</span>')).toBe(
+      '<span style="font-size: 1.25em">a</span><span style="font-size: 0.8em">b</span>',
+    );
+    expect(clean('<span style="background-image: linear-gradient(transparent 50%, #FFEB3B 50%)">a</span>')).toBe(
+      '<span style="background-image: linear-gradient(transparent 50%, #ffeb3b 50%)">a</span>',
+    );
+  });
+
+  it("許さない値・プロパティは落とし、空になった style は属性ごと消す", () => {
+    expect(clean('<span style="color: red">a</span>')).toBe("<span>a</span>");
+    expect(clean('<span style="font-size: 40px">a</span>')).toBe("<span>a</span>");
+    expect(clean('<span style="background-image: url(javascript:x)">a</span>')).toBe("<span>a</span>");
+    expect(clean('<span style="background-image: linear-gradient(transparent 50%, #fff 60%)">a</span>')).toBe("<span>a</span>");
+    expect(clean('<span style="color: #000; color: expression(x)">a</span>')).toBe('<span style="color: #000000">a</span>');
+    expect(clean('<p style="color: #000">a</p>')).toBe("<p>a</p>");
+  });
+});

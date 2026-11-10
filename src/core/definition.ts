@@ -28,7 +28,18 @@ export interface EnumProp {
   default: string;
 }
 
-export type PropSpec = StringProp | UrlProp | EnumProp;
+/**
+ * リッチテキスト（CORE_DESIGN.md 4.2）。Core にとっては 1 つの不透明な文字列で、
+ * 中身の意味は format（例: "html-block"）ごとに Part 編集 UI と Renderer が決める
+ */
+export interface RichTextProp {
+  kind: "richText";
+  label: string;
+  format: string;
+  default: string;
+}
+
+export type PropSpec = StringProp | UrlProp | EnumProp | RichTextProp;
 
 /** 子の置き場所の定義（CORE_DESIGN.md 3.2） */
 export interface SlotSpec {
@@ -75,6 +86,7 @@ export function checkPropValue(spec: PropSpec, value: Json): string | null {
   switch (spec.kind) {
     case "string":
     case "url":
+    case "richText":
       return typeof value === "string" ? null : "文字列ではありません";
     case "enum":
       return typeof value === "string" && spec.options.some((o) => o.value === value)

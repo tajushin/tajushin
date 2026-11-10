@@ -1,4 +1,20 @@
 import type { Json, ResolvedNode, TypeName } from "../core/index";
+import { escapeHtml } from "./html";
+
+export {
+  HIGHLIGHT_HEIGHTS,
+  HTML_BLOCK,
+  TEXT_SIZES,
+  escapeHtml,
+  highlightBackground,
+  normalizeHexColor,
+  parseHighlightBackground,
+  safeUrl,
+  sanitizeHtml,
+  type HighlightHeight,
+  type HtmlAllowList,
+  type TextSize,
+} from "./html";
 
 // CORE_DESIGN.md 9.2・9.3。Renderer の契約と、HTML 文字列で描く Renderer の Adapter
 
@@ -55,28 +71,23 @@ export function createHtmlRenderer(components: Readonly<Record<TypeName, HtmlCom
   return { renderToString: render };
 }
 
+/** その場で編集できる props の要素に付ける属性。値は props のキー */
+export const EDITABLE_ATTRIBUTE = "data-tj-prop";
+
+/**
+ * その場で編集できる props（リッチテキストなど）を入れた要素に付ける属性を返す。編集モードのときだけ出す。
+ * 要素の中身は、その props の値をそのまま描いたものにする（Part 編集 UI が中身を差し替えて編集するため）
+ *
+ *   `<div class="text"${editableProp(ctx, "text")}>${sanitizeHtml(...)}</div>`
+ */
+export function editableProp(ctx: RenderContext, key: string): string {
+  return ctx.mode === "edit" ? ` ${EDITABLE_ATTRIBUTE}="${escapeHtml(key)}"` : "";
+}
+
 /** 描き方を知らない型。公開時は何も出さず、編集時だけ目印を出す */
 function unknownNode(node: ResolvedNode, ctx: RenderContext): string {
   if (ctx.mode === "publish") return "";
   return `<div data-tajushin-unknown style="padding:8px;border:1px dashed #cf222e;color:#cf222e;font:12px sans-serif">描き方が登録されていない型: ${escapeHtml(node.type)}</div>`;
-}
-
-const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-
-/** テキストと属性値の両方に使えるエスケープ */
-export function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
-}
-
-const SAFE_SCHEMES = new Set(["http", "https", "mailto", "tel"]);
-
-/** href に入れてよい URL だけを通す。危険なもの（javascript: など）は "#" にする */
-export function safeUrl(value: string): string {
-  // ブラウザは URL の中のタブ・改行などを無視するので、それを除いてからスキームを見る
-  const compact = value.replace(/[\u0000- \u007f]/g, "");
-  const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(compact)?.[1];
-  if (scheme && !SAFE_SCHEMES.has(scheme.toLowerCase())) return "#";
-  return value.trim();
 }
 
 /** props の値を文字列として読む。文字列でなければ fallback */

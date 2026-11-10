@@ -18,7 +18,8 @@ export const text = defineType({
   version: 1,
   groups: ["block"],
   props: {
-    text: { kind: "string", multiline: true, label: "本文", default: "テキストを入力してください" },
+    // 段落・改行・太字・斜体・リンクを持てる HTML。プレビューで直接（ProseMirror で）編集する
+    text: { kind: "richText", format: "html-block", label: "本文", default: "<p>テキストを入力してください</p>" },
   },
   slots: {},
   editor: { label: "テキスト" },

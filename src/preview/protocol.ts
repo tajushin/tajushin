@@ -9,7 +9,16 @@ type Message<T extends string, B = {}> = { protocol: typeof PROTOCOL; type: T } 
 
 /** 親 → iframe */
 export type ToPreview =
-  | Message<"render", { tree: ResolvedNode; selected: string | null; labels: Record<string, string> }>
+  | Message<
+      "render",
+      {
+        tree: ResolvedNode;
+        selected: string | null;
+        labels: Record<string, string>;
+        /** 型ごとの、その場で編集できる props と、その値の形式（props のキー → format） */
+        inline: Record<string, Record<string, string>>;
+      }
+    >
   | Message<"select", { key: string | null; reveal: boolean }>;
 
 /** iframe → 親 */
@@ -18,6 +27,10 @@ export type FromPreview =
   | Message<"rendered">
   | Message<"select", { key: string | null }>
   | Message<"command", { command: "undo" | "redo" | "delete" }>
+  /** その場での編集で props の値が変わった。編集中は打つたびに来る */
+  | Message<"setProp", { id: string; prop: string; value: string }>
+  /** その場での編集を始めた・終えた。親は undo の履歴の区切りに使う */
+  | Message<"editing", { id: string; prop: string; active: boolean }>
   | Message<"error", { message: string }>;
 
 export function isProtocolMessage(data: unknown): data is { protocol: typeof PROTOCOL; type: string } {

@@ -58,8 +58,11 @@ async function openEditor(): Promise<void> {
 if (isPreview) {
   document.querySelector("#tajushin-edit")?.remove();
   document.querySelector(".site-footer")?.remove();
-  const { startPreviewAgent } = await import("tajushin/preview");
-  const agent = startPreviewAgent({ container: content, renderer });
+  const [{ startPreviewAgent }, { createHtmlBlockEditor }] = await Promise.all([
+    import("tajushin/preview"),
+    import("tajushin/richtext"),
+  ]);
+  const agent = startPreviewAgent({ container: content, renderer, editors: [createHtmlBlockEditor()] });
   if (import.meta.hot) {
     import.meta.hot.accept("./renderer", (mod) => {
       if (mod) agent.setRenderer(mod.renderer);
