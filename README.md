@@ -10,8 +10,17 @@ npm install
 npm run dev      # http://localhost:5173/
 ```
 
-デモの「既存サイト」が開く。右上の「編集」で tajushin の編集画面が開き、
+デモの「既存サイト」が開く。右上の「編集」のボタンで tajushin の編集画面が開き、
 テキストとボタンを追加・選択・編集・並べ替え・削除して保存できる。
+ボタンはプレビューに何を使うかの違いで、どれでも同じページの内容（Root）を編集する。
+
+| ボタン | プレビュー | `mountEditor` の `preview` |
+|---|---|---|
+| このページ | サイトのページそのもの（`/?tajushin=preview`）。描く場所だけを差し替える | `{ url }` |
+| テンプレート（URL） | テンプレートのページ `demo/templates/notice.html` | `{ url }` |
+| テンプレート（静的HTML） | `demo/index.html` の `<template id="tajushin-template">` の HTML | `{ html: 文字列 }` |
+| テンプレート（動的） | 開くときに `demo/site/main.ts` の関数が作る HTML | `{ html: 関数 }` |
+
 テキストの本文はプレビューの中でその場で（ProseMirror で）編集する。ブロックを選んでから文字をもう一度
 クリックするか Enter で編集が始まり、Esc かほかの場所のクリックで終わる。太字（Ctrl+B）・斜体（Ctrl+I）・
 リンク（Ctrl+K）・段落内の改行（Shift+Enter）のほか、ツールバーで文字の大きさ（小・中・大）・文字の色・
@@ -47,9 +56,26 @@ src/            tajushin 本体（"tajushin/<名前>" で import する）
   storage/      Storage の契約と localStorage 版
 demo/           「既存サイト」役のデモ
   index.html    サイトのページ。?tajushin=preview を付けるとプレビュー iframe として動く
+  templates/    URL で渡すテンプレートのページ
   site/         サイトが用意するもの（Definition・Renderer・CSS・起動処理）
+    preview-entry.ts  テンプレートの中で Preview Agent を起動する入口
 ```
+
+### プレビューに読み込むもの
+
+`mountEditor` の `preview` で決める。
+
+- `{ url, origin? }` … そのページを読み込む。ページ自身が Preview Agent を起動する
+  （デモでは `<script type="module" src="/site/preview-entry.ts">`）。
+- `{ html, scripts?, stylesheets? }` … HTML を管理画面と同じオリジンの `srcdoc` で読み込む。
+  `html` は文字列か、文字列（の Promise）を返す関数で、関数は開くときに 1 回呼ぶ。
+  `scripts`・`stylesheets` の URL は `<head>` に足す。ビルドでファイル名が変わる Preview Agent の入口と
+  サイトの CSS をここで渡す（デモでは `import.meta.url` と `site.css?url` で実行時に求めている）。
+
+どちらでも、中身を描く場所の要素に `data-tajushin-root` を付けておく
+（`startPreviewAgent` に `container` を渡したときは要らない）。
 
 プレビューはデモでは同じオリジン（同じページに `?tajushin=preview` を付けたもの）で動かしている。
 Editor とプレビューのやり取りは postMessage だけで行うので、別オリジンにするときは
-`mountEditor` の `previewUrl` と `startPreviewAgent` の `parentOrigin` を変えればよい。
+`mountEditor` の `preview` の URL と `startPreviewAgent` の `parentOrigin` を変えればよい。
+HTML で渡すテンプレート（`srcdoc`）は常に管理画面と同じオリジンになる。

@@ -16,5 +16,12 @@ export default defineConfig({
     outDir: "../dist",
     emptyOutDir: true,
     target: "esnext", // デモの main.ts で top-level await を使う
+    rollupOptions: {
+      // URL で渡すテンプレートのページもビルドする
+      input: {
+        main: fileURLToPath(new URL("./demo/index.html", import.meta.url)),
+        notice: fileURLToPath(new URL("./demo/templates/notice.html", import.meta.url)),
+      },
+    },
   },
 });

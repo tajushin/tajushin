@@ -21,6 +21,7 @@ body {
 
 .site-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 24px;
   padding: 16px 24px;
@@ -45,14 +46,23 @@ body {
   text-decoration: none;
 }
 
+.edit-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--site-muted);
+  font-size: 13px;
+}
+
 .edit-button {
-  padding: 6px 16px;
+  padding: 5px 12px;
   border: 1px solid var(--site-ink);
   border-radius: 999px;
   background: var(--site-ink);
   color: #fff;
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   cursor: pointer;
 }
 

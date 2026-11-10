@@ -1,5 +1,7 @@
 import "./site.css";
+import siteCssUrl from "./site.css?url";
 import { resolve, type RootSnapshot } from "tajushin/core";
+import type { PreviewSource } from "tajushin/editor";
 import { createLocalStorageAdapter } from "tajushin/storage";
 import { registry } from "./definitions";
 import { renderer as initialRenderer } from "./renderer";
@@ -7,16 +9,65 @@ import { createSeed } from "./seed";
 
 // 既存サイトのページに tajushin を後付けする部分。
 // 同じページが 2 通りに動く:
-//   通常       … 保存された内容を公開モードで描き、「編集」で Editor を開く
+//   通常       … 保存された内容を公開モードで描き、「編集」の各ボタンで Editor を開く
 //   ?tajushin=preview … Editor のプレビュー iframe として、Preview Agent を起動する
 
 const ROOT_ID = "home";
-const PREVIEW_URL = "/?tajushin=preview";
 
 const storage = createLocalStorageAdapter({ prefix: "tajushin-demo:" });
 const content = document.querySelector<HTMLElement>("#content")!;
 const isPreview = new URLSearchParams(location.search).get("tajushin") === "preview";
 let renderer = initialRenderer;
+
+type PreviewMode = "page" | "url" | "static" | "dynamic";
+
+/** 「編集」の各ボタンで、プレビューに何を読み込むか */
+async function previewSource(mode: PreviewMode): Promise<PreviewSource> {
+  switch (mode) {
+    case "page":
+      // このページそのもの。サイト全体の中で、tajushin が描く場所（#content）だけを差し替える
+      return { url: "/?tajushin=preview" };
+    case "url":
+      // テンプレートのページ。サイトの CSS と Preview Agent の入口はページ自身が読み込む
+      return { url: "/templates/notice.html" };
+    case "static":
+    case "dynamic": {
+      // HTML で渡すテンプレートには、サイトの CSS と Preview Agent の入口を Editor に足してもらう
+      const { PREVIEW_SCRIPT_URL } = await import("./preview-entry");
+      const add = { stylesheets: [siteCssUrl], scripts: [PREVIEW_SCRIPT_URL] };
+      if (mode === "static") {
+        return { html: document.querySelector<HTMLTemplateElement>("#tajushin-template")!.innerHTML, ...add };
+      }
+      return { html: buildCampaignTemplate, ...add };
+    }
+  }
+}
+
+/** 動的に作るテンプレート。開くたびに呼ばれる（実際には API から取る・条件で作り分けるなど） */
+async function buildCampaignTemplate(): Promise<string> {
+  const now = new Date();
+  const hue = (now.getMonth() * 30) % 360; // 月ごとに色を変える
+  const date = now.toLocaleString("ja-JP", { dateStyle: "long", timeStyle: "short" });
+  return `<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>キャンペーン — サンプルサイト</title>
+    <style>
+      .campaign { padding: 16px 24px; background: hsl(${hue} 70% 92%); border-bottom: 4px solid hsl(${hue} 60% 45%); }
+      .campaign strong { color: hsl(${hue} 60% 30%); }
+      .campaign small { display: block; color: var(--site-muted); }
+    </style>
+  </head>
+  <body>
+    <div class="campaign">
+      <strong>${now.getMonth() + 1}月のキャンペーン</strong>
+      <small>テンプレート（動的）: ${date} に JavaScript で作った HTML</small>
+    </div>
+    <main class="content" data-tajushin-root></main>
+  </body>
+</html>`;
+}
 
 async function loadRoot(): Promise<RootSnapshot> {
   const saved = await storage.load(ROOT_ID);
@@ -32,7 +83,7 @@ async function renderPage(): Promise<void> {
 
 let editorOpen = false;
 
-async function openEditor(): Promise<void> {
+async function openEditor(mode: PreviewMode): Promise<void> {
   if (editorOpen) return;
   editorOpen = true;
   try {
@@ -42,7 +93,7 @@ async function openEditor(): Promise<void> {
       registry,
       storage,
       rootId: ROOT_ID,
-      previewUrl: PREVIEW_URL,
+      preview: await previewSource(mode),
       onClose: ({ saved }) => {
         editorOpen = false;
         if (saved) void renderPage();
@@ -58,19 +109,13 @@ async function openEditor(): Promise<void> {
 if (isPreview) {
   document.querySelector("#tajushin-edit")?.remove();
   document.querySelector(".site-footer")?.remove();
-  const [{ startPreviewAgent }, { createHtmlBlockEditor }] = await Promise.all([
-    import("tajushin/preview"),
-    import("tajushin/richtext"),
-  ]);
-  const agent = startPreviewAgent({ container: content, renderer, editors: [createHtmlBlockEditor()] });
-  if (import.meta.hot) {
-    import.meta.hot.accept("./renderer", (mod) => {
-      if (mod) agent.setRenderer(mod.renderer);
-    });
-  }
+  const { startPreview } = await import("./preview");
+  await startPreview(content);
 } else {
   await renderPage();
-  document.querySelector("#tajushin-edit")!.addEventListener("click", () => void openEditor());
+  for (const button of document.querySelectorAll<HTMLButtonElement>("#tajushin-edit [data-preview]")) {
+    button.addEventListener("click", () => void openEditor(button.dataset.preview as PreviewMode));
+  }
   document.querySelector("#reset-demo")!.addEventListener("click", async () => {
     if (!confirm("保存した内容を消して、初期の内容に戻しますか？")) return;
     await storage.remove(ROOT_ID);

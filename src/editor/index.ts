@@ -11,6 +11,9 @@ import {
 import { PROTOCOL, isProtocolMessage, type FromPreview, type ToPreview } from "../preview/protocol";
 import type { StorageAdapter } from "../storage/index";
 import editorCss from "./editor.css?inline";
+import { resolvePreviewSource, type PreviewSource } from "./template";
+
+export type { PreviewHtml, PreviewSource, PreviewUrl } from "./template";
 
 // 管理画面に組み込む Editor（CORE_DESIGN.md 10.1・13 章）。
 // 編集中の状態の正本（Session）はここが持ち、プレビュー iframe には Resolved Tree を送るだけ
@@ -21,10 +24,11 @@ export interface MountEditorOptions {
   registry: Registry;
   storage: StorageAdapter;
   rootId: RootId;
-  /** プレビュー iframe に読み込むページ。そこで Preview Agent を起動しておく */
-  previewUrl: string;
-  /** プレビューのオリジン。既定は previewUrl から求める */
-  previewOrigin?: string;
+  /**
+   * プレビュー iframe に読み込むもの。サイトのページ・テンプレートのページの URL か、テンプレートの HTML。
+   * どちらも Preview Agent を起動し、中身を描く場所を決めておく
+   */
+  preview: PreviewSource;
   /** パレットに出す型のグループ */
   paletteGroups?: readonly string[];
   onClose?: (result: { saved: boolean }) => void;
@@ -41,8 +45,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   if (!snapshot) throw new Error(`Root が見つかりません: ${options.rootId}`);
   const session = new Session(registry, snapshot);
 
-  const previewUrl = new URL(options.previewUrl, location.href);
-  const previewOrigin = options.previewOrigin ?? previewUrl.origin;
+  const previewSource = await resolvePreviewSource(options.preview, location.href);
+  const previewOrigin = previewSource.origin;
   const paletteGroups = options.paletteGroups ?? ["block"];
   const labels = Object.fromEntries(registry.list().map((d) => [d.type, d.editor.label]));
   /** 型ごとの、プレビューでその場で編集する props（リッチテキスト）と、その形式 */
@@ -74,7 +78,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const closeButton = h("button", { type: "button" }, "閉じる");
   const palette = h("aside", { class: "palette" }, h("h2", {}, "ブロックを追加"));
   const inspector = h("aside", { class: "inspector" });
-  const iframe = h("iframe", { title: "プレビュー", src: previewUrl.href });
+  const iframe = h("iframe", { title: "プレビュー" });
+  if ("src" in previewSource) iframe.src = previewSource.src;
+  else iframe.srcdoc = previewSource.srcdoc;
 
   for (const def of registry.list()) {
     if (!def.groups.some((g) => paletteGroups.includes(g))) continue;

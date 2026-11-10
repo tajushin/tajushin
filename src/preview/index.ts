@@ -11,9 +11,12 @@ export type { FromPreview, ToPreview } from "./protocol";
 // プレビュー iframe の中で動く Preview Agent（CORE_DESIGN.md 10.1）。
 // 親から Resolved Tree を受け取って描き、マーカーから Overlay を出し、操作の意図を親に送る
 
+/** テンプレートで、Composition を描く場所に付ける属性 */
+export const ROOT_ATTRIBUTE = "data-tajushin-root";
+
 export interface PreviewAgentOptions {
-  /** Composition を描く場所 */
-  container: HTMLElement;
+  /** Composition を描く場所。既定は data-tajushin-root を付けた要素 */
+  container?: HTMLElement;
   renderer: Renderer;
   /** 親（Editor）のオリジン。既定は同じオリジン */
   parentOrigin?: string;
@@ -48,8 +51,9 @@ interface Editing {
 
 export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   if (window.parent === window) throw new Error("Preview Agent は iframe の中で起動してください");
-  const { container } = options;
-  const parentOrigin = options.parentOrigin ?? location.origin;
+  const container = options.container ?? findRoot();
+  // srcdoc の文書では location.origin が "null" になるので、引き継いだオリジン（self.origin）を使う
+  const parentOrigin = options.parentOrigin ?? self.origin;
   let renderer = options.renderer;
   const editors = options.editors ?? [];
 
@@ -339,6 +343,12 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       overlay.destroy();
     },
   };
+}
+
+function findRoot(): HTMLElement {
+  const root = document.querySelector<HTMLElement>(`[${ROOT_ATTRIBUTE}]`);
+  if (!root) throw new Error(`描く場所がありません。要素に ${ROOT_ATTRIBUTE} を付けてください`);
+  return root;
 }
 
 /** container の中のマーカー（<!--tj:KEY--> … <!--/tj:KEY-->）を対にして集める */

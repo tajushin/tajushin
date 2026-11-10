@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>お知らせ — サンプルサイト</title>
+    <!-- URL で渡すテンプレート。サイトの CSS と、Preview Agent の入口を自分で読み込む -->
+    <link rel="stylesheet" href="/site/site.css" />
+    <script type="module" src="/site/preview-entry.ts"></script>
+    <style>
+      .notice-header {
+        padding: 32px 24px 24px;
+        border-bottom: 4px double var(--site-line);
+        background: #fff;
+        text-align: center;
+      }
+      .notice-header small {
+        display: block;
+        color: var(--site-muted);
+        letter-spacing: 0.2em;
+      }
+      .notice-header h1 {
+        margin: 4px 0 0;
+        font-size: 24px;
+      }
+      .notice-body {
+        max-width: 640px;
+        margin: 32px auto;
+        padding: 32px;
+        border: 1px solid var(--site-line);
+        border-radius: 8px;
+        background: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="notice-header">
+      <small>NOTICE</small>
+      <h1>サンプルサイトからのお知らせ</h1>
+    </header>
+    <!-- 中身を描く場所 -->
+    <article class="notice-body" data-tajushin-root></article>
+    <footer class="site-footer">テンプレート（URL）: /templates/notice.html</footer>
+  </body>
+</html>
