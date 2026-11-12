@@ -1,0 +1,26 @@
+---
+layout: home
+
+hero:
+  name: tajushin
+  text: 既存のサイトに後付けするビジュアル編集
+  tagline: サイトの Renderer と CSS をそのまま使って、ページの内容をプレビューの中で直接編集する
+  actions:
+    - theme: brand
+      text: デモの使い方
+      link: /guide/demo
+    - theme: alt
+      text: 組み込みの流れ
+      link: /guide/setup
+    - theme: alt
+      text: プレビューの 4 つの方式
+      link: /preview/
+
+features:
+  - title: サイトの描画をそのまま使う
+    details: 公開ページと編集画面のプレビューで同じ Renderer・同じ CSS を使う。編集画面のために別の見た目を作らない。
+  - title: プレビューの中で直接編集
+    details: 見出し・本文・ボタンのラベルを、プレビューの中で（ProseMirror で）書き換えられる。太字・斜体・色・背景色・リンクも付けられる。
+  - title: プレビューの器を選べる
+    details: サイトのページそのもの、URL のテンプレート、静的な HTML、開くときに作る HTML の 4 通りから選べる。どれでも同じページの内容を編集する。
+---

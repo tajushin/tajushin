@@ -130,6 +130,7 @@ body {
   text-align: center;
 }
 
+.site-footer a,
 .site-footer button {
   border: 0;
   background: none;

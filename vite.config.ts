@@ -1,5 +1,6 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 
 /** "tajushin/core" などを src/core/index.ts に向ける（パッケージに分ける前の仮の境界） */
 export const tajushinAlias = {
@@ -7,9 +8,36 @@ export const tajushinAlias = {
   replacement: fileURLToPath(new URL("./src/$1/index.ts", import.meta.url)),
 };
 
+/**
+ * 使い方のドキュメント（VitePress でビルドして demo/public/docs/ に置いたもの）の、
+ * "/" で終わる URL を index.html に向ける。そうしないと開発サーバはデモの index.html を返してしまう
+ */
+const docsIndex: Plugin = {
+  name: "tajushin:docs-index",
+  configureServer(server) {
+    server.middlewares.use(rewriteDocsIndex);
+  },
+  configurePreviewServer(server) {
+    server.middlewares.use(rewriteDocsIndex);
+  },
+};
+
+function rewriteDocsIndex(req: IncomingMessage, res: ServerResponse, next: () => void): void {
+  const [path = "", query] = (req.url ?? "").split("?", 2);
+  const search = query === undefined ? "" : `?${query}`;
+  if (path === "/docs") {
+    // VitePress は base（/docs/）の外の URL を 404 にするので、"/" を付けた URL に移す
+    res.writeHead(301, { Location: `/docs/${search}` }).end();
+    return;
+  }
+  if (path.startsWith("/docs/") && path.endsWith("/")) req.url = `${path}index.html${search}`;
+  next();
+}
+
 export default defineConfig({
   // デモの「既存サイト」を開発サーバのルートにする
   root: "demo",
+  plugins: [docsIndex],
   resolve: { alias: [tajushinAlias] },
   server: { port: 5173 },
   build: {

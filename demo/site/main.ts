@@ -19,6 +19,7 @@ const content = document.querySelector<HTMLElement>("#content")!;
 const isPreview = new URLSearchParams(location.search).get("tajushin") === "preview";
 let renderer = initialRenderer;
 
+// #region previewSource
 type PreviewMode = "page" | "url" | "static" | "dynamic";
 
 /** 「編集」の各ボタンで、プレビューに何を読み込むか */
@@ -42,7 +43,9 @@ async function previewSource(mode: PreviewMode): Promise<PreviewSource> {
     }
   }
 }
+// #endregion previewSource
 
+// #region buildCampaignTemplate
 /** 動的に作るテンプレート。開くたびに呼ばれる（実際には API から取る・条件で作り分けるなど） */
 async function buildCampaignTemplate(): Promise<string> {
   const now = new Date();
@@ -68,6 +71,7 @@ async function buildCampaignTemplate(): Promise<string> {
   </body>
 </html>`;
 }
+// #endregion buildCampaignTemplate
 
 async function loadRoot(): Promise<RootSnapshot> {
   const saved = await storage.load(ROOT_ID);

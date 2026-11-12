@@ -1,0 +1,293 @@
+# 組み込みの流れ
+
+既存のサイトに tajushin を後付けするときに、サイトが用意するものと、その書き方をまとめる。
+コード例はデモ（`demo/site/`）のものを元にしている。
+
+::: info パッケージ名
+いまは 1 つのリポジトリの中で、`tajushin/core` などを `src/core/index.ts` などに向けている（`vite.config.ts` の alias）。
+パッケージに分けたあとも、import する名前は同じにする予定。
+:::
+
+## 全体像
+
+tajushin は、ページの内容を **Node の木**（JSON）として保存し、それを**サイトの Renderer** で HTML に描く。
+同じ Renderer を、公開ページと編集画面のプレビューの両方で使う。
+
+| 場所 | 動くもの | すること |
+| --- | --- | --- |
+| 公開ページ | サイトのスクリプト | 保存した内容を読み、Renderer で公開モードの HTML に描く |
+| 管理画面（編集画面） | Editor（`mountEditor`） | 編集中の内容の正本を持つ。パレット・インスペクタ・保存 |
+| プレビュー iframe | Preview Agent（`startPreviewAgent`） | Editor から内容を受け取り、Renderer で編集モードの HTML に描く。選択・その場での編集を Editor に伝える |
+
+Editor とプレビューは postMessage だけでやり取りする。プレビューの中身（サイトのページかテンプレートか）は
+`mountEditor` の `preview` で選ぶ（[プレビューの 4 つの方式](/preview/)）。
+
+サイトが用意するものは次の 5 つ。
+
+| 用意するもの | 使うモジュール | デモのファイル |
+| --- | --- | --- |
+| [Definition](#definition-を書く)（ブロックの型） | `tajushin/core` | `demo/site/definitions.ts` |
+| [Renderer](#renderer-を書く)（型ごとの描き方） | `tajushin/renderer` | `demo/site/renderer.ts` |
+| [Storage](#storage-を用意する)（保存先） | `tajushin/storage` | `demo/site/main.ts` |
+| [Editor を開く処理](#editor-を開く) | `tajushin/editor` | `demo/site/main.ts` |
+| [Preview Agent を起動する処理](#preview-agent-を起動する) | `tajushin/preview`・`tajushin/richtext` | `demo/site/preview.ts` |
+
+## Definition を書く
+
+ブロックの型ごとに、props（値）と slots（子の置き場所）を `defineType` で定義し、`Registry` に登録する。
+
+```ts
+import { Registry, defineType } from "tajushin/core";
+
+// ページ。本文の slot に "block" グループの型を置ける
+export const page = defineType({
+  type: "demo:page", // "名前空間:名前"。"core:" は本体が予約
+  version: 1,
+  groups: [],
+  props: {},
+  slots: {
+    main: { kind: "blocks", accept: { groups: ["block"] }, label: "本文" },
+  },
+  editor: { label: "ページ" },
+});
+
+// ボタン
+export const button = defineType({
+  type: "demo:button",
+  version: 1,
+  groups: ["block"], // パレットに出し、page の main に置ける
+  props: {
+    label: { kind: "string", label: "ラベル", default: "ボタン", inline: true },
+    href: { kind: "url", label: "リンク先", default: "#" },
+    variant: {
+      kind: "enum",
+      label: "見た目",
+      options: [
+        { value: "primary", label: "メイン" },
+        { value: "secondary", label: "サブ" },
+      ],
+      default: "primary",
+    },
+  },
+  slots: {},
+  editor: { label: "ボタン" },
+});
+
+export const registry = new Registry([page, button /* , heading, text */]);
+```
+
+### props の種類
+
+| `kind` | 値 | インスペクタ | その場での編集 |
+| --- | --- | --- | --- |
+| `string` | 文字列 | 1 行の入力欄（`multiline: true` で複数行） | `inline: true` のとき、装飾の無い文字として |
+| `url` | URL の文字列 | 1 行の入力欄（相対 URL も可） | なし |
+| `enum` | `options` の `value` のどれか | 選択肢 | なし |
+| `richText` | `format` で決まる形式の文字列 | なし（案内だけ） | `format` に合う編集 UI で |
+
+`richText` の `format` には、`tajushin/richtext` が扱う次の 2 つを使える。
+
+| `format` | 形式 | 使える装飾 | Enter |
+| --- | --- | --- | --- |
+| `"html-block"` | 段落のある本文 | 太字・斜体・大きさ・色・背景色・リンク | 段落を分ける |
+| `"html-inline"` | 段落の無い 1 つの文（見出しなど） | 太字・斜体・色・背景色 | 編集を終える（Shift+Enter で改行） |
+
+`default` は props の定義に合っている必要がある（合わないと `defineType` が例外を投げる）。
+パレットには、既定で `groups` に `"block"` を持つ型が出る（`mountEditor` の `paletteGroups` で変えられる）。
+
+::: details demo/site/definitions.ts の全体
+<<< @/../demo/site/definitions.ts
+:::
+
+## Renderer を書く
+
+型名ごとに、Node を HTML 文字列に描く関数を書き、`createHtmlRenderer` に渡す。
+公開ページとプレビューで同じ Renderer を使う。
+
+```ts
+import {
+  HTML_BLOCK,
+  createHtmlRenderer,
+  editableProp,
+  escapeHtml,
+  propString,
+  safeUrl,
+  sanitizeHtml,
+} from "tajushin/renderer";
+
+export const renderer = createHtmlRenderer({
+  // slots には、子を描いた結果の HTML が slot 名ごとに入る
+  "demo:page": ({ slots }) => `<div class="page">${slots.main ?? ""}</div>`,
+
+  "demo:text": ({ props, ctx }) => {
+    // 保存された HTML は、許したタグだけに絞ってから出す
+    const html = sanitizeHtml(propString(props.text), HTML_BLOCK);
+    if (ctx.mode === "publish") return `<div class="text">${html}</div>`;
+    // 編集時は、その場で編集する要素に editableProp() を付ける。中身は値だけにする
+    return `<div class="text"${editableProp(ctx, "text")}>${html}</div>`;
+  },
+
+  "demo:button": ({ props, ctx }) => {
+    const variant = propString(props.variant) === "secondary" ? "secondary" : "primary";
+    const href = escapeHtml(safeUrl(propString(props.href, "#")));
+    const label = escapeHtml(propString(props.label));
+    return `<p><a class="button button--${variant}" href="${href}"${editableProp(ctx, "label")}>${label}</a></p>`;
+  },
+});
+```
+
+守ること:
+
+- **props の値のエスケープは描く関数の責任。** 文字列は `escapeHtml`、URL は `safeUrl` を通してから `escapeHtml`、
+  リッチテキストは `sanitizeHtml(値, HTML_BLOCK)`（`html-inline` なら `HTML_INLINE`）を通す。
+- **その場で編集する要素には `editableProp(ctx, キー)` を付け、中身をその props の値だけにする。**
+  編集 UI が中身を差し替えて編集するため、ほかの要素を混ぜない。`editableProp` は公開モードでは何も出さない。
+- `ctx.mode` は `"publish"`（公開）か `"edit"`（プレビュー）。編集モードでは、本体が各 Node の前後に
+  コメントのマーカー（`<!--tj:…-->`）を自動で出す。空のブロックも、編集モードでは選べるように要素を出しておく。
+- 描き方を登録していない型は、公開モードでは何も出さず、編集モードでは目印を出す。
+
+::: details demo/site/renderer.ts の全体
+<<< @/../demo/site/renderer.ts
+:::
+
+## Storage を用意する
+
+ページの内容（`RootSnapshot`）を読み書きする場所。`load` と `save` の 2 つを持つものを渡す。
+
+```ts
+interface StorageAdapter {
+  /** 無ければ null */
+  load(id: RootId): Promise<RootSnapshot | null>;
+  /** baseRevision が保存されている版と違えば保存せず、保存されている版を返す（楽観ロック） */
+  save(snapshot: RootSnapshot, baseRevision: number): Promise<SaveResult>;
+}
+```
+
+デモはブラウザの localStorage に保存する `createLocalStorageAdapter` を使っている（開発・デモ用）。
+
+```ts
+import { createLocalStorageAdapter } from "tajushin/storage";
+
+const storage = createLocalStorageAdapter({ prefix: "tajushin-demo:" });
+```
+
+サーバに保存するなら、同じ形のものを書く。たとえば次のようにする（API の形は例）。
+
+```ts
+import type { StorageAdapter } from "tajushin/storage";
+
+export const storage: StorageAdapter = {
+  async load(id) {
+    const res = await fetch(`/api/pages/${encodeURIComponent(id)}`);
+    if (res.status === 404) return null;
+    return res.json();
+  },
+  async save(snapshot, baseRevision) {
+    const res = await fetch(`/api/pages/${encodeURIComponent(snapshot.id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "If-Match": String(baseRevision) },
+      body: JSON.stringify(snapshot),
+    });
+    // 409 のときは、サーバにある版を返してもらう
+    if (res.status === 409) return { ok: false, conflict: await res.json() };
+    return { ok: true, revision: (await res.json()).revision };
+  },
+};
+```
+
+### 初めの内容
+
+`mountEditor` は、Storage にその `rootId` の内容が無いと開けない。デモは、無ければ初期の内容を作って保存している。
+
+```ts
+import type { RootSnapshot } from "tajushin/core";
+
+async function loadRoot(): Promise<RootSnapshot> {
+  const saved = await storage.load("home");
+  if (saved) return saved;
+  const page = registry.createNode("demo:page"); // 既定値で Node を作る
+  page.slots!.main!.push(registry.createNode("demo:heading", { text: "ようこそ", level: "h1" }));
+  await storage.save({ format: "tajushin/1", id: "home", kind: "page", revision: 0, node: page }, 0);
+  return (await storage.load("home"))!;
+}
+```
+
+## 公開ページで描く
+
+保存した内容を `resolve` してから、Renderer に公開モードで描かせる。
+
+```ts
+import { resolve } from "tajushin/core";
+
+const root = await loadRoot();
+document.querySelector("#content")!.innerHTML = await renderer.renderToString(resolve(root.node), {
+  mode: "publish",
+});
+```
+
+`renderToString` は文字列を返すので、サーバで描く（SSR）こともできる。
+
+## Editor を開く
+
+管理画面の「編集」のボタンなどから `mountEditor` を呼ぶ。Editor は渡した要素の中に Shadow DOM を作り、
+ページ全体を覆って開く。Editor は大きいので、開くときに動的 import するとよい。
+
+```ts
+async function openEditor(): Promise<void> {
+  const { mountEditor } = await import("tajushin/editor");
+  await mountEditor({
+    container: document.querySelector<HTMLElement>("#tajushin-editor")!,
+    registry,
+    storage,
+    rootId: "home",
+    preview: { url: "/?tajushin=preview" }, // プレビューに読み込むもの（4 つの方式のどれか）
+    onClose: ({ saved }) => {
+      if (saved) void renderPage(); // 保存していれば公開ページを描き直す
+    },
+  });
+}
+```
+
+| オプション | 内容 |
+| --- | --- |
+| `container` | Editor を置く要素 |
+| `registry` | Definition を登録した Registry |
+| `storage` | 読み書きする Storage |
+| `rootId` | 編集するページの ID |
+| `preview` | プレビュー iframe に読み込むもの。`{ url, origin? }` か `{ html, scripts?, stylesheets? }`（[4 つの方式](/preview/)） |
+| `paletteGroups` | パレットに出す型のグループ。既定は `["block"]` |
+| `onClose` | 閉じたときに呼ぶ。`saved` は 1 度でも保存したか |
+
+`mountEditor` は `{ close() }` を返す。`close()` は未保存の変更があれば確かめてから閉じ、閉じたら `true` を返す。
+Storage にその `rootId` の内容が無いときは、例外を投げる。
+
+## Preview Agent を起動する
+
+プレビュー iframe の中で `startPreviewAgent` を呼ぶ。Agent は Editor から内容を受け取り、Renderer で描く。
+その場での編集を使うなら、`tajushin/richtext` の編集 UI を足す。
+
+```ts
+import { renderer } from "./renderer";
+
+/** container を省くと、data-tajushin-root を付けた要素に描く */
+export async function startPreview(container?: HTMLElement): Promise<void> {
+  // ProseMirror は大きいので、読み込みを待たずに描き始め、読み込めたらその場の編集を足す
+  const richtext = import("tajushin/richtext");
+  const { startPreviewAgent } = await import("tajushin/preview");
+  const agent = startPreviewAgent({ container, renderer });
+  for (const editor of (await richtext).createRichTextEditors()) agent.addEditor(editor);
+}
+```
+
+| オプション | 内容 |
+| --- | --- |
+| `renderer` | 公開ページと同じ Renderer |
+| `container` | 描く場所。省くと `data-tajushin-root` を付けた要素 |
+| `parentOrigin` | Editor（管理画面）のオリジン。既定は同じオリジン |
+| `editors` | その場で編集する UI。後から `agent.addEditor()` で足してもよい |
+
+`createRichTextEditors()` は、`html-block`・`html-inline`・装飾の無い文字（`string` の `inline: true`）の
+3 つの編集 UI をまとめて作る。基本色を変えるなら `createRichTextEditors({ textColors, highlightColors })` を渡す。
+
+`startPreviewAgent` は iframe の外で呼ぶと例外を投げる。どのページ（テンプレート）からこの関数を呼ぶかは、
+プレビューの方式ごとに違う。次は [プレビューの 4 つの方式](/preview/) を読む。

@@ -2,6 +2,7 @@
 Framework-agnostic visual editing for existing web applications.
 
 設計は `DESIGN_PLAN.md`（コンセプト）と `CORE_DESIGN.md`（Core の設計）にある。
+使い方は `docs/`（VitePress）にあり、ビルドしたものをデモの `/docs/`（`npm run dev` なら http://localhost:5173/docs/ ）で読める。
 
 ## 開発
 
@@ -31,11 +32,13 @@ npm run dev      # http://localhost:5173/
 
 | コマンド | 内容 |
 |---|---|
-| `npm run dev` | 開発サーバ（HMR） |
+| `npm run dev` | 開発サーバ（HMR）。起動の前にドキュメントをビルドする |
 | `npm run check` | 型検査と単体テスト |
 | `npm run typecheck` | 型検査。Core が DOM に依存していないことも `tsconfig.core.json` で検査する |
 | `npm test` | 単体テスト（Vitest） |
-| `npm run build` | `dist/` にデモをビルドする |
+| `npm run build` | ドキュメントをビルドしてから、`dist/` にデモをビルドする |
+| `npm run docs:dev` | 使い方のドキュメント（VitePress）の開発サーバ |
+| `npm run docs:build` | ドキュメントを `demo/public/docs/` にビルドする（デモの `/docs/` で読める）。`dev`・`build` が自動で実行する |
 
 ### HMR
 
@@ -54,11 +57,13 @@ src/            tajushin 本体（"tajushin/<名前>" で import する）
   preview/      プレビュー iframe の中で動く Preview Agent と、親とのメッセージ。Part 編集 UI の契約もここ
   richtext/     リッチテキストと文字列を ProseMirror でその場で編集する Part 編集 UI
   storage/      Storage の契約と localStorage 版
+docs/           使い方のドキュメント（VitePress の default テーマ）
 demo/           「既存サイト」役のデモ
   index.html    サイトのページ。?tajushin=preview を付けるとプレビュー iframe として動く
   templates/    URL で渡すテンプレートのページ
   site/         サイトが用意するもの（Definition・Renderer・CSS・起動処理）
     preview-entry.ts  テンプレートの中で Preview Agent を起動する入口
+  public/docs/  docs/ をビルドした HTML。git の管理外で、npm run dev・build・docs:build が作る
 ```
 
 ### プレビューに読み込むもの
