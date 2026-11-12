@@ -26,6 +26,8 @@ export type ToPreview =
         echo: boolean;
         /** ブロックを並べ替えた結果の描画か。プレビューは位置の変わったブロックを動かして見せる */
         animate?: boolean;
+        /** 描いた後に、選択中のブロック（selected）を画面内に出すか。移った先の位置で決める */
+        reveal?: boolean;
       }
     >
   | Message<"select", { key: string | null; reveal: boolean }>;

@@ -104,6 +104,11 @@ const FEATURES: readonly Card[] = [
   { meta: "特集", title: "よくある質問", tone: "#0891b2" },
 ];
 
+/** キャンペーンの色相。月ごとに変える。テンプレート（動的）の見出しと商品カードで同じものを使う */
+export function campaignHue(date = new Date()): number {
+  return (date.getMonth() * 30) % 360;
+}
+
 /** キャンペーン対象の商品（実際には API から取るなど）。並びはおすすめ順 */
 const CAMPAIGN_ITEMS = [
   { name: "スターターセット", price: 3980 },
@@ -125,7 +130,8 @@ function cardsBlock(
   title: Json | undefined,
   cards: readonly Card[],
   ctx: RenderContext,
-  listStyle = "",
+  /** 列の数の上限。狭いときは、カードが細くなりすぎないよう列を減らす（site.css の .card-list--columns） */
+  columns?: number,
 ): string {
   const items = cards
     .map(
@@ -142,7 +148,7 @@ function cardsBlock(
     .join("");
   return `<section class="cards">
   <h2 class="cards-title"${editableProp(ctx, "title")}>${escapeHtml(propString(title))}</h2>
-  <ul class="card-list"${listStyle ? ` style="${listStyle}"` : ""}>${items}</ul>
+  <ul class="card-list${columns ? ` card-list--columns" style="--card-columns: ${columns}` : ""}">${items}</ul>
 </section>`;
 }
 
@@ -154,11 +160,11 @@ export const templateBlockComponents: Record<string, HtmlComponent> = {
 
   [lpCards.type]: ({ props, ctx }) => {
     const columns = propString(props.columns) === "2" ? 2 : 3;
-    return cardsBlock(props.title, FEATURES, ctx, `grid-template-columns: repeat(${columns}, 1fr)`);
+    return cardsBlock(props.title, FEATURES, ctx, columns);
   },
 
   [campaignCards.type]: ({ props, ctx }) => {
-    const hue = (new Date().getMonth() * 30) % 360; // テンプレートと同じく、月ごとに色を変える
+    const hue = campaignHue(); // テンプレートの見出しと同じく、月ごとに色を変える
     // 色は商品ごとに決め、並べ替えても変わらないようにする
     const cards = CAMPAIGN_ITEMS.map((item, i) => ({
       price: item.price,

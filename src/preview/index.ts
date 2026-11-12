@@ -78,6 +78,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   let hovered: string | null = null;
   let pendingReveal: string | null = null;
   let renderSeq = 0;
+  let destroyed = false;
   /** 次の描画で、位置の変わったブロックを動かして見せるか（並べ替えの描画） */
   let animateNext = false;
   let editing: Editing | null = null;
@@ -108,11 +109,13 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       const html = await renderer.renderToString(tree, { mode: "edit" });
       if (seq !== renderSeq || editing) return; // 後から来た描画と、その場での編集を優先する
       const animate =
-        animateNext && (moveAnimation === "always" || (moveAnimation === "auto" && !reducedMotion.matches));
+        animateNext && (moveAnimation === "always" || (moveAnimation === "auto" && !prefersReducedMotion()));
       animateNext = false;
       const before = animate ? blockPositions() : null;
       container.innerHTML = html;
       ranges = scanMarkers(container);
+      // 動かし始める前（transform の掛かっていない、移った先の位置）で、画面内に出すかを決める
+      revealPending();
       if (before) animateMoves(before);
       updateOverlay();
       post({ protocol: PROTOCOL, type: "rendered" });
@@ -170,18 +173,21 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       ),
     );
     if (animations.length === 0) return;
-    // 動いている間も、選択枠と覆いをブロックに付いて行かせる
-    let running = true;
-    const follow = (): void => {
-      if (!running) return;
-      updateOverlay();
-      requestAnimationFrame(follow);
-    };
-    requestAnimationFrame(follow);
+    // 動いている間も、選択枠と覆いをブロックに付いて行かせる（そのフレームの位置で描く）
+    following++;
+    if (!followFrame) followFrame = requestAnimationFrame(follow);
     void Promise.allSettled(animations.map((a) => a.finished)).then(() => {
-      running = false;
+      following--;
       updateOverlay();
     });
+  }
+
+  /** 動いているアニメーションの組の数と、それに付いて Overlay を描くフレーム */
+  let following = 0;
+  let followFrame = 0;
+  function follow(): void {
+    drawOverlay();
+    followFrame = following > 0 && !destroyed ? requestAnimationFrame(follow) : 0;
   }
 
   function kindOf(key: string | null): BlockKind {
@@ -189,30 +195,39 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     return type !== undefined && templateTypes.has(type) ? "template" : "block";
   }
 
-  let frame = 0;
-  function updateOverlay(): void {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => {
-      // 位置をすべて読んでから書く（読み書きを交互にすると、そのたびにレイアウトの計算が走る）。
-      // テンプレート固有ブロックの覆いは、その場で編集している間はそのブロックだけ外す（文字を見やすくする）
-      const tints = templateKeys.flatMap((key) => (key === editing?.key ? [] : (rectOf(key) ?? [])));
-      const selectedRect = rectOf(selected);
-      const hoveredRect = hovered !== selected ? rectOf(hovered) : null;
-      const label = selected ? labels[nodes.get(selected)?.type ?? ""] : undefined;
-      overlay.tint(tints);
-      overlay.place("selected", selectedRect, {
-        text: label && editing ? `${label}を編集中` : label,
-        kind: kindOf(selected),
-        editing: editing !== null,
-      });
-      overlay.place("hover", hoveredRect, { kind: kindOf(hovered) });
-      if (pendingReveal !== null && pendingReveal === selected && selectedRect) {
-        pendingReveal = null;
-        if (selectedRect.top < 0 || selectedRect.bottom > innerHeight) {
-          scrollBy({ top: selectedRect.top - innerHeight / 3, behavior: "smooth" });
-        }
-      }
+  /** 選択中のブロックを画面内に出すよう頼まれていて、その位置がわかれば、画面の外にあるときだけスクロールする */
+  function revealPending(rect = rectOf(pendingReveal)): void {
+    if (pendingReveal === null || pendingReveal !== selected || !rect) return;
+    pendingReveal = null;
+    if (rect.top < 0 || rect.bottom > innerHeight) {
+      scrollBy({ top: rect.top - innerHeight / 3, behavior: "smooth" });
+    }
+  }
+
+  /** Overlay（選択・ホバーの枠、名札、テンプレート固有ブロックの覆い）を、いまの位置で描く */
+  function drawOverlay(): void {
+    // 位置をすべて読んでから書く（読み書きを交互にすると、そのたびにレイアウトの計算が走る）。
+    // テンプレート固有ブロックの覆いは、その場で編集している間はそのブロックだけ外す（文字を見やすくする）
+    const tints = templateKeys.flatMap((key) => (key === editing?.key ? [] : (rectOf(key) ?? [])));
+    const selectedRect = rectOf(selected);
+    const hoveredRect = hovered !== selected ? rectOf(hovered) : null;
+    const label = selected ? labels[nodes.get(selected)?.type ?? ""] : undefined;
+    overlay.tint(tints);
+    overlay.place("selected", selectedRect, {
+      text: label && editing ? `${label}を編集中` : label,
+      kind: kindOf(selected),
+      editing: editing !== null,
     });
+    overlay.place("hover", hoveredRect, { kind: kindOf(hovered) });
+    revealPending(selectedRect);
+  }
+
+  let frame = 0;
+  /** 次のフレームで Overlay を描く（同じフレームの中で何度呼んでも 1 回だけ描く） */
+  function updateOverlay(): void {
+    if (destroyed) return;
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(drawOverlay);
   }
 
   /** 要素を含む Node のうち、いちばん内側のもの */
@@ -374,7 +389,9 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         templateTypes = new Set(message.templateTypes);
         nodes = collectNodes(message.tree);
         templateKeys = [...nodes].flatMap(([key, node]) => (templateTypes.has(node.type) ? [key] : []));
-        if (message.animate) animateNext = true;
+        // 印は描画のメッセージごとに決め直す（描画が飛ばされても、後の別の描き直しに持ち越さない）
+        animateNext = message.animate === true;
+        if (message.reveal) pendingReveal = message.selected;
         if (editing && message.echo) {
           updateOverlay(); // 打った内容が親から戻ってきただけ。描き直すと編集が途切れる
           break;
@@ -419,6 +436,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       else requestRender();
     },
     destroy() {
+      destroyed = true;
+      cancelAnimationFrame(followFrame);
       const session = editing;
       editing = null;
       session?.editor?.destroy();
@@ -443,8 +462,13 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
 /** 並べ替えのアニメーションの長さ（ミリ秒） */
 const MOVE_DURATION = 240;
 
-/** OS の「視差効果・アニメーションを減らす」設定。moveAnimation が "auto" のとき、オンなら並べ替えを動かして見せない */
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+/**
+ * OS の「視差効果・アニメーションを減らす」設定がオンか。moveAnimation が "auto" のとき、オンなら並べ替えを動かして見せない。
+ * 読み込んだときではなく使うときに調べる（このモジュールをブラウザの外で import しても落ちないように）
+ */
+function prefersReducedMotion(): boolean {
+  return matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 /** outer の範囲が inner の範囲を含むか */
 function contains(outer: MarkerRange, inner: MarkerRange): boolean {

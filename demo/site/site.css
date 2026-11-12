@@ -145,6 +145,14 @@ body {
   list-style: none;
 }
 
+/* 列の数に上限のあるもの（--card-columns）。狭いときは、カードが 180px を下回らないよう列を減らす */
+.card-list--columns {
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(max(180px, (100% - (var(--card-columns) - 1) * 16px) / var(--card-columns)), 1fr)
+  );
+}
+
 .card {
   display: flex;
   flex-direction: column;

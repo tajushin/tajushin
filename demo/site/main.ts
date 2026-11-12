@@ -6,7 +6,7 @@ import { createLocalStorageAdapter } from "tajushin/storage";
 import { registry } from "./definitions";
 import { renderer as initialRenderer } from "./renderer";
 import { addTemplateBlocks, createSeed } from "./seed";
-import { TEMPLATES } from "./template-blocks";
+import { TEMPLATES, campaignHue } from "./template-blocks";
 
 // 既存サイトのページに tajushin を後付けする部分。
 // 同じページが 2 通りに動く:
@@ -54,7 +54,7 @@ async function previewSource(mode: PreviewMode): Promise<{ preview: PreviewSourc
 /** 動的に作るテンプレート。開くたびに呼ばれる（実際には API から取る・条件で作り分けるなど） */
 async function buildCampaignTemplate(): Promise<string> {
   const now = new Date();
-  const hue = (now.getMonth() * 30) % 360; // 月ごとに色を変える
+  const hue = campaignHue(now); // 月ごとに色を変える（商品カードと同じ色）
   const date = now.toLocaleString("ja-JP", { dateStyle: "long", timeStyle: "short" });
   return `<!doctype html>
 <html lang="ja">
@@ -79,12 +79,19 @@ async function buildCampaignTemplate(): Promise<string> {
 // #endregion buildCampaignTemplate
 
 async function loadRoot(): Promise<RootSnapshot> {
-  const saved = await storage.load(ROOT_ID);
-  if (!saved) await storage.save(createSeed(registry, ROOT_ID), 0);
-  // テンプレート固有ブロックより前に保存したデータには、それを足して保存し直す
-  else if (addTemplateBlocks(registry, saved)) await storage.save(saved, saved.revision);
-  else return saved;
-  return (await storage.load(ROOT_ID))!;
+  let snapshot = await storage.load(ROOT_ID);
+  if (!snapshot) {
+    await storage.save(createSeed(registry, ROOT_ID), 0);
+    return (await storage.load(ROOT_ID))!;
+  }
+  // テンプレート固有ブロックより前に保存したデータには、それを足して保存し直す。
+  // ほかのタブが先に保存していたら、その版に足し直す
+  while (addTemplateBlocks(registry, snapshot)) {
+    const result = await storage.save(snapshot, snapshot.revision);
+    if (result.ok) return { ...snapshot, revision: result.revision };
+    snapshot = result.conflict;
+  }
+  return snapshot;
 }
 
 async function renderPage(): Promise<void> {

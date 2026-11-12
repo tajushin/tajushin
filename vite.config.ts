@@ -23,8 +23,10 @@ const docsIndex: Plugin = {
 };
 
 function rewriteDocsIndex(req: IncomingMessage, res: ServerResponse, next: () => void): void {
-  const [path = "", query] = (req.url ?? "").split("?", 2);
-  const search = query === undefined ? "" : `?${query}`;
+  const url = req.url ?? "";
+  const at = url.indexOf("?");
+  const path = at < 0 ? url : url.slice(0, at);
+  const search = at < 0 ? "" : url.slice(at); // "?" から後ろをすべて（"?" が 2 つ以上あっても）
   if (path === "/docs") {
     // VitePress は base（/docs/）の外の URL を 404 にするので、"/" を付けた URL に移す
     res.writeHead(301, { Location: `/docs/${search}` }).end();

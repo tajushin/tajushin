@@ -1,4 +1,4 @@
-import type { Registry, RootId, RootSnapshot } from "tajushin/core";
+import type { Node, Registry, RootId, RootSnapshot, TypeName } from "tajushin/core";
 import { templateBlocks } from "./template-blocks";
 
 /** 保存されたデータが無いときの初期内容 */
@@ -35,14 +35,20 @@ export function createSeed(registry: Registry, id: RootId): RootSnapshot {
 const TEMPLATE_BLOCKS_AT = 2;
 
 /**
- * 本文に無いテンプレート固有ブロックを、本文の途中に足す。足したら true。
+ * ページのどこにも無いテンプレート固有ブロックを、本文の途中に足す。足したら true。
+ * 本文の外（箱の中など）へ移したものもあるとみなす（利用者は消せないので、二重に足すと消せないものが増える）。
  * テンプレート固有ブロックは利用者が追加できないので、ページを作るとき（と、この仕組みより前に保存したデータを
  * 読むとき）にサイトが置く。Session を通さずに足すので、Editor を開く前に呼ぶ
  */
 export function addTemplateBlocks(registry: Registry, snapshot: RootSnapshot): boolean {
   const main = (snapshot.node.slots ??= {}).main ??= [];
-  const missing = templateBlocks.filter((def) => !main.some((node) => node.type === def.type));
+  const missing = templateBlocks.filter((def) => !contains(snapshot.node, def.type));
   main.splice(Math.min(TEMPLATE_BLOCKS_AT, main.length), 0, ...missing.map((def) => registry.createNode(def.type)));
   return missing.length > 0;
+}
+
+/** 木のどこかに type の Node があるか */
+function contains(node: Node, type: TypeName): boolean {
+  return node.type === type || Object.values(node.slots ?? {}).some((children) => children.some((c) => contains(c, type)));
 }
 // #endregion addTemplateBlocks

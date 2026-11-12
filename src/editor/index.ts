@@ -144,8 +144,11 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   let renderFrame = 0;
   /** 次に送る描画に入る変更が、すべてプレビューからのものか */
   let renderEcho = true;
-  /** 次に送る描画が、↑↓ での並べ替えを含むか（プレビューに動かして見せてもらう） */
-  let renderAnimate = false;
+  /**
+   * 次に送る描画が、↑↓ での並べ替えを含むか。プレビューに動かして見せてもらい、移った先を画面内に出してもらう
+   * （選択の通知で頼むと、プレビューは描き直す前の位置で判断してしまう）
+   */
+  let renderMoved = false;
   function scheduleRender(echo = false): void {
     renderEcho &&= echo;
     cancelAnimationFrame(renderFrame);
@@ -160,10 +163,11 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         inline,
         templateTypes,
         echo: renderEcho,
-        animate: renderAnimate,
+        animate: renderMoved,
+        reveal: renderMoved,
       });
       renderEcho = true;
-      renderAnimate = false;
+      renderMoved = false;
     });
   }
 
@@ -275,11 +279,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     } else {
       after = target.id; // target のすぐ後ろに入れる
     }
-    renderAnimate = true; // この変更で描き直すときに、動かして見せる
-    if (report(session.apply({ ops: [{ op: "move", id, parent: loc.parent, slot: loc.slot, after }] }))) {
-      send({ protocol: PROTOCOL, type: "select", key: id, reveal: true });
-    } else {
-      renderAnimate = false;
+    renderMoved = true; // この変更で描き直すときに、動かして見せ、移った先を画面内に出す
+    if (!report(session.apply({ ops: [{ op: "move", id, parent: loc.parent, slot: loc.slot, after }] }))) {
+      renderMoved = false;
     }
   }
 
