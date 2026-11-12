@@ -144,13 +144,26 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   let renderFrame = 0;
   /** 次に送る描画に入る変更が、すべてプレビューからのものか */
   let renderEcho = true;
+  /** 次に送る描画が、↑↓ での並べ替えを含むか（プレビューに動かして見せてもらう） */
+  let renderAnimate = false;
   function scheduleRender(echo = false): void {
     renderEcho &&= echo;
     cancelAnimationFrame(renderFrame);
     renderFrame = requestAnimationFrame(() => {
       const tree = resolve(session.root, resolveOptions);
-      send({ protocol: PROTOCOL, type: "render", tree, selected: selectedId, labels, inline, templateTypes, echo: renderEcho });
+      send({
+        protocol: PROTOCOL,
+        type: "render",
+        tree,
+        selected: selectedId,
+        labels,
+        inline,
+        templateTypes,
+        echo: renderEcho,
+        animate: renderAnimate,
+      });
       renderEcho = true;
+      renderAnimate = false;
     });
   }
 
@@ -262,8 +275,11 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     } else {
       after = target.id; // target のすぐ後ろに入れる
     }
+    renderAnimate = true; // この変更で描き直すときに、動かして見せる
     if (report(session.apply({ ops: [{ op: "move", id, parent: loc.parent, slot: loc.slot, after }] }))) {
       send({ protocol: PROTOCOL, type: "select", key: id, reveal: true });
+    } else {
+      renderAnimate = false;
     }
   }
 

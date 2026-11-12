@@ -24,6 +24,8 @@ export type ToPreview =
          * 編集中の Agent は描き直さない（画面はもうその内容になっていて、描き直すと編集が途切れる）
          */
         echo: boolean;
+        /** ブロックを並べ替えた結果の描画か。プレビューは位置の変わったブロックを動かして見せる */
+        animate?: boolean;
       }
     >
   | Message<"select", { key: string | null; reveal: boolean }>;

@@ -292,6 +292,7 @@ export async function startPreview(container?: HTMLElement): Promise<void> {
 | `container` | 描く場所。省くと `data-tajushin-root` を付けた要素 |
 | `parentOrigin` | Editor（管理画面）のオリジン。既定は同じオリジン |
 | `editors` | その場で編集する UI。後から `agent.addEditor()` で足してもよい |
+| `moveAnimation` | ↑↓ で並べ替えたときにブロックを滑らせて見せるか。`"auto"`（既定）は OS の「アニメーションを減らす」設定（`prefers-reduced-motion`）がオンなら動かさない。`"always"` は常に動かし、`"off"` は動かさない |
 
 `createRichTextEditors()` は、`html-block`・`html-inline`・装飾の無い文字（`string` の `inline: true`）の
 3 つの編集 UI をまとめて作る。基本色を変えるなら `createRichTextEditors({ textColors, highlightColors })` を渡す。

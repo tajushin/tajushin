@@ -24,6 +24,12 @@ export interface PreviewAgentOptions {
   parentOrigin?: string;
   /** その場で編集する UI。値の形式（richText の format）ごとに 1 つ */
   editors?: readonly InlineEditorPlugin[];
+  /**
+   * ↑↓ で並べ替えたときに、ブロックを元の位置から滑らせて見せるか。
+   * "auto"（既定）は OS の「視差効果・アニメーションを減らす」設定（prefers-reduced-motion）がオンなら動かさない。
+   * "always" は設定にかかわらず動かし、"off" は動かさない
+   */
+  moveAnimation?: "auto" | "always" | "off";
 }
 
 export interface PreviewAgent {
@@ -57,6 +63,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   // srcdoc の文書では location.origin が "null" になるので、引き継いだオリジン（self.origin）を使う
   const parentOrigin = options.parentOrigin ?? self.origin;
   let renderer = options.renderer;
+  const moveAnimation = options.moveAnimation ?? "auto";
   const editors = [...(options.editors ?? [])];
 
   let tree: ResolvedNode | null = null;
@@ -71,6 +78,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   let hovered: string | null = null;
   let pendingReveal: string | null = null;
   let renderSeq = 0;
+  /** 次の描画で、位置の変わったブロックを動かして見せるか（並べ替えの描画） */
+  let animateNext = false;
   let editing: Editing | null = null;
   /** ボタンを押している間は DOM を差し替えない（押した要素が消えるとクリックが失われる） */
   let pointerDown = false;
@@ -98,8 +107,13 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     try {
       const html = await renderer.renderToString(tree, { mode: "edit" });
       if (seq !== renderSeq || editing) return; // 後から来た描画と、その場での編集を優先する
+      const animate =
+        animateNext && (moveAnimation === "always" || (moveAnimation === "auto" && !reducedMotion.matches));
+      animateNext = false;
+      const before = animate ? blockPositions() : null;
       container.innerHTML = html;
       ranges = scanMarkers(container);
+      if (before) animateMoves(before);
       updateOverlay();
       post({ protocol: PROTOCOL, type: "rendered" });
     } catch (err) {
@@ -114,6 +128,60 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     r.setStartAfter(range.start);
     r.setEndBefore(range.end);
     return r.getBoundingClientRect();
+  }
+
+  // ── 並べ替えのアニメーション（FLIP）──
+  // 描き直す前と後のブロックの位置を比べ、前の位置から今の位置へ滑らせる。
+  // Web Animations API で transform を足すだけなので、サイトの要素の style も CSS も書き換えない
+
+  /** 各ブロックの、いまの左上の位置 */
+  function blockPositions(): Map<string, { x: number; y: number }> {
+    const positions = new Map<string, { x: number; y: number }>();
+    for (const key of ranges.keys()) {
+      const rect = rectOf(key);
+      if (rect) positions.set(key, { x: rect.left, y: rect.top });
+    }
+    return positions;
+  }
+
+  function animateMoves(before: Map<string, { x: number; y: number }>): void {
+    // 位置の変わったブロックのうち、外側のものだけを動かす（中のブロックは外側と一緒に動く）
+    const moved = [...ranges.values()]
+      .sort((a, b) => a.depth - b.depth)
+      .flatMap((range) => {
+        const from = before.get(range.key);
+        const to = rectOf(range.key);
+        if (!from || !to) return [];
+        const dx = from.x - to.left;
+        const dy = from.y - to.top;
+        return Math.abs(dx) < 1 && Math.abs(dy) < 1 ? [] : [{ range, dx, dy }];
+      });
+    const outer: typeof moved = [];
+    for (const m of moved) {
+      if (!outer.some((o) => contains(o.range, m.range))) outer.push(m);
+    }
+    const animations = outer.flatMap(({ range, dx, dy }) =>
+      elementsIn(range).map((el) =>
+        el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }], {
+          duration: MOVE_DURATION,
+          easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+          composite: "add", // サイトの CSS の transform に足す
+        }),
+      ),
+    );
+    if (animations.length === 0) return;
+    // 動いている間も、選択枠と覆いをブロックに付いて行かせる
+    let running = true;
+    const follow = (): void => {
+      if (!running) return;
+      updateOverlay();
+      requestAnimationFrame(follow);
+    };
+    requestAnimationFrame(follow);
+    void Promise.allSettled(animations.map((a) => a.finished)).then(() => {
+      running = false;
+      updateOverlay();
+    });
   }
 
   function kindOf(key: string | null): BlockKind {
@@ -306,6 +374,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         templateTypes = new Set(message.templateTypes);
         nodes = collectNodes(message.tree);
         templateKeys = [...nodes].flatMap(([key, node]) => (templateTypes.has(node.type) ? [key] : []));
+        if (message.animate) animateNext = true;
         if (editing && message.echo) {
           updateOverlay(); // 打った内容が親から戻ってきただけ。描き直すと編集が途切れる
           break;
@@ -369,6 +438,29 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       overlay.destroy();
     },
   };
+}
+
+/** 並べ替えのアニメーションの長さ（ミリ秒） */
+const MOVE_DURATION = 240;
+
+/** OS の「視差効果・アニメーションを減らす」設定。moveAnimation が "auto" のとき、オンなら並べ替えを動かして見せない */
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+/** outer の範囲が inner の範囲を含むか */
+function contains(outer: MarkerRange, inner: MarkerRange): boolean {
+  return (
+    (outer.start.compareDocumentPosition(inner.start) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
+    (outer.end.compareDocumentPosition(inner.end) & Node.DOCUMENT_POSITION_PRECEDING) !== 0
+  );
+}
+
+/** マーカーの間にある要素（ブロックの最上位の要素）。ブロックは要素を複数持つこともある */
+function elementsIn(range: MarkerRange): Element[] {
+  const elements: Element[] = [];
+  for (let n = range.start.nextSibling; n && n !== range.end; n = n.nextSibling) {
+    if (n instanceof Element) elements.push(n);
+  }
+  return elements;
 }
 
 function findRoot(): HTMLElement {
