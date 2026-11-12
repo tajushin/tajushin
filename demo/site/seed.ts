@@ -30,6 +30,7 @@ export function createSeed(registry: Registry, id: RootId): RootSnapshot {
   return snapshot;
 }
 
+// #region addTemplateBlocks
 /** テンプレート固有ブロックを置く位置（本文の何番目の後ろか）。本文の途中に置く */
 const TEMPLATE_BLOCKS_AT = 2;
 
@@ -44,3 +45,4 @@ export function addTemplateBlocks(registry: Registry, snapshot: RootSnapshot): b
   main.splice(Math.min(TEMPLATE_BLOCKS_AT, main.length), 0, ...missing.map((def) => registry.createNode(def.type)));
   return missing.length > 0;
 }
+// #endregion addTemplateBlocks

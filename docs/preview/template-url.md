@@ -65,17 +65,7 @@ await mountEditor({
 
 テンプレートが `<script>` で読み込むモジュール。iframe の中で読み込まれたときだけ Agent を起動する。
 
-```ts
-import { startPreview } from "./preview";
-
-/** このスクリプトの URL（ビルド後はハッシュ付きのファイル名になるので、実行時に求める） */
-export const PREVIEW_SCRIPT_URL = import.meta.url;
-
-// 管理画面が URL を知るために読み込んだときは起動しない
-if (window.parent !== window) {
-  startPreview().catch((err: unknown) => console.error(err));
-}
-```
+<<< @/../demo/site/preview-entry.ts
 
 `startPreview()` に `container` を渡さないので、Agent は `data-tajushin-root` の要素に描く。
 `PREVIEW_SCRIPT_URL` は、[静的HTML](/preview/template-static)・[動的](/preview/template-dynamic) の方式で
@@ -110,6 +100,4 @@ export default defineConfig({
 
 ::: details デモのファイル
 <<< @/../demo/templates/notice.html
-
-<<< @/../demo/site/preview-entry.ts
 :::

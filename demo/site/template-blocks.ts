@@ -9,6 +9,7 @@ import { editableProp, escapeHtml, propString, type HtmlComponent, type RenderCo
 /** テンプレートの名前。mountEditor の template に渡す */
 export const TEMPLATES = { notice: "notice", lp: "lp", campaign: "campaign" } as const;
 
+// #region noticeCards
 const titleProp = (fallback: string) =>
   ({ kind: "string", label: "見出し", default: fallback, inline: true }) as const;
 
@@ -34,6 +35,7 @@ export const noticeCards = defineType({
   slots: {},
   editor: { label: "お知らせカード" },
 });
+// #endregion noticeCards
 
 /** テンプレート（静的HTML）の「ほかの特集」 */
 export const lpCards = defineType({
@@ -145,26 +147,26 @@ function cardsBlock(
 }
 
 export const templateBlockComponents: Record<string, HtmlComponent> = {
-  "demo:notice-cards": ({ props, ctx }) => {
+  [noticeCards.type]: ({ props, ctx }) => {
     const count = Number(propString(props.count, "3")) || 3;
     return cardsBlock(props.title, NOTICES.slice(0, count), ctx);
   },
 
-  "demo:lp-cards": ({ props, ctx }) => {
+  [lpCards.type]: ({ props, ctx }) => {
     const columns = propString(props.columns) === "2" ? 2 : 3;
     return cardsBlock(props.title, FEATURES, ctx, `grid-template-columns: repeat(${columns}, 1fr)`);
   },
 
-  "demo:campaign-cards": ({ props, ctx }) => {
+  [campaignCards.type]: ({ props, ctx }) => {
     const hue = (new Date().getMonth() * 30) % 360; // テンプレートと同じく、月ごとに色を変える
     // 色は商品ごとに決め、並べ替えても変わらないようにする
-    const items = CAMPAIGN_ITEMS.map((item, i) => ({ ...item, tone: `hsl(${(hue + i * 40) % 360} 60% 45%)` }));
-    if (propString(props.order) === "price") items.sort((a, b) => a.price - b.price);
-    const cards = items.map((item) => ({
+    const cards = CAMPAIGN_ITEMS.map((item, i) => ({
+      price: item.price,
       meta: `${item.price.toLocaleString("ja-JP")} 円`,
       title: item.name,
-      tone: item.tone,
+      tone: `hsl(${(hue + i * 40) % 360} 60% 45%)`,
     }));
+    if (propString(props.order) === "price") cards.sort((a, b) => a.price - b.price);
     return cardsBlock(props.title, cards, ctx);
   },
 };

@@ -38,15 +38,15 @@ const text = defineType({
 });
 const registry = new Registry([page, box, text]);
 
-function node(type: string, id: string, extra: Partial<Node> = {}): Node {
-  return { ...registry.createNode(type), id, ...extra };
+function node(type: string, id: string, extra: Partial<Node> = {}, reg = registry): Node {
+  return { ...reg.createNode(type), id, ...extra };
 }
 
-function open(children: Node[] = []): Session {
-  const root = node("test:page", "root");
+function open(children: Node[] = [], reg = registry): Session {
+  const root = node("test:page", "root", {}, reg);
   root.slots = { main: children };
   const snapshot: RootSnapshot = { format: "tajushin/1", id: "p", kind: "page", revision: 3, node: root };
-  return new Session(registry, snapshot);
+  return new Session(reg, snapshot);
 }
 
 const ids = (s: Session, parent = "root", slot = "main") =>
@@ -268,30 +268,21 @@ describe("テンプレート固有ブロック", () => {
   });
   const withCards = new Registry([page, box, text, cards]);
 
-  function openWithCards(): Session {
-    const root: Node = { ...withCards.createNode("test:page"), id: "root" };
-    root.slots = {
-      main: [
-        { ...withCards.createNode("test:text"), id: "a" },
-        { ...withCards.createNode("test:cards"), id: "t" },
-        { ...withCards.createNode("test:text"), id: "b" },
-      ],
-    };
-    return new Session(withCards, { format: "tajushin/1", id: "p", kind: "page", revision: 0, node: root });
-  }
+  const cardNode = (type: string, id: string, extra: Partial<Node> = {}) => node(type, id, extra, withCards);
+  const openWithCards = () =>
+    open([cardNode("test:text", "a"), cardNode("test:cards", "t"), cardNode("test:text", "b")], withCards);
 
   it("追加できない", () => {
     const s = openWithCards();
     const result = s.apply({
-      ops: [{ op: "insert", parent: "root", slot: "main", after: null, node: { ...withCards.createNode("test:cards"), id: "t2" } }],
+      ops: [{ op: "insert", parent: "root", slot: "main", after: null, node: cardNode("test:cards", "t2") }],
     });
     expect(result).toEqual({ ok: false, error: "テンプレート固有ブロック（カード）は追加できません" });
   });
 
   it("含む部分木ごとでも追加できない", () => {
     const s = openWithCards();
-    const inner = { ...withCards.createNode("test:box"), id: "x" };
-    inner.slots = { body: [{ ...withCards.createNode("test:cards"), id: "t2" }] };
+    const inner = cardNode("test:box", "x", { slots: { body: [cardNode("test:cards", "t2")] } });
     expect(s.apply({ ops: [{ op: "insert", parent: "root", slot: "main", after: null, node: inner }] }).ok).toBe(false);
   });
 
@@ -313,7 +304,7 @@ describe("テンプレート固有ブロック", () => {
   it("Resolve は、指定したテンプレートのものだけを描く", () => {
     const s = openWithCards();
     const keys = (template?: string) =>
-      resolve(s.root, { registry: withCards, ...(template ? { template } : {}) }).slots.main!.map((n) => n.key);
+      resolve(s.root, { registry: withCards, template }).slots.main!.map((n) => n.key);
     expect(keys("lp")).toEqual(["a", "t", "b"]);
     expect(keys("notice")).toEqual(["a", "b"]);
     expect(keys()).toEqual(["a", "b"]);

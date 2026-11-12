@@ -80,10 +80,10 @@ async function buildCampaignTemplate(): Promise<string> {
 
 async function loadRoot(): Promise<RootSnapshot> {
   const saved = await storage.load(ROOT_ID);
+  if (!saved) await storage.save(createSeed(registry, ROOT_ID), 0);
   // テンプレート固有ブロックより前に保存したデータには、それを足して保存し直す
-  if (saved && addTemplateBlocks(registry, saved)) await storage.save(saved, saved.revision);
-  if (saved) return (await storage.load(ROOT_ID))!;
-  await storage.save(createSeed(registry, ROOT_ID), 0);
+  else if (addTemplateBlocks(registry, saved)) await storage.save(saved, saved.revision);
+  else return saved;
   return (await storage.load(ROOT_ID))!;
 }
 
@@ -110,7 +110,7 @@ async function openEditor(mode: PreviewMode): Promise<void> {
       storage,
       rootId: ROOT_ID,
       preview,
-      ...(template !== undefined ? { template } : {}),
+      template,
       onClose: ({ saved }) => {
         editorOpen = false;
         if (saved) void renderPage();

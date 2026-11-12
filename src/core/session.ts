@@ -55,6 +55,11 @@ interface HistoryItem {
 /** Operation を適用できないときの理由（hard の検査に落ちた） */
 class ApplyError extends Error {}
 
+/** テンプレート固有ブロック（を含む部分木）は、利用者の操作では追加・削除できない */
+function templateBlockError(label: string, action: "追加" | "削除"): string {
+  return `テンプレート固有ブロック（${label}）は${action}できません`;
+}
+
 function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
@@ -247,7 +252,6 @@ export class Session {
     const parent = this.#entry(op.parent).node;
     const siblings = this.#slotFor(parent, op.slot, op.node.type, 1);
     this.#validateSubtree(op.node);
-    this.#rejectTemplateBlock(op.node, "追加");
     const index = this.#indexAfter(siblings, op.after);
     const node = cloneJson(op.node);
     siblings.splice(index, 0, node);
@@ -259,7 +263,7 @@ export class Session {
   #remove(op: Extract<Op, { op: "remove" }>, changed: Set<NodeId>): Op {
     const entry = this.#entry(op.id);
     if (entry.parent === null || entry.slot === null) throw new ApplyError("ルートの Node は削除できません");
-    this.#rejectTemplateBlock(entry.node, "削除");
+    this.#rejectTemplateBlockRemoval(entry.node);
     const siblings = this.#entry(entry.parent).node.slots?.[entry.slot] ?? [];
     const index = siblings.indexOf(entry.node);
     const after = index > 0 ? siblings[index - 1]!.id : null;
@@ -362,6 +366,7 @@ export class Session {
       seen.add(n.id);
       const def = this.registry.get(n.type);
       if (!def) throw new ApplyError(`未登録の型です: ${n.type}`);
+      if (def.template !== undefined) throw new ApplyError(templateBlockError(def.editor.label, "追加"));
       for (const [key, value] of Object.entries(n.props)) {
         const spec = def.props[key];
         if (!spec) throw new ApplyError(`${def.type} に props "${key}" はありません`);
@@ -385,16 +390,11 @@ export class Session {
     walk(node);
   }
 
-  /** テンプレート固有ブロック（を含む部分木）は、利用者の操作では追加・削除できない */
-  #rejectTemplateBlock(node: Node, action: "追加" | "削除"): void {
-    const walk = (n: Node): void => {
-      const def = this.registry.get(n.type);
-      if (def?.template !== undefined) {
-        throw new ApplyError(`テンプレート固有ブロック（${def.editor.label}）は${action}できません`);
-      }
-      for (const children of Object.values(n.slots ?? {})) children.forEach(walk);
-    };
-    walk(node);
+  /** テンプレート固有ブロック（を含む部分木）は削除できない。追加できないことは #validateSubtree で検査する */
+  #rejectTemplateBlockRemoval(node: Node): void {
+    const def = this.registry.get(node.type);
+    if (def?.template !== undefined) throw new ApplyError(templateBlockError(def.editor.label, "削除"));
+    for (const children of Object.values(node.slots ?? {})) children.forEach((child) => this.#rejectTemplateBlockRemoval(child));
   }
 
   #indexAfter(siblings: readonly Node[], after: NodeId | null): number {

@@ -2,6 +2,7 @@ import {
   Session,
   isShown,
   resolve,
+  type Location as NodeLocation,
   type Node as TjNode,
   type NodeId,
   type PropSpec,
@@ -57,7 +58,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const previewOrigin = previewSource.origin;
   const paletteGroups = options.paletteGroups ?? ["block"];
   /** 描画と、並べ替えで数える Node を決める（ほかのテンプレートのテンプレート固有ブロックは外す） */
-  const resolveOptions = { registry, ...(options.template !== undefined ? { template: options.template } : {}) };
+  const resolveOptions = { registry, template: options.template };
   const labels = Object.fromEntries(registry.list().map((d) => [d.type, d.editor.label]));
   /** テンプレート固有ブロックの型。プレビューで見分けられるように描く */
   const templateTypes = registry.list().flatMap((d) => (d.template !== undefined ? [d.type] : []));
@@ -236,11 +237,11 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   }
 
   /** 同じ Slot の、プレビューに表示している兄弟と、その中での位置 */
-  function visibleSiblings(id: NodeId): { siblings: TjNode[]; index: number } | null {
+  function visibleSiblings(id: NodeId): { loc: NodeLocation; siblings: TjNode[]; index: number } | null {
     const loc = session.locate(id);
     if (!loc) return null;
     const siblings = loc.siblings.filter((n) => isShown(n, resolveOptions));
-    return { siblings, index: siblings.findIndex((n) => n.id === id) };
+    return { loc, siblings, index: siblings.findIndex((n) => n.id === id) };
   }
 
   /**
@@ -248,9 +249,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    * 数えないので、↑↓ の 1 回で必ず見た目の位置が 1 つ変わる
    */
   function moveBy(id: NodeId, delta: -1 | 1): void {
-    const loc = session.locate(id);
     const visible = visibleSiblings(id);
-    if (!loc || !visible || visible.index < 0) return;
+    if (!visible || visible.index < 0) return;
+    const { loc } = visible;
     const target = visible.siblings[visible.index + delta];
     if (!target) return;
     let after: NodeId | null;
@@ -359,18 +360,19 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       return;
     }
     const def = registry.get(node.type);
-    const kind = def?.template !== undefined ? "template" : "block";
-    const title = h("p", { class: `node-title ${kind}` });
+    const isTemplate = def?.template !== undefined;
+    const kind = isTemplate ? "template" : "block";
     // アイコンはプレビューの選択枠の名札と同じもの（固定の SVG 文字列）
-    title.append(h("span", { class: "icon" }), def?.editor.label ?? `不明な型（${node.type}）`);
-    title.firstElementChild!.innerHTML = blockIcon(kind);
-    if (kind === "template") title.append(h("span", { class: "tag" }, "テンプレート固有"));
+    const icon = h("span", { class: "icon" });
+    icon.innerHTML = blockIcon(kind);
+    const title = h("p", { class: `node-title ${kind}` }, icon, def?.editor.label ?? `不明な型（${node.type}）`);
+    if (isTemplate) title.append(h("span", { class: "tag" }, "テンプレート固有"));
     inspector.append(title);
     if (!def) {
       inspector.append(h("p", { class: "hint" }, "この型の Definition が登録されていないため編集できません。"));
       return;
     }
-    if (def.template !== undefined) {
+    if (isTemplate) {
       inspector.append(
         h("p", { class: "hint note" }, "テンプレート固有ブロックです。設定の変更と移動はできますが、追加・削除はできません。"),
       );
@@ -387,7 +389,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       up.addEventListener("click", () => moveBy(node.id, -1));
       down.addEventListener("click", () => moveBy(node.id, 1));
       const actions = h("div", { class: "actions" }, up, down);
-      if (def.template === undefined) {
+      if (!isTemplate) {
         const del = h("button", { type: "button", class: "danger" }, "削除");
         del.addEventListener("click", () => removeNode(node.id));
         actions.append(del);

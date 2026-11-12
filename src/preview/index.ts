@@ -63,6 +63,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   let labels: Record<string, string> = {};
   let inline: Record<string, Record<string, string>> = {};
   let templateTypes = new Set<string>();
+  /** 描いている木の中の、テンプレート固有ブロックのキー（覆いを掛ける）。描画のメッセージを受けたときに求める */
+  let templateKeys: string[] = [];
   let nodes = new Map<string, ResolvedNode>();
   let ranges = new Map<string, MarkerRange>();
   let selected: string | null = null;
@@ -123,22 +125,19 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   function updateOverlay(): void {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
-      // テンプレート固有ブロックの覆い。その場で編集している間は、そのブロックの覆いを外す（文字を見やすくする）
-      const tints: DOMRect[] = [];
-      for (const [key, node] of nodes) {
-        if (!templateTypes.has(node.type) || key === editing?.key) continue;
-        const rect = rectOf(key);
-        if (rect) tints.push(rect);
-      }
-      overlay.tint(tints);
+      // 位置をすべて読んでから書く（読み書きを交互にすると、そのたびにレイアウトの計算が走る）。
+      // テンプレート固有ブロックの覆いは、その場で編集している間はそのブロックだけ外す（文字を見やすくする）
+      const tints = templateKeys.flatMap((key) => (key === editing?.key ? [] : (rectOf(key) ?? [])));
       const selectedRect = rectOf(selected);
+      const hoveredRect = hovered !== selected ? rectOf(hovered) : null;
       const label = selected ? labels[nodes.get(selected)?.type ?? ""] : undefined;
+      overlay.tint(tints);
       overlay.place("selected", selectedRect, {
         text: label && editing ? `${label}を編集中` : label,
         kind: kindOf(selected),
         editing: editing !== null,
       });
-      overlay.place("hover", hovered !== selected ? rectOf(hovered) : null, { kind: kindOf(hovered) });
+      overlay.place("hover", hoveredRect, { kind: kindOf(hovered) });
       if (pendingReveal !== null && pendingReveal === selected && selectedRect) {
         pendingReveal = null;
         if (selectedRect.top < 0 || selectedRect.bottom > innerHeight) {
@@ -306,6 +305,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         inline = message.inline;
         templateTypes = new Set(message.templateTypes);
         nodes = collectNodes(message.tree);
+        templateKeys = [...nodes].flatMap(([key, node]) => (templateTypes.has(node.type) ? [key] : []));
         if (editing && message.echo) {
           updateOverlay(); // 打った内容が親から戻ってきただけ。描き直すと編集が途切れる
           break;
@@ -435,8 +435,7 @@ function createOverlay() {
       .box[hidden] { display: none; }
       .hover { outline: 1px dashed var(--block); outline-offset: 2px; }
       .selected { outline: 2px solid var(--block); outline-offset: 2px; }
-      .hover.template { outline-color: var(--template); }
-      .selected.template { outline-color: var(--template); }
+      .box.template { outline-color: var(--template); }
       .selected.template .label { background: var(--template); }
       /* その場で編集している間は、選択中（青・紫）と見分けられるよう緑にする */
       .selected.editing { outline-color: #1a7f37; }
@@ -454,7 +453,7 @@ function createOverlay() {
         background:
           repeating-linear-gradient(135deg, rgb(87 96 106 / 0.10) 0 6px, transparent 6px 12px),
           rgb(87 96 106 / 0.10);
-        outline: 1px dashed rgb(130 80 223 / 0.45); outline-offset: 2px;
+        outline: 1px dashed color-mix(in srgb, var(--template) 45%, transparent); outline-offset: 2px;
       }`,
     html: `
       <div class="tints"></div>
@@ -486,7 +485,7 @@ function createOverlay() {
     place(
       which: keyof typeof boxes,
       rect: DOMRect | null,
-      options: { kind: BlockKind; text?: string | undefined; editing?: boolean },
+      options: { kind: BlockKind; text?: string; editing?: boolean },
     ): void {
       const box = boxes[which];
       if (!rect) {

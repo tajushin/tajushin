@@ -64,31 +64,9 @@ Definition に template: "notice" を付ける
 `template` に、そのブロックを持つテンプレートの名前（英小文字・数字・`-`）を書く。
 ほかは普通のブロックと同じで、`groups` で置ける Slot を決める。
 
-```ts
-import { defineType } from "tajushin/core";
+<<< @/../demo/site/template-blocks.ts#noticeCards
 
-export const noticeCards = defineType({
-  type: "demo:notice-cards",
-  version: 1,
-  groups: ["block"], // ページの本文に置ける
-  template: "notice", // テンプレート固有ブロックにする
-  props: {
-    title: { kind: "string", label: "見出し", default: "ほかのお知らせ", inline: true },
-    count: {
-      kind: "enum",
-      label: "表示する件数",
-      options: [
-        { value: "1", label: "1 件" },
-        { value: "2", label: "2 件" },
-        { value: "3", label: "3 件" },
-      ],
-      default: "3",
-    },
-  },
-  slots: {},
-  editor: { label: "お知らせカード" },
-});
-```
+`TEMPLATES.notice` は `"notice"`。3 つのブロックで共通の「見出し」は `titleProp` で作っている。
 
 ### 描き方
 
@@ -164,16 +142,7 @@ const html = await renderer.renderToString(resolve(root.node, { registry }), { m
 デモでは、初期の内容を作るときと、この仕組みより前に保存したデータを読むときに、無いものを本文の途中に足している。
 Session を通さずに足すので、Editor を開く前に行う。
 
-```ts
-import { templateBlocks } from "./template-blocks";
-
-export function addTemplateBlocks(registry: Registry, snapshot: RootSnapshot): boolean {
-  const main = ((snapshot.node.slots ??= {}).main ??= []);
-  const missing = templateBlocks.filter((def) => !main.some((node) => node.type === def.type));
-  main.splice(Math.min(2, main.length), 0, ...missing.map((def) => registry.createNode(def.type)));
-  return missing.length > 0;
-}
-```
+<<< @/../demo/site/seed.ts#addTemplateBlocks
 
 ## 気をつけること
 
