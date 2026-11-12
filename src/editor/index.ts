@@ -13,9 +13,11 @@ import {
 import { blockIcon } from "../preview/icons";
 import { PROTOCOL, isProtocolMessage, type FromPreview, type ToPreview } from "../preview/protocol";
 import type { StorageAdapter } from "../storage/index";
+import { confirmDialog } from "./dialog";
 import editorCss from "./editor.css?inline";
 import { resolvePreviewSource, type PreviewSource } from "./template";
 
+export { alertDialog, confirmDialog, type AlertDialogOptions, type ConfirmDialogOptions } from "./dialog";
 export type { PreviewHtml, PreviewSource, PreviewUrl } from "./template";
 
 // 管理画面に組み込む Editor（CORE_DESIGN.md 10.1・13 章）。
@@ -43,8 +45,8 @@ export interface MountEditorOptions {
 }
 
 export interface EditorHandle {
-  /** 未保存の変更があれば確認してから閉じる。閉じたら true */
-  close(): boolean;
+  /** 未保存の変更があれば確認のダイアログを出してから閉じる。閉じたら true で解決する */
+  close(): Promise<boolean>;
 }
 
 export async function mountEditor(options: MountEditorOptions): Promise<EditorHandle> {
@@ -334,8 +336,24 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     }
   }
 
-  function close(): boolean {
-    if (session.dirty && !confirm("保存していない変更があります。破棄して閉じますか？")) return false;
+  /** 確認のダイアログを出している間は、ほかの操作（キー操作・もう一度閉じる）を受け付けない */
+  let confirming = false;
+
+  async function close(): Promise<boolean> {
+    if (confirming) return false;
+    if (session.dirty) {
+      confirming = true;
+      const discard = await confirmDialog({
+        title: "保存していない変更があります",
+        message: "閉じると、保存していない変更は失われます。",
+        confirmLabel: "破棄して閉じる",
+        cancelLabel: "編集を続ける",
+        danger: true,
+        parent: shadow, // Editor の中に置く（Editor を外したら一緒に消える）
+      });
+      confirming = false;
+      if (!discard) return false;
+    }
     destroy();
     options.onClose?.({ saved: savedOnce });
     return true;
@@ -470,6 +488,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   });
 
   function onKeyDown(e: KeyboardEvent): void {
+    if (confirming) return; // 確認のダイアログに任せる（Esc で閉じる・Enter でボタンを押す）
     const target = e.composedPath()[0];
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
       return; // 入力欄の中ではブラウザ本来の取り消しを使う
@@ -495,7 +514,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   undoButton.addEventListener("click", () => session.undo());
   redoButton.addEventListener("click", () => session.redo());
   saveButton.addEventListener("click", () => void save());
-  closeButton.addEventListener("click", () => close());
+  closeButton.addEventListener("click", () => void close());
   addEventListener("message", onMessage);
   addEventListener("keydown", onKeyDown);
   addEventListener("beforeunload", onBeforeUnload);

@@ -265,7 +265,53 @@ async function openEditor(): Promise<void> {
 | `paletteGroups` | パレットに出す型のグループ。既定は `["block"]` |
 | `onClose` | 閉じたときに呼ぶ。`saved` は 1 度でも保存したか |
 
-`mountEditor` は `{ close() }` を返す。`close()` は未保存の変更があれば確かめてから閉じ、閉じたら `true` を返す。
+`mountEditor` は `{ close() }` を返す。`close()` は未保存の変更があれば確認のダイアログを出してから閉じ、
+閉じたら `true` で解決する Promise を返す。
+
+### 確認・お知らせのダイアログ
+
+Editor の確認（未保存のまま閉じるときなど）は、`window.confirm()` ではなく `<dialog>` で出す。
+同じものを `tajushin/editor` の `confirmDialog()`（確認）と `alertDialog()`（お知らせ）としてサイトからも使える。
+`confirmDialog()` は続けるなら `true`、やめるなら `false` で解決する。
+
+```ts
+import { confirmDialog } from "tajushin/editor";
+
+const reset = await confirmDialog({
+  title: "初期の内容に戻しますか？",
+  message: "保存した内容を消して、デモの初期の内容に戻します。この操作は取り消せません。",
+  confirmLabel: "初期の内容に戻す",
+  danger: true, // 続けるボタンを赤にし、最初のフォーカスをやめるボタンに置く
+});
+if (reset) {
+  // …
+}
+```
+
+| オプション | 内容 |
+| --- | --- |
+| `title` | 見出し。何を確かめているか |
+| `message` | 本文。続けると何が起きるか |
+| `confirmLabel`・`cancelLabel` | ボタンの文言。既定は「OK」「キャンセル」 |
+| `danger` | 取り消せない操作。続けるボタンを赤にし、最初のフォーカスをやめるボタンに置く |
+| `parent` | ダイアログを置く要素。既定は `document.body` |
+
+`alertDialog()` は OK のボタンだけを出し、閉じたら解決する。`window.alert()` の代わりに使う。
+
+```ts
+import { alertDialog } from "tajushin/editor";
+
+await alertDialog({ title: "編集画面を開けませんでした", message: err.message, error: true });
+```
+
+| オプション | 内容 |
+| --- | --- |
+| `title`・`message`・`parent` | `confirmDialog()` と同じ |
+| `okLabel` | ボタンの文言。既定は「OK」 |
+| `error` | エラーの知らせ。見出しを赤にする |
+
+見た目はダイアログ自身の Shadow DOM の CSS で付けるので、置いた先のページの CSS とは干渉しない。
+Esc・枠の外のクリックは、`confirmDialog()` では「やめる」、`alertDialog()` では閉じるとして扱う。
 Storage にその `rootId` の内容が無いときは、例外を投げる。
 
 ## Preview Agent を起動する

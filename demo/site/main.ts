@@ -126,7 +126,14 @@ async function openEditor(mode: PreviewMode): Promise<void> {
   } catch (err) {
     editorOpen = false;
     console.error(err);
-    alert(`編集画面を開けませんでした: ${err instanceof Error ? err.message : String(err)}`);
+    // 知らせは tajushin のダイアログで出す（window.alert() の代わり）。Editor を読み込めなかったときは alert に戻る
+    const message = err instanceof Error ? err.message : String(err);
+    try {
+      const { alertDialog } = await import("tajushin/editor");
+      await alertDialog({ title: "編集画面を開けませんでした", message, error: true });
+    } catch {
+      alert(`編集画面を開けませんでした: ${message}`);
+    }
   }
 }
 
@@ -141,7 +148,15 @@ if (isPreview) {
     button.addEventListener("click", () => void openEditor(button.dataset.preview as PreviewMode));
   }
   document.querySelector("#reset-demo")!.addEventListener("click", async () => {
-    if (!confirm("保存した内容を消して、初期の内容に戻しますか？")) return;
+    // 確認は tajushin の確認のダイアログで行う（window.confirm() の代わり）
+    const { confirmDialog } = await import("tajushin/editor");
+    const reset = await confirmDialog({
+      title: "初期の内容に戻しますか？",
+      message: "保存した内容を消して、デモの初期の内容に戻します。この操作は取り消せません。",
+      confirmLabel: "初期の内容に戻す",
+      danger: true,
+    });
+    if (!reset) return;
     await storage.remove(ROOT_ID);
     await renderPage();
   });
