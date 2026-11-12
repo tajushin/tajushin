@@ -63,6 +63,7 @@ demo/           「既存サイト」役のデモ
   templates/    URL で渡すテンプレートのページ
   site/         サイトが用意するもの（Definition・Renderer・CSS・起動処理）
     preview-entry.ts  テンプレートの中で Preview Agent を起動する入口
+    template-blocks.ts  テンプレート固有ブロック（テンプレートごとのカード）
   public/docs/  docs/ をビルドした HTML。git の管理外で、npm run dev・build・docs:build が作る
 ```
 
@@ -79,6 +80,11 @@ demo/           「既存サイト」役のデモ
 
 どちらでも、中身を描く場所の要素に `data-tajushin-root` を付けておく
 （`startPreviewAgent` に `container` を渡したときは要らない）。
+
+テンプレートで開くときは `mountEditor` の `template` にテンプレートの名前を渡す。Definition に同じ名前の
+`template` を付けた型（テンプレート固有ブロック）は、そのテンプレートでだけ表示され、設定の変更と移動はできるが
+追加・削除はできない。デモの 3 つのテンプレートには、画像枠を SVG で描いたカードのブロックが 1 つずつある
+（`demo/site/template-blocks.ts`）。
 
 プレビューはデモでは同じオリジン（同じページに `?tajushin=preview` を付けたもの）で動かしている。
 Editor とプレビューのやり取りは postMessage だけで行うので、別オリジンにするときは

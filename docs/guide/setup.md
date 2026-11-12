@@ -92,6 +92,9 @@ export const registry = new Registry([page, button /* , heading, text */]);
 | `"html-block"` | 段落のある本文 | 太字・斜体・大きさ・色・背景色・リンク | 段落を分ける |
 | `"html-inline"` | 段落の無い 1 つの文（見出しなど） | 太字・斜体・色・背景色 | 編集を終える（Shift+Enter で改行） |
 
+Definition に `template: "テンプレートの名前"` を付けると、[テンプレート固有ブロック](/preview/template-blocks)になる
+（利用者は追加・削除できず、そのテンプレートでだけ表示する）。
+
 `default` は props の定義に合っている必要がある（合わないと `defineType` が例外を投げる）。
 パレットには、既定で `groups` に `"block"` を持つ型が出る（`mountEditor` の `paletteGroups` で変えられる）。
 
@@ -220,10 +223,13 @@ async function loadRoot(): Promise<RootSnapshot> {
 import { resolve } from "tajushin/core";
 
 const root = await loadRoot();
-document.querySelector("#content")!.innerHTML = await renderer.renderToString(resolve(root.node), {
+document.querySelector("#content")!.innerHTML = await renderer.renderToString(resolve(root.node, { registry }), {
   mode: "publish",
 });
 ```
+
+`resolve` に `registry` を渡すと、表示しない Node を外す。`template` を省くと
+[テンプレート固有ブロック](/preview/template-blocks)はどれも描かない。
 
 `renderToString` は文字列を返すので、サーバで描く（SSR）こともできる。
 
@@ -255,6 +261,7 @@ async function openEditor(): Promise<void> {
 | `storage` | 読み書きする Storage |
 | `rootId` | 編集するページの ID |
 | `preview` | プレビュー iframe に読み込むもの。`{ url, origin? }` か `{ html, scripts?, stylesheets? }`（[4 つの方式](/preview/)） |
+| `template` | プレビューに読み込むテンプレートの名前。そのテンプレートの[テンプレート固有ブロック](/preview/template-blocks)だけを表示する。テンプレートを使わないときは省く |
 | `paletteGroups` | パレットに出す型のグループ。既定は `["block"]` |
 | `onClose` | 閉じたときに呼ぶ。`saved` は 1 度でも保存したか |
 

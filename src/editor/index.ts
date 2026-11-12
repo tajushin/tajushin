@@ -1,5 +1,6 @@
 import {
   Session,
+  isShown,
   resolve,
   type Node as TjNode,
   type NodeId,
@@ -8,6 +9,7 @@ import {
   type RootId,
   type TypeName,
 } from "../core/index";
+import { blockIcon } from "../preview/icons";
 import { PROTOCOL, isProtocolMessage, type FromPreview, type ToPreview } from "../preview/protocol";
 import type { StorageAdapter } from "../storage/index";
 import editorCss from "./editor.css?inline";
@@ -29,6 +31,11 @@ export interface MountEditorOptions {
    * どちらも Preview Agent を起動し、中身を描く場所を決めておく
    */
   preview: PreviewSource;
+  /**
+   * プレビューに読み込むテンプレートの名前。そのテンプレートのテンプレート固有ブロックだけを表示し、編集できるようにする。
+   * テンプレートを使わない（サイトのページをそのまま読み込む）ときは省く
+   */
+  template?: string;
   /** パレットに出す型のグループ */
   paletteGroups?: readonly string[];
   onClose?: (result: { saved: boolean }) => void;
@@ -49,7 +56,11 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const session = new Session(registry, snapshot);
   const previewOrigin = previewSource.origin;
   const paletteGroups = options.paletteGroups ?? ["block"];
+  /** 描画と、並べ替えで数える Node を決める（ほかのテンプレートのテンプレート固有ブロックは外す） */
+  const resolveOptions = { registry, ...(options.template !== undefined ? { template: options.template } : {}) };
   const labels = Object.fromEntries(registry.list().map((d) => [d.type, d.editor.label]));
+  /** テンプレート固有ブロックの型。プレビューで見分けられるように描く */
+  const templateTypes = registry.list().flatMap((d) => (d.template !== undefined ? [d.type] : []));
   /** 型ごとの、プレビューでその場で編集する props（リッチテキストと inline の文字列）と、その形式 */
   const inline: Record<TypeName, Record<string, string>> = {};
   for (const def of registry.list()) {
@@ -88,7 +99,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   else iframe.srcdoc = previewSource.srcdoc;
 
   for (const def of registry.list()) {
-    if (!def.groups.some((g) => paletteGroups.includes(g))) continue;
+    // テンプレート固有ブロックは追加できない
+    if (def.template !== undefined || !def.groups.some((g) => paletteGroups.includes(g))) continue;
     const button = h("button", { type: "button" }, `＋ ${def.editor.label}`);
     button.addEventListener("click", () => addBlock(def.type));
     palette.append(button);
@@ -135,8 +147,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     renderEcho &&= echo;
     cancelAnimationFrame(renderFrame);
     renderFrame = requestAnimationFrame(() => {
-      const tree = resolve(session.root);
-      send({ protocol: PROTOCOL, type: "render", tree, selected: selectedId, labels, inline, echo: renderEcho });
+      const tree = resolve(session.root, resolveOptions);
+      send({ protocol: PROTOCOL, type: "render", tree, selected: selectedId, labels, inline, templateTypes, echo: renderEcho });
       renderEcho = true;
     });
   }
@@ -223,17 +235,31 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     return null;
   }
 
+  /** 同じ Slot の、プレビューに表示している兄弟と、その中での位置 */
+  function visibleSiblings(id: NodeId): { siblings: TjNode[]; index: number } | null {
+    const loc = session.locate(id);
+    if (!loc) return null;
+    const siblings = loc.siblings.filter((n) => isShown(n, resolveOptions));
+    return { siblings, index: siblings.findIndex((n) => n.id === id) };
+  }
+
+  /**
+   * 表示している兄弟の 1 つ前・後ろへ移す。表示していない Node（ほかのテンプレートのテンプレート固有ブロック）は
+   * 数えないので、↑↓ の 1 回で必ず見た目の位置が 1 つ変わる
+   */
   function moveBy(id: NodeId, delta: -1 | 1): void {
     const loc = session.locate(id);
-    if (!loc) return;
-    const { siblings, index } = loc;
+    const visible = visibleSiblings(id);
+    if (!loc || !visible || visible.index < 0) return;
+    const target = visible.siblings[visible.index + delta];
+    if (!target) return;
     let after: NodeId | null;
     if (delta < 0) {
-      if (index === 0) return;
-      after = index >= 2 ? siblings[index - 2]!.id : null;
+      // target のすぐ前に入れる
+      const at = loc.siblings.indexOf(target);
+      after = at > 0 ? loc.siblings[at - 1]!.id : null;
     } else {
-      if (index >= siblings.length - 1) return;
-      after = siblings[index + 1]!.id;
+      after = target.id; // target のすぐ後ろに入れる
     }
     if (report(session.apply({ ops: [{ op: "move", id, parent: loc.parent, slot: loc.slot, after }] }))) {
       send({ protocol: PROTOCOL, type: "select", key: id, reveal: true });
@@ -241,9 +267,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   }
 
   function removeNode(id: NodeId): void {
-    const loc = session.locate(id);
-    if (!loc) return; // ルートは消さない
-    const next = loc.siblings[loc.index + 1]?.id ?? loc.siblings[loc.index - 1]?.id ?? null;
+    const visible = visibleSiblings(id);
+    if (!visible) return; // ルートは消さない
+    const next = visible.siblings[visible.index + 1]?.id ?? visible.siblings[visible.index - 1]?.id ?? null;
     if (report(session.apply({ ops: [{ op: "remove", id }], meta: { label: "削除" } }))) select(next);
   }
 
@@ -333,25 +359,40 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       return;
     }
     const def = registry.get(node.type);
-    inspector.append(h("p", { class: "node-title" }, def?.editor.label ?? `不明な型（${node.type}）`));
+    const kind = def?.template !== undefined ? "template" : "block";
+    const title = h("p", { class: `node-title ${kind}` });
+    // アイコンはプレビューの選択枠の名札と同じもの（固定の SVG 文字列）
+    title.append(h("span", { class: "icon" }), def?.editor.label ?? `不明な型（${node.type}）`);
+    title.firstElementChild!.innerHTML = blockIcon(kind);
+    if (kind === "template") title.append(h("span", { class: "tag" }, "テンプレート固有"));
+    inspector.append(title);
     if (!def) {
       inspector.append(h("p", { class: "hint" }, "この型の Definition が登録されていないため編集できません。"));
       return;
     }
+    if (def.template !== undefined) {
+      inspector.append(
+        h("p", { class: "hint note" }, "テンプレート固有ブロックです。設定の変更と移動はできますが、追加・削除はできません。"),
+      );
+    }
     for (const [key, spec] of Object.entries(def.props)) {
       inspector.append(field(node, key, spec));
     }
-    const loc = session.locate(node.id);
-    if (loc) {
+    const visible = visibleSiblings(node.id);
+    if (visible) {
       const up = h("button", { type: "button" }, "↑ 上へ");
       const down = h("button", { type: "button" }, "↓ 下へ");
-      const del = h("button", { type: "button", class: "danger" }, "削除");
-      up.disabled = loc.index === 0;
-      down.disabled = loc.index >= loc.siblings.length - 1;
+      up.disabled = visible.index <= 0;
+      down.disabled = visible.index >= visible.siblings.length - 1;
       up.addEventListener("click", () => moveBy(node.id, -1));
       down.addEventListener("click", () => moveBy(node.id, 1));
-      del.addEventListener("click", () => removeNode(node.id));
-      inspector.append(h("div", { class: "actions" }, up, down, del));
+      const actions = h("div", { class: "actions" }, up, down);
+      if (def.template === undefined) {
+        const del = h("button", { type: "button", class: "danger" }, "削除");
+        del.addEventListener("click", () => removeNode(node.id));
+        actions.append(del);
+      }
+      inspector.append(actions);
     }
   }
 

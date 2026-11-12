@@ -1,6 +1,8 @@
 import { Registry, defineType } from "tajushin/core";
+import { templateBlocks } from "./template-blocks";
 
-// サイトが用意する Definition。極小構成なのでページ・見出し・テキスト・ボタンの 4 つだけ
+// サイトが用意する Definition。極小構成なのでページ・見出し・テキスト・ボタンの 4 つと、
+// テンプレート固有ブロック（template-blocks.ts）だけ
 
 export const page = defineType({
   type: "demo:page",
@@ -65,4 +67,4 @@ export const button = defineType({
   editor: { label: "ボタン" },
 });
 
-export const registry = new Registry([page, heading, text, button]);
+export const registry = new Registry([page, heading, text, button, ...templateBlocks]);

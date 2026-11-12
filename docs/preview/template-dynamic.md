@@ -40,6 +40,7 @@ async function openEditor(): Promise<void> {
       stylesheets: [siteCssUrl],
       scripts: [PREVIEW_SCRIPT_URL],
     },
+    template: "campaign", // このテンプレートのテンプレート固有ブロックを表示する
   });
 }
 ```

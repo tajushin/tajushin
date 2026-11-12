@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Registry, Session, defineType, type Node, type RootSnapshot } from "./index";
+import { Registry, Session, defineType, resolve, type Node, type RootSnapshot } from "./index";
 
 const page = defineType({
   type: "test:page",
@@ -253,5 +253,74 @@ describe("保存の状態", () => {
 
   it("ID が重複した Root は開けない", () => {
     expect(() => open([node("test:text", "a"), node("test:text", "a")])).toThrow();
+  });
+});
+
+describe("テンプレート固有ブロック", () => {
+  const cards = defineType({
+    type: "test:cards",
+    version: 1,
+    groups: ["block"],
+    props: { title: { kind: "string", label: "見出し", default: "カード" } },
+    slots: {},
+    editor: { label: "カード" },
+    template: "lp",
+  });
+  const withCards = new Registry([page, box, text, cards]);
+
+  function openWithCards(): Session {
+    const root: Node = { ...withCards.createNode("test:page"), id: "root" };
+    root.slots = {
+      main: [
+        { ...withCards.createNode("test:text"), id: "a" },
+        { ...withCards.createNode("test:cards"), id: "t" },
+        { ...withCards.createNode("test:text"), id: "b" },
+      ],
+    };
+    return new Session(withCards, { format: "tajushin/1", id: "p", kind: "page", revision: 0, node: root });
+  }
+
+  it("追加できない", () => {
+    const s = openWithCards();
+    const result = s.apply({
+      ops: [{ op: "insert", parent: "root", slot: "main", after: null, node: { ...withCards.createNode("test:cards"), id: "t2" } }],
+    });
+    expect(result).toEqual({ ok: false, error: "テンプレート固有ブロック（カード）は追加できません" });
+  });
+
+  it("含む部分木ごとでも追加できない", () => {
+    const s = openWithCards();
+    const inner = { ...withCards.createNode("test:box"), id: "x" };
+    inner.slots = { body: [{ ...withCards.createNode("test:cards"), id: "t2" }] };
+    expect(s.apply({ ops: [{ op: "insert", parent: "root", slot: "main", after: null, node: inner }] }).ok).toBe(false);
+  });
+
+  it("削除できない", () => {
+    const s = openWithCards();
+    expect(s.apply({ ops: [{ op: "remove", id: "t" }] }).ok).toBe(false);
+    expect(ids(s)).toEqual(["a", "t", "b"]);
+  });
+
+  it("props の設定と移動はでき、ほかのブロックはその前後へ移れる", () => {
+    const s = openWithCards();
+    expect(s.apply({ ops: [{ op: "setProps", id: "t", set: { title: "おすすめ" } }] }).ok).toBe(true);
+    expect(s.apply({ ops: [{ op: "move", id: "b", parent: "root", slot: "main", after: "a" }] }).ok).toBe(true);
+    expect(ids(s)).toEqual(["a", "b", "t"]);
+    expect(s.apply({ ops: [{ op: "move", id: "t", parent: "root", slot: "main", after: null }] }).ok).toBe(true);
+    expect(ids(s)).toEqual(["t", "a", "b"]);
+  });
+
+  it("Resolve は、指定したテンプレートのものだけを描く", () => {
+    const s = openWithCards();
+    const keys = (template?: string) =>
+      resolve(s.root, { registry: withCards, ...(template ? { template } : {}) }).slots.main!.map((n) => n.key);
+    expect(keys("lp")).toEqual(["a", "t", "b"]);
+    expect(keys("notice")).toEqual(["a", "b"]);
+    expect(keys()).toEqual(["a", "b"]);
+    expect(resolve(s.root).slots.main!.map((n) => n.key)).toEqual(["a", "t", "b"]);
+  });
+
+  it("テンプレートの名前を検査する", () => {
+    expect(() => defineType({ ...cards, template: "LP!" })).toThrow();
   });
 });

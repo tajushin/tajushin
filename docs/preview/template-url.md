@@ -28,8 +28,12 @@ await mountEditor({
   storage,
   rootId: "home",
   preview: { url: "/templates/notice.html" },
+  template: "notice", // このテンプレートのテンプレート固有ブロックを表示する
 });
 ```
+
+`template` は、このテンプレートが持つブロック（[テンプレート固有ブロック](/preview/template-blocks)）を表示するためのもの。
+デモの notice テンプレートには「お知らせカード」がある。
 
 ### テンプレートのページ
 

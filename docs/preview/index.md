@@ -27,6 +27,12 @@
 | テンプレート（静的HTML） | `scripts` で渡し、Editor が `<head>` に足す | `stylesheets` で渡し、Editor が `<head>` に足す | `data-tajushin-root` |
 | テンプレート（動的） | 同上 | 同上 | `data-tajushin-root` |
 
+## テンプレート固有ブロック
+
+テンプレートは、そのテンプレートでだけ表示するブロックを持てる。本文の途中に置け、設定と移動はできるが、
+利用者は追加・削除できない。`mountEditor` の `template` にテンプレートの名前を渡すと表示される。
+詳しくは [テンプレート固有ブロック](/preview/template-blocks)。
+
 ## オリジン
 
 - `{ url }` の方式は、その URL のページを読み込む。デモでは管理画面と同じオリジンで動かしている。

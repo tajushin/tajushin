@@ -64,9 +64,16 @@ export interface Definition {
   props: Readonly<Record<string, PropSpec>>;
   slots: Readonly<Record<string, SlotSpec>>;
   editor: { label: string };
+  /**
+   * テンプレート固有ブロックにする。値はそのブロックを持つテンプレートの名前。
+   * テンプレート固有ブロックは利用者が追加・削除できない（props の設定と移動はできる）。
+   * Resolve でテンプレートを指定したとき、そのテンプレートのものだけを描く
+   */
+  template?: string;
 }
 
 const TYPE_NAME = /^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/;
+const TEMPLATE_NAME = /^[a-z][a-z0-9-]*$/;
 
 /** Definition を検査して返す。型推論のために const 型引数で受ける */
 export function defineType<const D extends Definition>(def: D): D {
@@ -75,6 +82,9 @@ export function defineType<const D extends Definition>(def: D): D {
   }
   if (def.type.startsWith("core:")) {
     throw new Error(`"core:" は本体が予約しています: ${def.type}`);
+  }
+  if (def.template !== undefined && !TEMPLATE_NAME.test(def.template)) {
+    throw new Error(`${def.type}: template は英小文字・数字・"-" の名前にしてください: ${def.template}`);
   }
   if (!Number.isInteger(def.version) || def.version < 1) {
     throw new Error(`${def.type}: version は 1 以上の整数にしてください`);

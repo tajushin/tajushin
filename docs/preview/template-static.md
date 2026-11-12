@@ -57,6 +57,7 @@ async function openEditor(): Promise<void> {
       stylesheets: [siteCssUrl], // サイトの CSS
       scripts: [PREVIEW_SCRIPT_URL], // Preview Agent の入口
     },
+    template: "lp", // このテンプレートのテンプレート固有ブロックを表示する
   });
 }
 ```

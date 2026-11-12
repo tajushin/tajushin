@@ -17,6 +17,8 @@ export type ToPreview =
         labels: Record<string, string>;
         /** 型ごとの、その場で編集できる props と、その値の形式（props のキー → format） */
         inline: Record<string, Record<string, string>>;
+        /** テンプレート固有ブロックの型。プレビューでは覆いを掛け、名札の色とアイコンを変えて見分けられるようにする */
+        templateTypes: string[];
         /**
          * この描画が、プレビューから送られたその場での編集（setProp）だけを反映したものか。
          * 編集中の Agent は描き直さない（画面はもうその内容になっていて、描き直すと編集が途切れる）

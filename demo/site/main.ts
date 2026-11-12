@@ -5,7 +5,8 @@ import type { PreviewSource } from "tajushin/editor";
 import { createLocalStorageAdapter } from "tajushin/storage";
 import { registry } from "./definitions";
 import { renderer as initialRenderer } from "./renderer";
-import { createSeed } from "./seed";
+import { addTemplateBlocks, createSeed } from "./seed";
+import { TEMPLATES } from "./template-blocks";
 
 // 既存サイトのページに tajushin を後付けする部分。
 // 同じページが 2 通りに動く:
@@ -22,24 +23,28 @@ let renderer = initialRenderer;
 // #region previewSource
 type PreviewMode = "page" | "url" | "static" | "dynamic";
 
-/** 「編集」の各ボタンで、プレビューに何を読み込むか */
-async function previewSource(mode: PreviewMode): Promise<PreviewSource> {
+/**
+ * 「編集」の各ボタンで、プレビューに何を読み込むか（mountEditor の preview）と、そのテンプレートの名前
+ * （mountEditor の template。そのテンプレートのテンプレート固有ブロックだけを表示する）
+ */
+async function previewSource(mode: PreviewMode): Promise<{ preview: PreviewSource; template?: string }> {
   switch (mode) {
     case "page":
-      // このページそのもの。サイト全体の中で、tajushin が描く場所（#content）だけを差し替える
-      return { url: "/?tajushin=preview" };
+      // このページそのもの。サイト全体の中で、tajushin が描く場所（#content）だけを差し替える。テンプレートは使わない
+      return { preview: { url: "/?tajushin=preview" } };
     case "url":
       // テンプレートのページ。サイトの CSS と Preview Agent の入口はページ自身が読み込む
-      return { url: "/templates/notice.html" };
+      return { preview: { url: "/templates/notice.html" }, template: TEMPLATES.notice };
     case "static":
     case "dynamic": {
       // HTML で渡すテンプレートには、サイトの CSS と Preview Agent の入口を Editor に足してもらう
       const { PREVIEW_SCRIPT_URL } = await import("./preview-entry");
       const add = { stylesheets: [siteCssUrl], scripts: [PREVIEW_SCRIPT_URL] };
       if (mode === "static") {
-        return { html: document.querySelector<HTMLTemplateElement>("#tajushin-template")!.innerHTML, ...add };
+        const html = document.querySelector<HTMLTemplateElement>("#tajushin-template")!.innerHTML;
+        return { preview: { html, ...add }, template: TEMPLATES.lp };
       }
-      return { html: buildCampaignTemplate, ...add };
+      return { preview: { html: buildCampaignTemplate, ...add }, template: TEMPLATES.campaign };
     }
   }
 }
@@ -75,14 +80,18 @@ async function buildCampaignTemplate(): Promise<string> {
 
 async function loadRoot(): Promise<RootSnapshot> {
   const saved = await storage.load(ROOT_ID);
-  if (saved) return saved;
+  // テンプレート固有ブロックより前に保存したデータには、それを足して保存し直す
+  if (saved && addTemplateBlocks(registry, saved)) await storage.save(saved, saved.revision);
+  if (saved) return (await storage.load(ROOT_ID))!;
   await storage.save(createSeed(registry, ROOT_ID), 0);
   return (await storage.load(ROOT_ID))!;
 }
 
 async function renderPage(): Promise<void> {
   const root = await loadRoot();
-  content.innerHTML = await renderer.renderToString(resolve(root.node), { mode: "publish" });
+  content.innerHTML = await renderer.renderToString(resolve(root.node, { registry }), {
+    mode: "publish", // テンプレートを使わないので、テンプレート固有ブロックは描かない
+  });
 }
 
 let editorOpen = false;
@@ -91,13 +100,17 @@ async function openEditor(mode: PreviewMode): Promise<void> {
   if (editorOpen) return;
   editorOpen = true;
   try {
-    const [{ mountEditor }, preview] = await Promise.all([import("tajushin/editor"), previewSource(mode)]);
+    const [{ mountEditor }, { preview, template }] = await Promise.all([
+      import("tajushin/editor"),
+      previewSource(mode),
+    ]);
     await mountEditor({
       container: document.querySelector<HTMLElement>("#tajushin-editor")!,
       registry,
       storage,
       rootId: ROOT_ID,
       preview,
+      ...(template !== undefined ? { template } : {}),
       onClose: ({ saved }) => {
         editorOpen = false;
         if (saved) void renderPage();

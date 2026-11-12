@@ -8,6 +8,7 @@ import {
   safeUrl,
   sanitizeHtml,
 } from "tajushin/renderer";
+import { templateBlockComponents } from "./template-blocks";
 
 // サイトが用意する Renderer。公開画面とプレビューで同じものを使う。
 // このファイルを保存すると、HMR で公開画面とプレビューの両方が描き直される
@@ -39,6 +40,9 @@ export const renderer = createHtmlRenderer({
     // ラベルはその場で編集できる。中身はエスケープした値だけにする
     return `<p class="button-block"><a class="button button--${variant}" href="${href}"${editableProp(ctx, "label")}>${label}</a></p>`;
   },
+
+  // テンプレート固有ブロック（そのテンプレートで開いたときだけ描かれる）
+  ...templateBlockComponents,
 });
 
 const HEADING_LEVELS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);

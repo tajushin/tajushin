@@ -33,6 +33,7 @@ export default defineConfig({
           { text: "テンプレート（URL）", link: "/preview/template-url" },
           { text: "テンプレート（静的HTML）", link: "/preview/template-static" },
           { text: "テンプレート（動的）", link: "/preview/template-dynamic" },
+          { text: "テンプレート固有ブロック", link: "/preview/template-blocks" },
         ],
       },
     ],

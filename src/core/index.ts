@@ -5,5 +5,5 @@ export { Registry } from "./registry";
 export { newId } from "./id";
 export type { ApplyResult, ChangeEvent, Location, Op, Transaction, TransactionMeta } from "./session";
 export { Session } from "./session";
-export type { ResolvedNode } from "./resolve";
-export { resolve } from "./resolve";
+export type { ResolveOptions, ResolvedNode } from "./resolve";
+export { isShown, resolve } from "./resolve";

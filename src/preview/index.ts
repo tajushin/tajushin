@@ -1,8 +1,10 @@
 import type { ResolvedNode } from "../core/index";
 import { EDITABLE_ATTRIBUTE, type Renderer } from "../renderer/index";
+import { blockIcon, type BlockKind } from "./icons";
 import { UI_ATTRIBUTE, createUiHost, type InlineEditor, type InlineEditorPlugin } from "./inline";
 import { PROTOCOL, isProtocolMessage, type FromPreview, type ToPreview } from "./protocol";
 
+export { BLOCK_ICON, TEMPLATE_ICON, blockIcon, type BlockKind } from "./icons";
 export { UI_ATTRIBUTE, createUiHost } from "./inline";
 export type { InlineEditor, InlineEditorOptions, InlineEditorPlugin } from "./inline";
 export { PROTOCOL, isProtocolMessage } from "./protocol";
@@ -60,6 +62,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   let tree: ResolvedNode | null = null;
   let labels: Record<string, string> = {};
   let inline: Record<string, Record<string, string>> = {};
+  let templateTypes = new Set<string>();
   let nodes = new Map<string, ResolvedNode>();
   let ranges = new Map<string, MarkerRange>();
   let selected: string | null = null;
@@ -111,14 +114,31 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     return r.getBoundingClientRect();
   }
 
+  function kindOf(key: string | null): BlockKind {
+    const type = key === null ? undefined : nodes.get(key)?.type;
+    return type !== undefined && templateTypes.has(type) ? "template" : "block";
+  }
+
   let frame = 0;
   function updateOverlay(): void {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
+      // テンプレート固有ブロックの覆い。その場で編集している間は、そのブロックの覆いを外す（文字を見やすくする）
+      const tints: DOMRect[] = [];
+      for (const [key, node] of nodes) {
+        if (!templateTypes.has(node.type) || key === editing?.key) continue;
+        const rect = rectOf(key);
+        if (rect) tints.push(rect);
+      }
+      overlay.tint(tints);
       const selectedRect = rectOf(selected);
       const label = selected ? labels[nodes.get(selected)?.type ?? ""] : undefined;
-      overlay.place("selected", selectedRect, label && editing ? `${label}を編集中` : label, editing !== null);
-      overlay.place("hover", hovered !== selected ? rectOf(hovered) : null);
+      overlay.place("selected", selectedRect, {
+        text: label && editing ? `${label}を編集中` : label,
+        kind: kindOf(selected),
+        editing: editing !== null,
+      });
+      overlay.place("hover", hovered !== selected ? rectOf(hovered) : null, { kind: kindOf(hovered) });
       if (pendingReveal !== null && pendingReveal === selected && selectedRect) {
         pendingReveal = null;
         if (selectedRect.top < 0 || selectedRect.bottom > innerHeight) {
@@ -284,6 +304,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         tree = message.tree;
         labels = message.labels;
         inline = message.inline;
+        templateTypes = new Set(message.templateTypes);
         nodes = collectNodes(message.tree);
         if (editing && message.echo) {
           updateOverlay(); // 打った内容が親から戻ってきただけ。描き直すと編集が途切れる
@@ -400,51 +421,96 @@ function collectNodes(tree: ResolvedNode): Map<string, ResolvedNode> {
   return map;
 }
 
-/** 選択とホバーの枠（Overlay）。サイトの CSS（body > :last-child など）に影響させないよう createUiHost に置く */
+/**
+ * 選択とホバーの枠と、テンプレート固有ブロックの覆い（Overlay）。
+ * サイトの CSS（body > :last-child など）に影響させず、サイトの CSS にも影響されないよう、createUiHost に置く。
+ * どれもサイトの要素には触らず、ブロックの位置に重ねて描くだけ（クリックは下へ通す）
+ */
 function createOverlay() {
   const { host, shadow } = createUiHost(document, "tajushin-overlay", {
     style: "inset:0;pointer-events:none;",
     css: `
+      :host { --block: #0969da; --template: #8250df; }
       .box { position: fixed; box-sizing: border-box; pointer-events: none; border-radius: 2px; }
       .box[hidden] { display: none; }
-      .hover { outline: 1px dashed #0969da; outline-offset: 2px; }
-      .selected { outline: 2px solid #0969da; outline-offset: 2px; }
-      /* その場で編集している間は、選択中（青）と見分けられるよう緑にする */
+      .hover { outline: 1px dashed var(--block); outline-offset: 2px; }
+      .selected { outline: 2px solid var(--block); outline-offset: 2px; }
+      .hover.template { outline-color: var(--template); }
+      .selected.template { outline-color: var(--template); }
+      .selected.template .label { background: var(--template); }
+      /* その場で編集している間は、選択中（青・紫）と見分けられるよう緑にする */
       .selected.editing { outline-color: #1a7f37; }
       .selected.editing .label { background: #1a7f37; }
       .label {
         position: absolute; left: -4px; bottom: 100%; margin-bottom: 4px;
-        background: #0969da; color: #fff; font: 600 11px/18px system-ui, sans-serif;
+        display: inline-flex; align-items: center; gap: 4px;
+        background: var(--block); color: #fff; font: 600 11px/18px system-ui, sans-serif;
         padding: 0 6px; border-radius: 3px; white-space: nowrap;
       }
-      .label:empty { display: none; }`,
+      .label[hidden] { display: none; }
+      .label svg { flex: none; width: 12px; height: 12px; }
+      /* テンプレート固有ブロックの覆い。少し灰色にし、斜線で「テンプレートの部分」とわかるようにする */
+      .tint {
+        background:
+          repeating-linear-gradient(135deg, rgb(87 96 106 / 0.10) 0 6px, transparent 6px 12px),
+          rgb(87 96 106 / 0.10);
+        outline: 1px dashed rgb(130 80 223 / 0.45); outline-offset: 2px;
+      }`,
     html: `
+      <div class="tints"></div>
       <div class="box hover" hidden></div>
-      <div class="box selected" hidden><span class="label"></span></div>`,
+      <div class="box selected" hidden><span class="label"><span class="icon"></span><span class="text"></span></span></div>`,
   });
   const boxes = {
     hover: shadow.querySelector<HTMLElement>(".hover")!,
     selected: shadow.querySelector<HTMLElement>(".selected")!,
   };
+  const tints = shadow.querySelector<HTMLElement>(".tints")!;
   const label = shadow.querySelector<HTMLElement>(".label")!;
+  const labelIcon = shadow.querySelector<HTMLElement>(".label .icon")!;
+  const labelText = shadow.querySelector<HTMLElement>(".label .text")!;
+  let labelKind: BlockKind | null = null;
+
+  function setRect(box: HTMLElement, rect: DOMRect): void {
+    box.style.left = `${rect.left}px`;
+    box.style.top = `${rect.top}px`;
+    box.style.width = `${rect.width}px`;
+    box.style.height = `${Math.max(rect.height, 4)}px`;
+  }
 
   return {
-    /** editing: その場で編集している最中（選択中の枠の色を変える） */
-    place(which: keyof typeof boxes, rect: DOMRect | null, text?: string, editing = false): void {
+    /**
+     * 枠を置く。kind でテンプレート固有ブロックの色にする。
+     * text は名札（選択中だけ）、editing はその場で編集している最中（選択中の枠の色を変える）
+     */
+    place(
+      which: keyof typeof boxes,
+      rect: DOMRect | null,
+      options: { kind: BlockKind; text?: string | undefined; editing?: boolean },
+    ): void {
       const box = boxes[which];
       if (!rect) {
         box.hidden = true;
         return;
       }
       box.hidden = false;
-      box.style.left = `${rect.left}px`;
-      box.style.top = `${rect.top}px`;
-      box.style.width = `${rect.width}px`;
-      box.style.height = `${Math.max(rect.height, 4)}px`;
+      setRect(box, rect);
+      box.classList.toggle("template", options.kind === "template");
       if (which === "selected") {
-        label.textContent = text ?? "";
-        box.classList.toggle("editing", editing);
+        label.hidden = !options.text;
+        labelText.textContent = options.text ?? "";
+        if (labelKind !== options.kind) {
+          labelKind = options.kind;
+          labelIcon.innerHTML = blockIcon(options.kind);
+        }
+        box.classList.toggle("editing", options.editing ?? false);
       }
+    },
+    /** テンプレート固有ブロックの覆いを、渡した位置に置き直す */
+    tint(rects: readonly DOMRect[]): void {
+      while (tints.children.length < rects.length) tints.append(Object.assign(document.createElement("div"), { className: "box tint" }));
+      while (tints.children.length > rects.length) tints.lastElementChild!.remove();
+      rects.forEach((rect, i) => setRect(tints.children[i] as HTMLElement, rect));
     },
     destroy(): void {
       host.remove();

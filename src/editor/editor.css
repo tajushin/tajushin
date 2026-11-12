@@ -135,9 +135,33 @@ h2 {
 }
 
 .node-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   margin: 0 0 16px;
   font-size: 16px;
   font-weight: 600;
+}
+
+/* ブロックの種類のアイコン。色はプレビューの選択枠と合わせる（通常: 青、テンプレート固有: 紫） */
+.node-title .icon {
+  display: inline-flex;
+  color: #0969da;
+}
+
+.node-title.template .icon {
+  color: #8250df;
+}
+
+.node-title .tag {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #fbefff;
+  color: #8250df;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
 }
 
 .field {
@@ -191,4 +215,9 @@ button.danger {
 .hint {
   margin: 0;
   color: #59636e;
+}
+
+/* インスペクタの先頭に出す、ブロックについての案内 */
+.hint.note {
+  margin-bottom: 16px;
 }
