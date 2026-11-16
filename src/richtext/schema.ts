@@ -231,13 +231,14 @@ export const htmlInlineFormat: TextFormat = {
 function toLines(body: HTMLElement): HTMLElement {
   const doc = body.ownerDocument;
   const out = doc.createElement("div");
-  const addLines = (from: Node, align: TextAlign | null): void => {
+  /** line: 行の span（その style ごと写す。色なども付いていれば、行の中身のマークとして読まれる）。null なら新しく作る */
+  const addLines = (from: Node, line: HTMLElement | null): void => {
     const segments = splitAtBreaks(from);
     // 末尾の <br> は、ブラウザでは行を増やさない
     if (segments.length > 1 && segments.at(-1)!.length === 0) segments.pop();
     for (const segment of segments) {
-      const span = doc.createElement("span");
-      span.setAttribute("style", lineStyle(align));
+      const span = line ? (line.cloneNode(false) as HTMLElement) : doc.createElement("span");
+      if (!line) span.setAttribute("style", lineStyle(null));
       span.append(...segment);
       out.append(span);
     }
@@ -251,7 +252,7 @@ function toLines(body: HTMLElement): HTMLElement {
   for (const child of [...body.childNodes]) {
     if (isLineElement(child)) {
       flush();
-      addLines(child, alignOf(child));
+      addLines(child, child);
     } else {
       loose.append(child);
     }

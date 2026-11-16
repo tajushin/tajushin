@@ -244,6 +244,17 @@ describe("保存の状態", () => {
     expect(s.snapshot().revision).toBe(4);
   });
 
+  it("保存を待つ間に変えた分は、markSaved の後も dirty のまま残る", () => {
+    const s = open([node("test:text", "a")]);
+    s.apply({ ops: [{ op: "setProps", id: "a", set: { text: "x" } }] });
+    const version = s.version;
+    s.snapshot(); // これを保存している間に、もう 1 つ変える
+    s.apply({ ops: [{ op: "setProps", id: "a", set: { text: "y" } }] });
+    s.markSaved(4, version);
+    expect(s.dirty).toBe(true);
+    expect(s.snapshot().revision).toBe(4);
+  });
+
   it("未知の型の Node を含む Root も開け、そのまま保存できる", () => {
     const unknown = { id: "u", type: "other:thing", version: 9, props: { x: 1 } };
     const s = open([unknown]);

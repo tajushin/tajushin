@@ -334,10 +334,16 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     else if (selectedId !== null) removeNode(selectedId);
   }
 
+  /** 保存している間（画像のアップロード中を含む）。二重の保存と、閉じることを止める */
+  let saving = false;
+
   async function save(): Promise<boolean> {
+    if (saving) return false;
     session.sealHistory();
     const snap = session.snapshot();
-    saveButton.disabled = true;
+    const version = session.version;
+    saving = true;
+    updateToolbar();
     try {
       try {
         // 先に画像を置く（ページの内容だけが保存されて、画像の無い URL を指すことのないように）
@@ -352,13 +358,16 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         setStatus("ほかの場所で更新されたため保存できませんでした。閉じて開き直してください。");
         return false;
       }
-      session.markSaved(result.revision);
+      // 保存を待つ間に変えた分は、保存していないものとして残す
+      session.markSaved(result.revision, version);
       savedOnce = true;
-      for (const refresh of fieldRefreshers) refresh(); // 公開した画像の公開パスを、入力欄から公開する URL の表示に変える
       setStatus("保存しました");
       return true;
     } finally {
-      saveButton.disabled = !session.dirty;
+      saving = false;
+      // 公開した画像の公開パスを、入力欄から公開する URL の表示に変える（途中で失敗しても、公開できた分は変える）
+      for (const refresh of fieldRefreshers) refresh();
+      updateToolbar();
     }
   }
 
@@ -367,6 +376,10 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   async function close(): Promise<boolean> {
     if (confirming) return false;
+    if (saving) {
+      setStatus("保存が終わってから閉じてください");
+      return false;
+    }
     if (session.dirty) {
       confirming = true;
       const discard = await confirmDialog({
@@ -403,7 +416,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   function updateToolbar(): void {
     undoButton.disabled = !session.canUndo;
     redoButton.disabled = !session.canRedo;
-    saveButton.disabled = !session.dirty;
+    saveButton.disabled = saving || !session.dirty;
+    closeButton.disabled = saving;
     status.textContent = notice ?? (session.dirty ? "未保存の変更があります" : "");
   }
 
@@ -533,7 +547,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       output.textContent = `${clamped}${unit}`;
       setProp(node.id, key, clamped);
     });
-    control.addEventListener("change", () => session.sealHistory());
+    control.addEventListener("change", () => {
+      session.sealHistory();
+      // 範囲の外の値は丸めて入れたので、入力欄にも丸めた値を映す
+      const stored = session.get(node.id)?.props[key];
+      if (typeof stored === "number") control.value = String(stored);
+    });
     if (!spec.slider) {
       return h("label", { class: "field" }, h("span", {}, spec.label), h("span", { class: "number-input" }, control, unit));
     }

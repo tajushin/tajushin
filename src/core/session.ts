@@ -109,6 +109,11 @@ export class Session {
     return this.#changeSeq !== this.#savedSeq;
   }
 
+  /** 変更のたびに増える番号。snapshot() と一緒に控え、保存できたら markSaved() に渡す */
+  get version(): number {
+    return this.#changeSeq;
+  }
+
   get canUndo(): boolean {
     return this.#undo.length > 0;
   }
@@ -194,10 +199,13 @@ export class Session {
     };
   }
 
-  /** 保存できたら呼ぶ。dirty が解除され、次の保存の baseRevision になる */
-  markSaved(revision: number): void {
+  /**
+   * 保存できたら呼ぶ。revision が次の保存の baseRevision になる。
+   * version には、保存した snapshot() を取ったときの version を渡す。保存を待つ間に変えた分は dirty のまま残る
+   */
+  markSaved(revision: number, version = this.#changeSeq): void {
     this.#revision = revision;
-    this.#savedSeq = this.#changeSeq;
+    this.#savedSeq = version;
   }
 
   // ───────────── 内部 ─────────────

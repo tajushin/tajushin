@@ -114,6 +114,49 @@ describe("PendingAssets", () => {
     expect(srcs(snap)[1]).toBe("/media/b.webp");
   });
 
+  it("manual で、英字の残らないファイル名からは初めの値を作らない", () => {
+    const { assets } = setup("manual");
+    expect(assets.info(assets.add(png("a", "写真.jpg")))!.path).toBe("");
+    expect(assets.info(assets.add(png("a", "サンプル画像 2.png")))!.path).toBe("");
+    expect(assets.info(assets.add(png("a", "IMG_0012.JPG")))!.path).toBe("IMG_0012.jpg");
+  });
+
+  it("同じ中身を 2 回選んで同じ公開パスにしたら、1 回だけ送る", async () => {
+    const { puts, assets } = setup("manual");
+    const a = assets.add(png("same", "logo.png"));
+    const b = assets.add(png("same", "logo.png"));
+    const snap = snapshotWith(a, b);
+    await assets.publish(snap);
+    expect(srcs(snap)).toEqual(["/media/logo.png", "/media/logo.png"]);
+    expect(puts.map((p) => p.url)).toEqual(["/media/logo.png"]);
+  });
+
+  it("ページのほかの画像が使っている公開パスを指定したら、何も送らずに失敗する", async () => {
+    const { puts, assets } = setup("either");
+    const a = assets.add(png("a"));
+    assets.setPath(a, "news/top");
+    await expect(assets.publish(snapshotWith("/media/news/top.png", a))).rejects.toThrow("ほかの画像");
+    expect(puts).toEqual([]);
+  });
+
+  it("1 つの送信が失敗しても、公開できた分は控える", async () => {
+    const driver: AssetDriver = {
+      baseUrl: "/media/",
+      naming: "either",
+      put: async (url) => {
+        if (url.includes("bad")) throw new Error("x");
+      },
+    };
+    const assets = new PendingAssets(registry, driver);
+    const ok = assets.add(png("ok"));
+    const bad = assets.add(png("bad"));
+    assets.setPath(ok, "ok");
+    assets.setPath(bad, "bad");
+    await expect(assets.publish(snapshotWith(ok, bad))).rejects.toThrow("x");
+    expect(assets.info(ok)!.published).toBe("/media/ok.png");
+    expect(assets.info(bad)!.published).toBeUndefined();
+  });
+
   it("違う画像に同じ公開パスを指定したら、何も送らずに失敗する", async () => {
     const { puts, assets } = setup("either");
     const a = assets.add(png("a"));

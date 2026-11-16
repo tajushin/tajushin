@@ -37,12 +37,16 @@ async function serve(path) {
 let db;
 
 function openDb() {
-  return (db ??= new Promise((resolve, reject) => {
+  db ??= new Promise((resolve, reject) => {
     const open = indexedDB.open(DB_NAME, 1);
     open.onupgradeneeded = () => open.result.createObjectStore(STORE);
     open.onsuccess = () => resolve(open.result);
     open.onerror = () => reject(open.error);
-  }));
+  }).catch((err) => {
+    db = undefined; // 失敗を使い回さず、次は開き直す
+    throw err;
+  });
+  return db;
 }
 
 async function read(path) {

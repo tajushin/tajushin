@@ -23,7 +23,8 @@ export function createMediaDriver(naming: AssetNaming): AssetDriver {
     async put(url, data) {
       const path = new URL(url, location.href).pathname;
       const existing = await get(path);
-      if (existing && !(await sameBytes(existing, data))) {
+      // 自動の公開パスは中身から決まるので、あれば同じ中身。指定した公開パスだけ中身を比べる
+      if (existing && naming !== "auto" && !(await sameBytes(existing, data))) {
         throw new Error(`${path} にはすでに別の画像があります。公開パスを変えてください`);
       }
       if (!existing) await request("readwrite", (store) => store.put(data, path));
@@ -49,20 +50,31 @@ export async function startMediaServer(): Promise<void> {
     navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }),
   );
   // 起動済みなのに任されていない（Shift+再読み込みなど）ときは、任せ直してもらう
-  (await navigator.serviceWorker.ready).active?.postMessage("claim");
-  await controlled;
+  void navigator.serviceWorker.ready.then((registration) => registration.active?.postMessage("claim"));
+  // 起動に失敗すると任されないままなので、待ちきれなければ画像なしで先に進む（ページを空のままにしない）
+  const timeout = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), MEDIA_SERVER_TIMEOUT));
+  if ((await Promise.race([controlled, timeout])) === "timeout") {
+    console.warn("画像を返す Service Worker に任せられませんでした。画像は表示されません");
+  }
 }
+
+/** Service Worker にページを任せるまで待つ時間（ミリ秒） */
+const MEDIA_SERVER_TIMEOUT = 3000;
 
 /** 開いた接続。ページを閉じるまで使い回す */
 let db: Promise<IDBDatabase> | undefined;
 
 function openDb(): Promise<IDBDatabase> {
-  return (db ??= new Promise((resolve, reject) => {
+  db ??= new Promise<IDBDatabase>((resolve, reject) => {
     const open = indexedDB.open(DB_NAME, 1);
     open.onupgradeneeded = () => open.result.createObjectStore(STORE);
     open.onsuccess = () => resolve(open.result);
     open.onerror = () => reject(open.error);
-  }));
+  }).catch((err: unknown) => {
+    db = undefined; // 失敗を使い回さず、次は開き直す
+    throw err;
+  });
+  return db;
 }
 
 async function get(path: string): Promise<Blob | undefined> {

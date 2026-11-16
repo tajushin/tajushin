@@ -108,7 +108,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     if (!tree || editing) return;
     const seq = ++renderSeq;
     try {
-      const html = await renderer.renderToString(withLocalAssetUrls(tree), { mode: "edit" });
+      const html = await renderer.renderToString(tree, { mode: "edit" });
       if (seq !== renderSeq || editing) return; // 後から来た描画と、その場での編集を優先する
       const animate =
         animateNext && (moveAnimation === "always" || (moveAnimation === "auto" && !prefersReducedMotion()));
@@ -141,17 +141,21 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
 
   /**
    * 木の props のうち、親の仮の URL とちょうど同じ値を、この文書の URL に差し替える（別のオリジンでは親の URL を読めない）。
-   * Renderer には読める URL だけが渡り、描いた後の文字列には触らない
+   * Renderer には読める URL だけが渡り、描いた後の文字列には触らない。差し替えの無い Node は写さずにそのまま返す
    */
   function withLocalAssetUrls(node: ResolvedNode): ResolvedNode {
     if (assetUrls.size === 0) return node;
-    const props = Object.fromEntries(
-      Object.entries(node.props).map(([k, v]) => [k, typeof v === "string" ? (assetUrls.get(v) ?? v) : v]),
-    );
-    const slots = Object.fromEntries(
-      Object.entries(node.slots).map(([name, children]) => [name, children.map(withLocalAssetUrls)]),
-    );
-    return { ...node, props, slots };
+    let props = node.props;
+    for (const [key, value] of Object.entries(node.props)) {
+      const local = typeof value === "string" ? assetUrls.get(value) : undefined;
+      if (local !== undefined) props = { ...props, [key]: local };
+    }
+    let slots = node.slots;
+    for (const [name, children] of Object.entries(node.slots)) {
+      const mapped = children.map(withLocalAssetUrls);
+      if (mapped.some((child, i) => child !== children[i])) slots = { ...slots, [name]: mapped };
+    }
+    return props === node.props && slots === node.slots ? node : { ...node, props, slots };
   }
 
   function rectOf(key: string | null): DOMRect | null {
@@ -413,11 +417,11 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     const message = e.data as ToPreview;
     switch (message.type) {
       case "render": {
-        tree = message.tree;
+        if (message.assets) syncAssets(message.assets); // 省いたときは前に受け取ったもののまま
+        tree = withLocalAssetUrls(message.tree);
         labels = message.labels;
         inline = message.inline;
         templateTypes = new Set(message.templateTypes);
-        if (message.assets) syncAssets(message.assets); // 省いたときは前に受け取ったもののまま
         nodes = collectNodes(message.tree);
         templateKeys = [...nodes].flatMap(([key, node]) => (templateTypes.has(node.type) ? [key] : []));
         // 印は描画のメッセージごとに決め直す（描画が飛ばされても、後の別の描き直しに持ち越さない）

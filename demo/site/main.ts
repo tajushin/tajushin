@@ -166,7 +166,9 @@ if (isPreview) {
       danger: true,
     });
     if (!reset) return;
-    await Promise.all([storage.remove(ROOT_ID), clearMedia()]);
+    // 画像を消せなくても（IndexedDB を使えないなど）、内容を消したら描き直す
+    const results = await Promise.allSettled([storage.remove(ROOT_ID), clearMedia()]);
+    for (const result of results) if (result.status === "rejected") console.error(result.reason);
     await renderPage();
   });
   if (import.meta.hot) {
