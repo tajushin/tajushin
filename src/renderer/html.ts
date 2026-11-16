@@ -41,10 +41,10 @@ export interface HtmlAllowList {
   /** 許すタグと、そのタグに許す属性 */
   tags: Readonly<Record<string, readonly string[]>>;
   /**
-   * style 属性に許す CSS プロパティと、値の検査。検査は正規形の値を返し、許さない値なら null を返す。
+   * タグごとの、style 属性に許す CSS プロパティと、値の検査。検査は正規形の値を返し、許さない値なら null を返す。
    * style を許したタグでも、ここに無いプロパティは落とす
    */
-  styles?: Readonly<Record<string, (value: string) => string | null>>;
+  styles?: Readonly<Record<string, Readonly<Record<string, (value: string) => string | null>>>>;
 }
 
 // ── リッチテキストの装飾（文字の大きさ・色・背景）。tajushin/richtext の ProseMirror と共有する ──
@@ -95,6 +95,17 @@ export function parseHighlightBackground(
   return height && color ? { color, height } : null;
 }
 
+/** 行の揃え。左詰め（left）は既定なので、リッチテキストでは印を付けない */
+export const TEXT_ALIGNS = ["left", "center", "right"] as const;
+export type TextAlign = (typeof TEXT_ALIGNS)[number];
+
+/** text-align の値から行の揃えを読む。TEXT_ALIGNS のどれでもなければ null */
+export function parseTextAlign(value: string): TextAlign | null {
+  const v = value.trim().toLowerCase();
+  return (TEXT_ALIGNS as readonly string[]).includes(v) ? (v as TextAlign) : null;
+}
+
+const ALIGN_STYLE = { "text-align": parseTextAlign };
 const COLOR_STYLE = { color: normalizeHexColor };
 const HIGHLIGHT_STYLE = {
   "background-image": (value: string) => {
@@ -104,12 +115,13 @@ const HIGHLIGHT_STYLE = {
 };
 
 /**
- * リッチテキストの形式 "html-block" で残すもの。段落（p）の並びで、中に改行・太字・斜体・リンクと、
- * span の style による文字の大きさ・色・背景色を持てる。tajushin/richtext の ProseMirror のスキーマと揃えておく
+ * リッチテキストの形式 "html-block" で残すもの。段落（p）の並びで、段落ごとに行の揃え（p の text-align）を持てる。
+ * 段落の中に改行・太字・斜体・リンクと、span の style による文字の大きさ・色・背景色を持てる。
+ * tajushin/richtext の ProseMirror のスキーマと揃えておく
  */
 export const HTML_BLOCK: HtmlAllowList = {
   tags: {
-    p: [],
+    p: ["style"],
     br: [],
     strong: [],
     em: [],
@@ -117,18 +129,22 @@ export const HTML_BLOCK: HtmlAllowList = {
     span: ["style"],
   },
   styles: {
-    ...COLOR_STYLE,
-    "font-size": (value) => {
-      const size = parseTextSize(value);
-      return size && TEXT_SIZES[size];
+    p: ALIGN_STYLE,
+    span: {
+      ...COLOR_STYLE,
+      "font-size": (value) => {
+        const size = parseTextSize(value);
+        return size && TEXT_SIZES[size];
+      },
+      ...HIGHLIGHT_STYLE,
     },
-    ...HIGHLIGHT_STYLE,
   },
 };
 
 /**
  * リッチテキストの形式 "html-inline" で残すもの。段落を持たない 1 つの文（見出しなど）で、
- * 改行・太字・斜体と、span の style による色・背景色を持てる（大きさとリンクは持たない）
+ * 改行・太字・斜体と、span の style による色・背景色を持てる（大きさとリンクは持たない）。
+ * 行を揃えるときは、行ごとに <span style="display: block; text-align: …"> で包む（見出しの中に p は置けないため）
  */
 export const HTML_INLINE: HtmlAllowList = {
   tags: {
@@ -137,7 +153,14 @@ export const HTML_INLINE: HtmlAllowList = {
     em: [],
     span: ["style"],
   },
-  styles: { ...COLOR_STYLE, ...HIGHLIGHT_STYLE },
+  styles: {
+    span: {
+      ...COLOR_STYLE,
+      ...HIGHLIGHT_STYLE,
+      display: (value) => (value.trim().toLowerCase() === "block" ? "block" : null),
+      ...ALIGN_STYLE,
+    },
+  },
 };
 
 const VOID_TAGS = new Set(["br", "hr", "img", "wbr"]);
@@ -179,7 +202,7 @@ export function sanitizeHtml(html: string, allow: HtmlAllowList): string {
       }
       // 段落の中に段落は入れられないので、開いている p を先に閉じる（ブラウザの解釈と揃える）
       if (name === "p" && open.includes("p")) out += closeUntil(open, "p");
-      out += `<${name}${sanitizeAttributes(attrs ?? "", allowed, allow.styles ?? {})}>`;
+      out += `<${name}${sanitizeAttributes(attrs ?? "", allowed, allow.styles?.[name] ?? {})}>`;
       if (!VOID_TAGS.has(name)) open.push(name);
     } else if (closeName !== undefined) {
       const name = closeName.toLowerCase();
@@ -202,11 +225,9 @@ function closeUntil(open: string[], name: string): string {
   return out;
 }
 
-function sanitizeAttributes(
-  source: string,
-  allowed: readonly string[],
-  styles: NonNullable<HtmlAllowList["styles"]>,
-): string {
+type StyleChecks = NonNullable<HtmlAllowList["styles"]>[string];
+
+function sanitizeAttributes(source: string, allowed: readonly string[], styles: StyleChecks): string {
   const seen = new Set<string>();
   let out = "";
   ATTRIBUTE.lastIndex = 0;
@@ -226,7 +247,7 @@ function sanitizeAttributes(
 }
 
 /** style 属性から、許したプロパティだけを正規形にして残す */
-function sanitizeStyle(source: string, styles: NonNullable<HtmlAllowList["styles"]>): string {
+function sanitizeStyle(source: string, styles: StyleChecks): string {
   const out = new Map<string, string>();
   for (const declaration of source.split(";")) {
     const colon = declaration.indexOf(":");

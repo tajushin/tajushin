@@ -1,5 +1,7 @@
+import { splitBlockAs } from "prosemirror-commands";
 import type { Attrs, Mark, MarkType, Schema } from "prosemirror-model";
 import type { Command, EditorState } from "prosemirror-state";
+import type { TextAlign } from "../renderer/html";
 
 // 装飾（マーク）を読み書きする操作。形式ごとにスキーマが違うので、マークは state.schema から引く
 
@@ -101,3 +103,37 @@ export function linkRange(state: EditorState): { from: number; to: number } | nu
   close();
   return found;
 }
+
+// ── 行の揃え（段落・行のノードの attrs.align。左詰めは null） ──
+
+/** その形式で行を揃えられるか（揃えを持つノードがあるか） */
+export function canAlign(schema: Schema): boolean {
+  return Object.values(schema.nodes).some((type) => type.spec.attrs?.align !== undefined);
+}
+
+/** カーソルのある段落・行の揃え */
+export function currentAlign(state: EditorState): TextAlign {
+  return (state.selection.$from.parent.attrs.align as TextAlign | null | undefined) ?? "left";
+}
+
+/** 選択範囲にかかる段落・行を揃える */
+export function setAlign(align: TextAlign): Command {
+  return (state, dispatch) => {
+    const value = align === "left" ? null : align;
+    const { from, to } = state.selection;
+    const tr = state.tr;
+    state.doc.nodesBetween(from, to, (node, pos) => {
+      if (!node.isTextblock) return true;
+      if (node.type.spec.attrs?.align !== undefined && node.attrs.align !== value) {
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, align: value });
+      }
+      return false;
+    });
+    // 揃えが変わらなくても true を返す（Ctrl+Shift+R などをブラウザに渡さない）
+    if (tr.docChanged) dispatch?.(tr);
+    return true;
+  };
+}
+
+/** 段落・行を分ける。分けた後ろも同じ揃えにする */
+export const splitKeepingAlign: Command = splitBlockAs((node) => ({ type: node.type, attrs: node.attrs }));

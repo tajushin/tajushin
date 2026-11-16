@@ -101,6 +101,6 @@ HTML で渡すテンプレート（`srcdoc`）は常に管理画面と同じオ�
 
 | props の定義 | 形式 | 使える装飾 | Renderer で通すもの | Enter |
 | --- | --- | --- | --- | --- |
-| `richText`・`format: "html-block"` | 段落のある本文（テキスト） | 太字・斜体・大きさ・色・背景色・リンク | `sanitizeHtml(値, HTML_BLOCK)` | 段落を分ける |
-| `richText`・`format: "html-inline"` | 段落の無い 1 つの文（見出し） | 太字・斜体・色・背景色 | `sanitizeHtml(値, HTML_INLINE)` | 編集を終える（Shift+Enter で改行） |
+| `richText`・`format: "html-block"` | 段落のある本文（テキスト） | 太字・斜体・大きさ・色・背景色・リンク・段落ごとの揃え | `sanitizeHtml(値, HTML_BLOCK)` | 段落を分ける |
+| `richText`・`format: "html-inline"` | 段落の無い 1 つの文（見出し） | 太字・斜体・色・背景色・行ごとの揃え | `sanitizeHtml(値, HTML_INLINE)` | 編集を終える（Shift+Enter で改行） |
 | `string`・`inline: true` | 装飾の無い文字（ボタンのラベル） | なし | `escapeHtml(値)` | 編集を終える |

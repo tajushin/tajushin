@@ -4,7 +4,7 @@ import { keymap } from "prosemirror-keymap";
 import { EditorState, Plugin, TextSelection, type Command } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import type { InlineEditor, InlineEditorOptions, InlineEditorPlugin } from "../preview/inline";
-import { clearFormatting, formatMarks, insertHardBreak } from "./commands";
+import { canAlign, clearFormatting, formatMarks, insertHardBreak, setAlign, splitKeepingAlign } from "./commands";
 import { htmlBlockFormat, htmlInlineFormat, plainTextFormat, type TextFormat } from "./schema";
 import { createToolbar, type ColorChoice, type Toolbar } from "./toolbar";
 
@@ -51,7 +51,7 @@ export interface RichTextEditorOptions {
 
 /**
  * "html-block" 形式（段落のある本文）を編集するプラグイン。startPreviewAgent の editors に渡す。
- * 太字・斜体・大きさ・色・背景色・リンクを付けられる。Enter で段落を分ける
+ * 太字・斜体・大きさ・色・背景色・リンクを付け、段落ごとに左詰め・中央・右詰めに揃えられる。Enter で段落を分ける
  */
 export function createHtmlBlockEditor(options: RichTextEditorOptions = {}): InlineEditorPlugin {
   return createEditorPlugin(htmlBlockFormat, { placeholder: "テキストを入力", ...options });
@@ -59,7 +59,7 @@ export function createHtmlBlockEditor(options: RichTextEditorOptions = {}): Inli
 
 /**
  * "html-inline" 形式（見出しなど、段落の無い 1 つの文）を編集するプラグイン。
- * 太字・斜体・色・背景色を付けられる（大きさとリンクは無い）。Shift+Enter で改行し、Enter で編集を終える
+ * 太字・斜体・色・背景色を付け（大きさとリンクは無い）、行ごとに揃えられる。Shift+Enter で改行し、Enter で編集を終える
  */
 export function createHtmlInlineEditor(options: RichTextEditorOptions = {}): InlineEditorPlugin {
   return createEditorPlugin(htmlInlineFormat, { placeholder: "見出しを入力", ...options });
@@ -116,8 +116,6 @@ function mountEditor(
     options.onExit();
     return true;
   };
-  /** 段落の無い形式（文書がそのまま 1 つの文）。Enter では段落を分けず、編集を終える */
-  const singleBlock = schema.topNodeType.isTextblock;
   const keys: Record<string, Command> = {
     "Mod-z": undo,
     "Shift-Mod-z": redo,
@@ -137,8 +135,14 @@ function mountEditor(
       };
     }
   }
-  keys["Shift-Enter"] = schema.nodes.hard_break ? insertHardBreak : exit;
-  if (singleBlock) keys.Enter = exit;
+  if (canAlign(schema)) {
+    keys["Shift-Mod-l"] = setAlign("left");
+    keys["Shift-Mod-e"] = setAlign("center");
+    keys["Shift-Mod-r"] = setAlign("right");
+  }
+  const enterKeys = { split: splitKeepingAlign, break: insertHardBreak, exit };
+  keys.Enter = enterKeys[format.enter];
+  keys["Shift-Enter"] = enterKeys[format.shiftEnter];
 
   const plugins = [
     history(),

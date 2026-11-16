@@ -11,25 +11,61 @@ import {
   highlightBackground,
   normalizeHexColor,
   parseHighlightBackground,
+  parseTextAlign,
   parseTextSize,
   safeUrl,
   type HighlightHeight,
+  type TextAlign,
   type TextSize,
 } from "../renderer/html";
 
 // リッチテキストの形式ごとの ProseMirror のスキーマと、値との変換。装飾のマークは形式の間で共有する。
-//   html-block  … 段落（p）の並び。改行（br）・太字（strong）・斜体（em）・リンク（a href）と、
-//                  span の style による文字の大きさ・色・背景色を持てる。tajushin/renderer の HTML_BLOCK と揃える
-//   html-inline … 段落を持たない 1 つの文。改行・太字・斜体・色・背景色を持てる（見出しなど）。HTML_INLINE と揃える
+//   html-block  … 段落（p）の並び。段落ごとに行の揃え（p の text-align）を持つ。改行（br）・太字（strong）・
+//                  斜体（em）・リンク（a href）と、span の style による文字の大きさ・色・背景色を持てる。
+//                  tajushin/renderer の HTML_BLOCK と揃える
+//   html-inline … 段落を持たない 1 つの文。改行・太字・斜体・色・背景色を持てる（見出しなど）。HTML_INLINE と揃える。
+//                  編集中は改行で区切った 1 行ずつを行（line）のノードにし、行ごとに揃えを持つ。値では、どの行も
+//                  左詰めなら行を <br> でつなぎ、揃えた行があれば各行を <span style="display: block; …"> で包む
 //   text        … 装飾の無い文字列（ボタンのラベルなど）。値は HTML ではなく文字列そのもの
 // 装飾は 1 つの span に 1 つずつ付け、style は renderer の正規形で書く（サニタイズしても変わらないように）
+
+/** 行の揃え（段落・行のノードの attrs.align）。左詰めは既定なので null で持つ */
+const alignAttrs = { align: { default: null as TextAlign | null } };
+
+function alignOf(dom: HTMLElement): TextAlign | null {
+  const align = parseTextAlign(dom.style.textAlign);
+  return align === "left" ? null : align;
+}
+
+function alignStyle(align: unknown): string {
+  return align ? `text-align: ${String(align)}` : "";
+}
 
 const paragraph: NodeSpec = {
   content: "inline*",
   group: "block",
-  parseDOM: [{ tag: "p" }],
-  toDOM: () => ["p", 0],
+  attrs: alignAttrs,
+  parseDOM: [{ tag: "p", getAttrs: (dom) => ({ align: alignOf(dom) }) }],
+  toDOM: (node) => (node.attrs.align ? styled("p", alignStyle(node.attrs.align)) : ["p", 0]),
 };
+
+/** html-inline の 1 行。値では、揃えた行があるときだけ <span style="display: block; …"> で表す */
+const line: NodeSpec = {
+  content: "inline*",
+  attrs: alignAttrs,
+  parseDOM: [
+    {
+      tag: "span",
+      priority: 60, // 色などの span（マーク）より先に見る
+      getAttrs: (dom) => (dom.style.display === "block" ? { align: alignOf(dom) } : false),
+    },
+  ],
+  toDOM: (node) => styled("span", lineStyle(node.attrs.align)),
+};
+
+function lineStyle(align: unknown): string {
+  return ["display: block", alignStyle(align)].filter(Boolean).join("; ");
+}
 const text: NodeSpec = { group: "inline" };
 const hardBreak: NodeSpec = {
   inline: true,
@@ -58,7 +94,7 @@ const markSpecs = {
         },
       },
     ],
-    toDOM: (mark) => styledSpan(`font-size: ${TEXT_SIZES[mark.attrs.size as TextSize]}`),
+    toDOM: (mark) => styled("span", `font-size: ${TEXT_SIZES[mark.attrs.size as TextSize]}`),
   },
   highlight: {
     attrs: { color: {}, height: { default: "half" } },
@@ -75,7 +111,7 @@ const markSpecs = {
       },
     ],
     toDOM: (mark) =>
-      styledSpan(`background-image: ${highlightBackground(String(mark.attrs.color), mark.attrs.height as HighlightHeight)}`),
+      styled("span", `background-image: ${highlightBackground(String(mark.attrs.color), mark.attrs.height as HighlightHeight)}`),
   },
   color: {
     attrs: { color: {} },
@@ -88,7 +124,7 @@ const markSpecs = {
         },
       },
     ],
-    toDOM: (mark) => styledSpan(`color: ${String(mark.attrs.color)}`),
+    toDOM: (mark) => styled("span", `color: ${String(mark.attrs.color)}`),
   },
   em: {
     parseDOM: [{ tag: "em" }, { tag: "i" }, { style: "font-style=italic" }],
@@ -117,66 +153,150 @@ export interface TextFormat {
   /** richText の format（文字列の props は "text"） */
   name: string;
   schema: Schema;
+  /** Enter で段落を分けるか（split）、編集を終えるか（exit） */
+  enter: "split" | "exit";
+  /** Shift+Enter で段落の中で改行するか（break）、行を分けるか（split）、編集を終えるか（exit） */
+  shiftEnter: "break" | "split" | "exit";
   /** 値を ProseMirror の文書にする。スキーマに無いタグ・属性はここで落ちる */
   parse(value: string): PmNode;
   /** ProseMirror の文書を値にする */
   serialize(doc: PmNode): string;
 }
 
-function htmlFormat(name: string, schema: Schema): TextFormat {
-  return {
-    name,
-    schema,
-    parse(value) {
-      // 描画されない文書で解釈する（<img onerror> などを動かさない）
-      const body = document.implementation.createHTMLDocument("").body;
-      body.innerHTML = value;
-      return PmDomParser.fromSchema(schema).parse(body);
-    },
-    serialize(doc) {
-      // 空（段落を持つ形式では、空の段落 1 つだけ）なら ""
-      const only = doc.childCount === 1 ? doc.firstChild! : null;
-      if (doc.content.size === 0 || (only?.isTextblock && only.content.size === 0)) return "";
-      const div = document.createElement("div");
-      div.append(DOMSerializer.fromSchema(schema).serializeFragment(doc.content));
-      return div.innerHTML;
-    },
-  };
+/** 空（空の段落・行 1 つだけ）か */
+function isEmptyDoc(doc: PmNode): boolean {
+  const only = doc.childCount === 1 ? doc.firstChild! : null;
+  return doc.content.size === 0 || (only?.isTextblock === true && only.content.size === 0);
 }
 
-export const htmlBlockFormat = htmlFormat(
-  "html-block",
-  new Schema({
-    nodes: { doc: { content: "paragraph+" }, paragraph, text, hard_break: hardBreak },
-    marks: markSpecs,
-  }),
-);
+/** 描画されない文書の body に値を入れる（<img onerror> などを動かさない） */
+function parseBody(value: string): HTMLElement {
+  const body = document.implementation.createHTMLDocument("").body;
+  body.innerHTML = value;
+  return body;
+}
 
-export const htmlInlineFormat = htmlFormat(
-  "html-inline",
-  new Schema({
-    nodes: { doc: { content: "inline*" }, text, hard_break: hardBreak },
-    marks: pickMarks(["highlight", "color", "em", "strong"]),
-  }),
-);
+function serializeHtml(schema: Schema, content: PmNode["content"]): string {
+  const div = document.createElement("div");
+  div.append(DOMSerializer.fromSchema(schema).serializeFragment(content));
+  return div.innerHTML;
+}
+
+const htmlBlockSchema = new Schema({
+  nodes: { doc: { content: "paragraph+" }, paragraph, text, hard_break: hardBreak },
+  marks: markSpecs,
+});
+
+export const htmlBlockFormat: TextFormat = {
+  name: "html-block",
+  schema: htmlBlockSchema,
+  enter: "split",
+  shiftEnter: "break",
+  parse: (value) => PmDomParser.fromSchema(htmlBlockSchema).parse(parseBody(value)),
+  serialize: (doc) => (isEmptyDoc(doc) ? "" : serializeHtml(htmlBlockSchema, doc.content)),
+};
+
+const htmlInlineSchema = new Schema({
+  nodes: { doc: { content: "line+" }, line, text },
+  marks: pickMarks(["highlight", "color", "em", "strong"]),
+});
+
+export const htmlInlineFormat: TextFormat = {
+  name: "html-inline",
+  schema: htmlInlineSchema,
+  enter: "exit",
+  shiftEnter: "split",
+  parse: (value) => PmDomParser.fromSchema(htmlInlineSchema).parse(toLines(parseBody(value))),
+  serialize(doc) {
+    if (isEmptyDoc(doc)) return "";
+    const lines: { align: unknown; html: string }[] = [];
+    doc.forEach((node) => lines.push({ align: node.attrs.align, html: serializeHtml(htmlInlineSchema, node.content) }));
+    // どの行も左詰めなら、これまでどおり行を <br> でつなぐ
+    if (lines.every((l) => !l.align)) return lines.map((l) => l.html).join("<br>");
+    // 空の行は中身が無いと高さが無くなるので <br> を入れる（読むときは 1 つの空の行に戻る）
+    return lines.map((l) => `<span style="${lineStyle(l.align)}">${l.html || "<br>"}</span>`).join("");
+  },
+};
+
+/**
+ * html-inline の値を、行ごとの <span style="display: block"> の並びにする。
+ * 行で包んでいない部分は <br> で区切って行にする（太字の中などの入れ子の <br> でも区切る）
+ */
+function toLines(body: HTMLElement): HTMLElement {
+  const doc = body.ownerDocument;
+  const out = doc.createElement("div");
+  const addLines = (from: Node, align: string): void => {
+    const segments = splitAtBreaks(from);
+    // 末尾の <br> は、ブラウザでは行を増やさない
+    if (segments.length > 1 && segments.at(-1)!.length === 0) segments.pop();
+    for (const segment of segments) {
+      const span = doc.createElement("span");
+      span.setAttribute("style", lineStyle(align));
+      span.append(...segment);
+      out.append(span);
+    }
+  };
+  let loose = doc.createElement("div");
+  const flush = (): void => {
+    // 行の間の空白（改行やインデント）だけなら行にしない
+    if (loose.textContent!.trim() || loose.querySelector("*")) addLines(loose, "");
+    loose = doc.createElement("div");
+  };
+  for (const child of [...body.childNodes]) {
+    if (isLineElement(child)) {
+      flush();
+      addLines(child, alignOf(child) ?? "");
+    } else {
+      loose.append(child);
+    }
+  }
+  flush();
+  return out;
+}
+
+function isLineElement(node: Node): node is HTMLElement {
+  return node.nodeName === "SPAN" && (node as HTMLElement).style.display === "block";
+}
+
+/** parent の中身を <br> で区切る。入れ子の要素の中の <br> では、その要素を区切りの両側に分ける */
+function splitAtBreaks(parent: Node): Node[][] {
+  const segments: Node[][] = [[]];
+  for (const child of [...parent.childNodes]) {
+    if (child.nodeName === "BR") {
+      segments.push([]);
+    } else if (child.nodeType === 1 && (child as Element).querySelector("br")) {
+      splitAtBreaks(child).forEach((inner, i) => {
+        if (i > 0) segments.push([]);
+        const part = child.cloneNode(false) as Element;
+        part.append(...inner);
+        segments.at(-1)!.push(part);
+      });
+    } else {
+      segments.at(-1)!.push(child);
+    }
+  }
+  return segments;
+}
 
 const plainTextSchema = new Schema({ nodes: { doc: { content: "text*" }, text: {} }, marks: {} });
 
 export const plainTextFormat: TextFormat = {
   name: "text",
   schema: plainTextSchema,
+  enter: "exit",
+  shiftEnter: "exit",
   parse: (value) => plainTextSchema.node("doc", null, value ? [plainTextSchema.text(value)] : []),
   serialize: (doc) => doc.textContent,
 };
 
 /**
- * style を書いた span。ProseMirror の ["span", { style }] は style を CSSOM 経由で設定するので、
+ * style を書いた要素。ProseMirror の ["span", { style }] は style を CSSOM 経由で設定するので、
  * 色が rgb() に直されるなど正規形から崩れる（サニタイザに落とされる）。setAttribute でそのまま書く
  */
-function styledSpan(style: string): { dom: HTMLElement; contentDOM: HTMLElement } {
-  const span = document.createElement("span");
-  span.setAttribute("style", style);
-  return { dom: span, contentDOM: span };
+function styled(tag: string, style: string): { dom: HTMLElement; contentDOM: HTMLElement } {
+  const el = document.createElement(tag);
+  el.setAttribute("style", style);
+  return { dom: el, contentDOM: el };
 }
 
 let colorContext: CanvasRenderingContext2D | null | undefined;

@@ -3,8 +3,26 @@ import type { Mark, MarkType, Schema } from "prosemirror-model";
 import type { Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { createUiHost } from "../preview/inline";
-import { HIGHLIGHT_HEIGHTS, escapeHtml, highlightBackground, safeUrl, type HighlightHeight, type TextSize } from "../renderer/html";
-import { clearFormatting, hasFormatting, linkRange, markActive, markAt, setMark } from "./commands";
+import {
+  HIGHLIGHT_HEIGHTS,
+  escapeHtml,
+  highlightBackground,
+  safeUrl,
+  type HighlightHeight,
+  type TextAlign,
+  type TextSize,
+} from "../renderer/html";
+import {
+  canAlign,
+  clearFormatting,
+  currentAlign,
+  hasFormatting,
+  linkRange,
+  markActive,
+  markAt,
+  setAlign,
+  setMark,
+} from "./commands";
 
 // 編集中の要素の上に出すツールバー。サイトの CSS に影響されないよう Shadow DOM に入れ、<html> の直下に置く。
 // 形式のスキーマにあるマークのボタンだけを出す
@@ -54,6 +72,18 @@ interface ColorPanelSpec {
 }
 
 const HEIGHT_LABELS: Record<HighlightHeight, string> = { hairline: "細線", bold: "太線", half: "半分", full: "全体" };
+/** 行の揃えのボタン。アイコンは行の並び（揃えた側に寄せた横線。[左端, 右端] を上から 4 本） */
+const ALIGN_BUTTONS: { align: TextAlign; title: string; lines: [number, number][] }[] = [
+  { align: "left", title: "左詰め (Ctrl+Shift+L)", lines: [[2, 14], [2, 10], [2, 14], [2, 8]] },
+  { align: "center", title: "中央 (Ctrl+Shift+E)", lines: [[2, 14], [4, 12], [2, 14], [5, 11]] },
+  { align: "right", title: "右詰め (Ctrl+Shift+R)", lines: [[2, 14], [6, 14], [2, 14], [8, 14]] },
+];
+
+function alignIcon(lines: [number, number][]): string {
+  const d = lines.map(([x1, x2], i) => `M${x1} ${3 + i * 3.5}H${x2}`).join("");
+  return `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="${d}" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/></svg>`;
+}
+
 const SIZE_BUTTONS: { size: TextSize | null; label: string; title: string }[] = [
   { size: "small", label: "小", title: "文字を小さく" },
   { size: null, label: "中", title: "標準の大きさ" },
@@ -103,6 +133,9 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
       : "",
     (specs.color ? button("open-color", "文字の色", '<span class="glyph color-glyph">A</span>', expandable) : "") +
       (specs.highlight ? button("open-highlight", "背景色", '<span class="glyph highlight-glyph">A</span>', expandable) : ""),
+    canAlign(options.schema)
+      ? ALIGN_BUTTONS.map((b) => button("align", b.title, alignIcon(b.lines), ` data-align="${b.align}" aria-label="${b.title}"`)).join("")
+      : "",
     m.link ? button("link", "リンク (Ctrl+K)", "リンク") : "",
     button("clear", "書式を取り消す (Ctrl+\\)", '<span class="glyph clear-glyph">T</span>', ' aria-label="書式を取り消す"'),
   ];
@@ -150,6 +183,7 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
   const linkButton = $(".link");
   const clearButton = $(".clear")!;
   const sizeButtons = $$("[data-size]");
+  const alignButtons = $$("[data-align]");
   const heightButtons = $$("[data-height]").map((button) => ({
     button,
     height: button.dataset.height as HighlightHeight,
@@ -192,6 +226,9 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
   if (m.em) emButton?.addEventListener("click", () => run(toggleMark(m.em!)));
   for (const button of sizeButtons) {
     button.addEventListener("click", () => run(setMark(m.size!, button.dataset.size ? { size: button.dataset.size } : null)));
+  }
+  for (const button of alignButtons) {
+    button.addEventListener("click", () => run(setAlign(button.dataset.align as TextAlign)));
   }
   linkButton?.addEventListener("click", () => toggleLink());
   clearButton.addEventListener("click", () => run(clearFormatting));
@@ -318,6 +355,11 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
       for (const button of sizeButtons) button.setAttribute("aria-pressed", String(button.dataset.size === size));
     }
 
+    if (alignButtons.length > 0) {
+      const align = currentAlign(state);
+      for (const button of alignButtons) button.setAttribute("aria-pressed", String(button.dataset.align === align));
+    }
+
     const current: Partial<Record<ColorPanelName, Mark>> = {};
     for (const panel of colorPanels) {
       const mark = markAt(state, panel.mark);
@@ -406,6 +448,7 @@ const CSS = `
   button[aria-pressed="true"], button[aria-expanded="true"] { background: #ddf4ff; color: #0969da; }
   button:disabled { color: #8c959f; cursor: default; }
   .strong { font-weight: 700; }
+  .align { display: inline-grid; place-items: center; padding: 0; }
   .em { font-style: italic; font-family: Georgia, serif; }
   .glyph { display: inline-block; padding: 0 3px; font-weight: 600; line-height: 16px; }
   .color-glyph { border-bottom: 3px solid var(--current, currentColor); }

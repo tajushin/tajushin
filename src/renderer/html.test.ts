@@ -86,3 +86,21 @@ describe("safeImageUrl", () => {
     expect(safeImageUrl("java\tscript:alert(1)")).toBe("");
   });
 });
+
+describe("sanitizeHtml の行の揃え", () => {
+  it("html-block は段落の text-align だけを残す（span の text-align・段落の色は落とす）", () => {
+    expect(clean('<p style="text-align: CENTER">a</p><p style="text-align:right">b</p>')).toBe(
+      '<p style="text-align: center">a</p><p style="text-align: right">b</p>',
+    );
+    expect(clean('<p style="text-align: justify; color: #000">a</p>')).toBe("<p>a</p>");
+    expect(clean('<span style="text-align: center; color: #000">a</span>')).toBe('<span style="color: #000000">a</span>');
+  });
+
+  it("html-inline は行の span の display: block と text-align を残す", () => {
+    const inline = (html: string) => sanitizeHtml(html, HTML_INLINE);
+    const lines = '<span style="display: block">a</span><span style="display: block; text-align: right">b</span>';
+    expect(inline(lines)).toBe(lines);
+    expect(inline('<span style="display: flex; text-align: center">a</span>')).toBe('<span style="text-align: center">a</span>');
+    expect(inline('<p style="text-align: center">a</p>')).toBe("a");
+  });
+});

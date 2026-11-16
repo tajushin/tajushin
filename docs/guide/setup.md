@@ -92,8 +92,13 @@ export const registry = new Registry([page, button /* , heading, text */]);
 
 | `format` | 形式 | 使える装飾 | Enter |
 | --- | --- | --- | --- |
-| `"html-block"` | 段落のある本文 | 太字・斜体・大きさ・色・背景色・リンク | 段落を分ける |
-| `"html-inline"` | 段落の無い 1 つの文（見出しなど） | 太字・斜体・色・背景色 | 編集を終える（Shift+Enter で改行） |
+| `"html-block"` | 段落のある本文 | 太字・斜体・大きさ・色・背景色・リンク・段落ごとの揃え | 段落を分ける |
+| `"html-inline"` | 段落の無い 1 つの文（見出しなど） | 太字・斜体・色・背景色・行ごとの揃え | 編集を終える（Shift+Enter で改行） |
+
+行の揃え（左詰め・中央・右詰め）は、`html-block` では `<p style="text-align: …">` で持つ。
+`html-inline` は見出しの中などに置くため `<p>` を使えないので、改行で区切った行ごとに
+`<span style="display: block; text-align: …">` で包む。どの行も左詰めなら、これまでどおり行を `<br>` でつなぐだけにする。
+どちらも `sanitizeHtml` の `HTML_BLOCK`・`HTML_INLINE` がそのまま通す。
 
 Definition に `template: "テンプレートの名前"` を付けると、[テンプレート固有ブロック](/preview/template-blocks)になる
 （利用者は追加・削除できず、そのテンプレートでだけ表示する）。
