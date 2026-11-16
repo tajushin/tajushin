@@ -2,6 +2,7 @@ import { splitBlockAs } from "prosemirror-commands";
 import type { Attrs, Mark, MarkType, Schema } from "prosemirror-model";
 import type { Command, EditorState } from "prosemirror-state";
 import type { TextAlign } from "../renderer/html";
+import { alignAttr } from "./schema";
 
 // 装飾（マーク）を読み書きする操作。形式ごとにスキーマが違うので、マークは state.schema から引く
 
@@ -119,7 +120,7 @@ export function currentAlign(state: EditorState): TextAlign {
 /** 選択範囲にかかる段落・行を揃える */
 export function setAlign(align: TextAlign): Command {
   return (state, dispatch) => {
-    const value = align === "left" ? null : align;
+    const value = alignAttr(align);
     const { from, to } = state.selection;
     const tr = state.tr;
     state.doc.nodesBetween(from, to, (node, pos) => {

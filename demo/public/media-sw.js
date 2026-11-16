@@ -33,17 +33,22 @@ async function serve(path) {
   });
 }
 
-function read(path) {
-  return new Promise((resolve, reject) => {
+/** 開いた接続。Service Worker が止まるまで使い回す */
+let db;
+
+function openDb() {
+  return (db ??= new Promise((resolve, reject) => {
     const open = indexedDB.open(DB_NAME, 1);
     open.onupgradeneeded = () => open.result.createObjectStore(STORE);
+    open.onsuccess = () => resolve(open.result);
     open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result;
-      const get = db.transaction(STORE).objectStore(STORE).get(path);
-      get.onsuccess = () => resolve(get.result);
-      get.onerror = () => reject(get.error);
-      get.transaction.oncomplete = () => db.close();
-    };
+  }));
+}
+
+async function read(path) {
+  const get = (await openDb()).transaction(STORE).objectStore(STORE).get(path);
+  return new Promise((resolve, reject) => {
+    get.onsuccess = () => resolve(get.result);
+    get.onerror = () => reject(get.error);
   });
 }

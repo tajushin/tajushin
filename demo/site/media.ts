@@ -53,13 +53,16 @@ export async function startMediaServer(): Promise<void> {
   await controlled;
 }
 
+/** 開いた接続。ページを閉じるまで使い回す */
+let db: Promise<IDBDatabase> | undefined;
+
 function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  return (db ??= new Promise((resolve, reject) => {
     const open = indexedDB.open(DB_NAME, 1);
     open.onupgradeneeded = () => open.result.createObjectStore(STORE);
     open.onsuccess = () => resolve(open.result);
     open.onerror = () => reject(open.error);
-  });
+  }));
 }
 
 async function get(path: string): Promise<Blob | undefined> {
@@ -67,17 +70,12 @@ async function get(path: string): Promise<Blob | undefined> {
 }
 
 async function request<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = await openDb();
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(STORE, mode);
-      const req = run(tx.objectStore(STORE));
-      tx.oncomplete = () => resolve(req.result);
-      tx.onerror = tx.onabort = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
+  const tx = (await openDb()).transaction(STORE, mode);
+  const req = run(tx.objectStore(STORE));
+  return new Promise<T>((resolve, reject) => {
+    tx.oncomplete = () => resolve(req.result);
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
 }
 
 async function sameBytes(a: Blob, b: Blob): Promise<boolean> {

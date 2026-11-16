@@ -32,13 +32,17 @@ import {
 /** 行の揃え（段落・行のノードの attrs.align）。左詰めは既定なので null で持つ */
 const alignAttrs = { align: { default: null as TextAlign | null } };
 
-function alignOf(dom: HTMLElement): TextAlign | null {
-  const align = parseTextAlign(dom.style.textAlign);
+/** 揃えを attrs.align の値にする（左詰めは既定なので null） */
+export function alignAttr(align: TextAlign | null): TextAlign | null {
   return align === "left" ? null : align;
 }
 
-function alignStyle(align: unknown): string {
-  return align ? `text-align: ${String(align)}` : "";
+function alignOf(dom: HTMLElement): TextAlign | null {
+  return alignAttr(parseTextAlign(dom.style.textAlign));
+}
+
+function alignStyle(align: TextAlign | null): string {
+  return align ? `text-align: ${align}` : "";
 }
 
 const paragraph: NodeSpec = {
@@ -46,7 +50,7 @@ const paragraph: NodeSpec = {
   group: "block",
   attrs: alignAttrs,
   parseDOM: [{ tag: "p", getAttrs: (dom) => ({ align: alignOf(dom) }) }],
-  toDOM: (node) => (node.attrs.align ? styled("p", alignStyle(node.attrs.align)) : ["p", 0]),
+  toDOM: (node) => (node.attrs.align ? styled("p", alignStyle(node.attrs.align as TextAlign)) : ["p", 0]),
 };
 
 /** html-inline の 1 行。値では、揃えた行があるときだけ <span style="display: block; …"> で表す */
@@ -60,10 +64,10 @@ const line: NodeSpec = {
       getAttrs: (dom) => (dom.style.display === "block" ? { align: alignOf(dom) } : false),
     },
   ],
-  toDOM: (node) => styled("span", lineStyle(node.attrs.align)),
+  toDOM: (node) => styled("span", lineStyle(node.attrs.align as TextAlign | null)),
 };
 
-function lineStyle(align: unknown): string {
+function lineStyle(align: TextAlign | null): string {
   return ["display: block", alignStyle(align)].filter(Boolean).join("; ");
 }
 const text: NodeSpec = { group: "inline" };
@@ -209,8 +213,10 @@ export const htmlInlineFormat: TextFormat = {
   parse: (value) => PmDomParser.fromSchema(htmlInlineSchema).parse(toLines(parseBody(value))),
   serialize(doc) {
     if (isEmptyDoc(doc)) return "";
-    const lines: { align: unknown; html: string }[] = [];
-    doc.forEach((node) => lines.push({ align: node.attrs.align, html: serializeHtml(htmlInlineSchema, node.content) }));
+    const lines: { align: TextAlign | null; html: string }[] = [];
+    doc.forEach((node) =>
+      lines.push({ align: node.attrs.align as TextAlign | null, html: serializeHtml(htmlInlineSchema, node.content) }),
+    );
     // どの行も左詰めなら、これまでどおり行を <br> でつなぐ
     if (lines.every((l) => !l.align)) return lines.map((l) => l.html).join("<br>");
     // 空の行は中身が無いと高さが無くなるので <br> を入れる（読むときは 1 つの空の行に戻る）
@@ -225,7 +231,7 @@ export const htmlInlineFormat: TextFormat = {
 function toLines(body: HTMLElement): HTMLElement {
   const doc = body.ownerDocument;
   const out = doc.createElement("div");
-  const addLines = (from: Node, align: string): void => {
+  const addLines = (from: Node, align: TextAlign | null): void => {
     const segments = splitAtBreaks(from);
     // 末尾の <br> は、ブラウザでは行を増やさない
     if (segments.length > 1 && segments.at(-1)!.length === 0) segments.pop();
@@ -239,13 +245,13 @@ function toLines(body: HTMLElement): HTMLElement {
   let loose = doc.createElement("div");
   const flush = (): void => {
     // 行の間の空白（改行やインデント）だけなら行にしない
-    if (loose.textContent!.trim() || loose.querySelector("*")) addLines(loose, "");
+    if (loose.textContent!.trim() || loose.querySelector("*")) addLines(loose, null);
     loose = doc.createElement("div");
   };
   for (const child of [...body.childNodes]) {
     if (isLineElement(child)) {
       flush();
-      addLines(child, alignOf(child) ?? "");
+      addLines(child, alignOf(child));
     } else {
       loose.append(child);
     }

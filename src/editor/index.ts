@@ -162,11 +162,14 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    * （選択の通知で頼むと、プレビューは描き直す前の位置で判断してしまう）
    */
   let renderMoved = false;
+  /** プレビューに送った画像の版（PendingAssets.version）。プレビューを読み込み直したら送り直す */
+  let sentAssets = -1;
   function scheduleRender(echo = false): void {
     renderEcho &&= echo;
     cancelAnimationFrame(renderFrame);
     renderFrame = requestAnimationFrame(() => {
       const tree = resolve(session.root, resolveOptions);
+      const sendAssets = previewReady && assets !== null && assets.version !== sentAssets;
       send({
         protocol: PROTOCOL,
         type: "render",
@@ -178,10 +181,11 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         echo: renderEcho,
         animate: renderMoved,
         reveal: renderMoved,
-        assets: assets?.files() ?? {},
+        assets: sendAssets ? assets.files() : undefined,
       });
       renderEcho = true;
       renderMoved = false;
+      if (sendAssets) sentAssets = assets.version;
     });
   }
 
@@ -191,6 +195,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     switch (message.type) {
       case "ready": // iframe を読み込み直したとき（HMR の全体再読み込みなど）にも来る
         previewReady = true;
+        sentAssets = -1;
         scheduleRender();
         break;
       case "select":
@@ -349,7 +354,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       }
       session.markSaved(result.revision);
       savedOnce = true;
-      if (assets) renderInspector(); // 公開した画像の公開パスを、入力欄から公開する URL の表示に変える
+      for (const refresh of fieldRefreshers) refresh(); // 公開した画像の公開パスを、入力欄から公開する URL の表示に変える
       setStatus("保存しました");
       return true;
     } finally {
@@ -405,9 +410,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   /** インスペクタの入力欄（props のキーごと）。プレビューで編集した値を映すため */
   let controls = new Map<string, HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>();
 
+  /** 保存した後に、インスペクタを作り直さずに表示を更新する入力欄（画像の公開パス） */
+  let fieldRefreshers: (() => void)[] = [];
+
   function renderInspector(): void {
     inspector.replaceChildren();
     controls = new Map();
+    fieldRefreshers = [];
     const node = selectedId !== null ? session.get(selectedId) : undefined;
     if (!node) {
       inspector.append(
@@ -539,11 +548,14 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const choose = h("button", { type: "button" }, "画像を選ぶ…");
     const clear = h("button", { type: "button" }, "外す");
     const path = h("div", { class: "image-path" });
+    let shown = "";
     const show = (url: string): void => {
+      shown = url;
       thumb.replaceChildren(url ? h("img", { src: url, alt: "" }) : h("span", {}, "画像がありません"));
       clear.disabled = !url;
       path.replaceChildren(...imagePath(url));
     };
+    fieldRefreshers.push(() => path.replaceChildren(...imagePath(shown)));
     const set = (url: string): void => {
       setProp(node.id, key, url);
       session.sealHistory(); // 選び直しを 1 回ずつ取り消せるように

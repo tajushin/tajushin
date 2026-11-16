@@ -33,6 +33,7 @@ export class PendingAssets {
   readonly #driver: AssetDriver;
   /** 仮の URL → 選んだファイル */
   readonly #pending = new Map<string, Pending>();
+  #version = 0;
 
   constructor(registry: Registry, driver: AssetDriver) {
     this.#registry = registry;
@@ -52,12 +53,13 @@ export class PendingAssets {
     const url = URL.createObjectURL(file);
     const path = this.naming === "manual" && file instanceof File ? suggestPath(file) : "";
     this.#pending.set(url, { file, path });
+    this.#version++;
     return url;
   }
 
-  /** まだ保存していない画像の仮の URL か */
-  has(url: string): boolean {
-    return this.#pending.has(url);
+  /** ファイルを足すたびに増える。プレビューに送り直すかを決めるのに使う */
+  get version(): number {
+    return this.#version;
   }
 
   /** 仮の URL の画像の、指定した公開パスと、公開した URL */
@@ -108,15 +110,15 @@ export class PendingAssets {
 
     // 先にすべての公開する URL を決め、誤りと重なりを調べてから送る（途中まで送って止まらないように）
     const targets = await Promise.all(used.map(async (url) => ({ url, publicUrl: await this.#publicUrl(url) })));
-    const seen = new Map<string, string>();
+    const seen = new Map<string, Pending>();
     for (const { url, publicUrl } of targets) {
       // 自動で決めた URL は中身から決まるので、重なっても同じ中身。指定した公開パスだけを調べる
-      const other = seen.get(publicUrl);
-      const [a, b] = [other === undefined ? undefined : this.#pending.get(other)!, this.#pending.get(url)!];
-      if (a && (a.path || b.path) && a.file !== b.file) {
+      const pending = this.#pending.get(url)!;
+      const prev = seen.get(publicUrl);
+      if (prev && prev.file !== pending.file && (prev.path || pending.path)) {
         throw new Error(`同じ公開パスが 2 つの画像に指定されています: ${publicUrl}`);
       }
-      seen.set(publicUrl, url);
+      seen.set(publicUrl, pending);
     }
     await Promise.all(
       targets.map(async ({ url, publicUrl }) => {
@@ -151,11 +153,10 @@ export class PendingAssets {
 
 /** ファイル名から公開パスの初めの値を作る（使えない文字は "-" にする） */
 function suggestPath(file: File): string {
-  const name = file.name
+  return file.name
     .replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/^[._-]+/, "")
     .replace(/-+(?=\.)/g, "");
-  return name || "";
 }
 
 async function sha256(data: Blob): Promise<string> {

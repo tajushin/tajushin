@@ -108,7 +108,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     if (!tree || editing) return;
     const seq = ++renderSeq;
     try {
-      const html = replaceAssetUrls(await renderer.renderToString(tree, { mode: "edit" }));
+      const html = await renderer.renderToString(withLocalAssetUrls(tree), { mode: "edit" });
       if (seq !== renderSeq || editing) return; // 後から来た描画と、その場での編集を優先する
       const animate =
         animateNext && (moveAnimation === "always" || (moveAnimation === "auto" && !prefersReducedMotion()));
@@ -139,10 +139,19 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     }
   }
 
-  /** 描いた HTML の中の、親の仮の URL をこの文書の URL に差し替える（別のオリジンでは親の URL を読めない） */
-  function replaceAssetUrls(html: string): string {
-    for (const [from, to] of assetUrls) html = html.replaceAll(from, to);
-    return html;
+  /**
+   * 木の props のうち、親の仮の URL とちょうど同じ値を、この文書の URL に差し替える（別のオリジンでは親の URL を読めない）。
+   * Renderer には読める URL だけが渡り、描いた後の文字列には触らない
+   */
+  function withLocalAssetUrls(node: ResolvedNode): ResolvedNode {
+    if (assetUrls.size === 0) return node;
+    const props = Object.fromEntries(
+      Object.entries(node.props).map(([k, v]) => [k, typeof v === "string" ? (assetUrls.get(v) ?? v) : v]),
+    );
+    const slots = Object.fromEntries(
+      Object.entries(node.slots).map(([name, children]) => [name, children.map(withLocalAssetUrls)]),
+    );
+    return { ...node, props, slots };
   }
 
   function rectOf(key: string | null): DOMRect | null {
@@ -408,7 +417,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         labels = message.labels;
         inline = message.inline;
         templateTypes = new Set(message.templateTypes);
-        syncAssets(message.assets ?? {});
+        if (message.assets) syncAssets(message.assets); // 省いたときは前に受け取ったもののまま
         nodes = collectNodes(message.tree);
         templateKeys = [...nodes].flatMap(([key, node]) => (templateTypes.has(node.type) ? [key] : []));
         // 印は描画のメッセージごとに決め直す（描画が飛ばされても、後の別の描き直しに持ち越さない）

@@ -1,3 +1,4 @@
+import { checkPropValue, type Json, type PropSpec } from "tajushin/core";
 import {
   HTML_BLOCK,
   HTML_INLINE,
@@ -9,6 +10,7 @@ import {
   safeUrl,
   sanitizeHtml,
 } from "tajushin/renderer";
+import { image } from "./definitions";
 import { templateBlockComponents } from "./template-blocks";
 
 // サイトが用意する Renderer。公開画面とプレビューで同じものを使う。
@@ -48,8 +50,8 @@ export const renderer = createHtmlRenderer({
     const src = escapeHtml(safeImageUrl(propString(props.src)));
     const alt = escapeHtml(propString(props.alt));
     // 幅の上限は figure に掛ける（キャプションも画像の幅で折り返す）。100% なら何も付けない
-    const width = typeof props.width === "number" ? Math.min(100, Math.max(10, props.width)) : 100;
-    const align = IMAGE_ALIGNS.has(propString(props.align)) ? propString(props.align) : "left";
+    const width = valid(image.props.width, props.width);
+    const align = valid(image.props.align, props.align);
     const classes = ["image", `image--${align}`, ...(src ? [] : ["image--empty"])].join(" ");
     const style = width < 100 ? ` style="--image-width: ${width}%"` : "";
     const figure = `<figure class="${classes}"${style}>`;
@@ -73,7 +75,10 @@ export const renderer = createHtmlRenderer({
 });
 
 const HEADING_LEVELS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
-const IMAGE_ALIGNS = new Set(["left", "center", "right"]);
+/** 値が Definition の props の定義（範囲・選択肢）に合えばその値、合わなければ既定値 */
+function valid<S extends PropSpec>(spec: S, value: Json | undefined): S["default"] {
+  return value !== undefined && checkPropValue(spec, value) === null ? (value as S["default"]) : spec.default;
+}
 
 /** 文字も改行も無い HTML か */
 function isEmpty(html: string): boolean {

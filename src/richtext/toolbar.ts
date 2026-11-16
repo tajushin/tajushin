@@ -355,10 +355,8 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
       for (const button of sizeButtons) button.setAttribute("aria-pressed", String(button.dataset.size === size));
     }
 
-    if (alignButtons.length > 0) {
-      const align = currentAlign(state);
-      for (const button of alignButtons) button.setAttribute("aria-pressed", String(button.dataset.align === align));
-    }
+    const align = currentAlign(state);
+    for (const button of alignButtons) button.setAttribute("aria-pressed", String(button.dataset.align === align));
 
     const current: Partial<Record<ColorPanelName, Mark>> = {};
     for (const panel of colorPanels) {
