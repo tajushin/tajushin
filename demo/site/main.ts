@@ -4,6 +4,7 @@ import { resolve, type RootSnapshot } from "tajushin/core";
 import type { PreviewSource } from "tajushin/editor";
 import { createLocalStorageAdapter } from "tajushin/storage";
 import { registry } from "./definitions";
+import { clearMedia, createMediaDriver, startMediaServer } from "./media";
 import { renderer as initialRenderer } from "./renderer";
 import { addTemplateBlocks, createSeed } from "./seed";
 import { TEMPLATES, campaignHue } from "./template-blocks";
@@ -118,6 +119,9 @@ async function openEditor(mode: PreviewMode): Promise<void> {
       rootId: ROOT_ID,
       preview,
       template,
+      // 画像は保存するときに IndexedDB に入れ、/media/ の下で公開する。公開パスは指定でき、
+      // 空欄なら中身の SHA-256 から自動で決まる（"auto" は自動だけ、"manual" は指定だけ）
+      assets: createMediaDriver("either"),
       onClose: ({ saved }) => {
         editorOpen = false;
         if (saved) void renderPage();
@@ -143,6 +147,11 @@ if (isPreview) {
   const { startPreview } = await import("./preview");
   await startPreview(content);
 } else {
+  try {
+    await startMediaServer(); // 画像を返す Service Worker。任せてから描かないと、最初の表示で画像が出ない
+  } catch (err) {
+    console.warn("画像を返す Service Worker を起動できませんでした", err);
+  }
   await renderPage();
   for (const button of document.querySelectorAll<HTMLButtonElement>("#tajushin-edit [data-preview]")) {
     button.addEventListener("click", () => void openEditor(button.dataset.preview as PreviewMode));
@@ -152,12 +161,12 @@ if (isPreview) {
     const { confirmDialog } = await import("tajushin/editor");
     const reset = await confirmDialog({
       title: "初期の内容に戻しますか？",
-      message: "保存した内容を消して、デモの初期の内容に戻します。この操作は取り消せません。",
+      message: "保存した内容と画像を消して、デモの初期の内容に戻します。この操作は取り消せません。",
       confirmLabel: "初期の内容に戻す",
       danger: true,
     });
     if (!reset) return;
-    await storage.remove(ROOT_ID);
+    await Promise.all([storage.remove(ROOT_ID), clearMedia()]);
     await renderPage();
   });
   if (import.meta.hot) {

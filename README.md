@@ -56,7 +56,7 @@ src/            tajushin 本体（"tajushin/<名前>" で import する）
   editor/       管理画面に組み込む Editor（Shadow DOM の中に UI を作る）
   preview/      プレビュー iframe の中で動く Preview Agent と、親とのメッセージ。Part 編集 UI の契約もここ
   richtext/     リッチテキストと文字列を ProseMirror でその場で編集する Part 編集 UI
-  storage/      Storage の契約と localStorage 版
+  storage/      Storage・AssetDriver（画像の保存先）の契約と localStorage 版
 docs/           使い方のドキュメント（VitePress の default テーマ）
 demo/           「既存サイト」役のデモ
   index.html    サイトのページ。?tajushin=preview を付けるとプレビュー iframe として動く
@@ -64,6 +64,8 @@ demo/           「既存サイト」役のデモ
   site/         サイトが用意するもの（Definition・Renderer・CSS・起動処理）
     preview-entry.ts  テンプレートの中で Preview Agent を起動する入口
     template-blocks.ts  テンプレート固有ブロック（テンプレートごとのカード）
+    media.ts    画像の保存先（IndexedDB に入れる AssetDriver）
+  public/media-sw.js  IndexedDB の画像を /media/ の URL で返す Service Worker（サーバの代わり）
   public/docs/  docs/ をビルドした HTML。git の管理外で、npm run dev・build・docs:build が作る
 ```
 

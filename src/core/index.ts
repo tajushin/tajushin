@@ -1,5 +1,5 @@
 export type { Json, Node, NodeId, RootId, RootSnapshot, TypeName } from "./types";
-export type { Definition, EnumOption, EnumProp, PropSpec, RichTextProp, SlotSpec, StringProp, UrlProp } from "./definition";
+export type { Definition, EnumOption, EnumProp, ImageProp, NumberProp, PropSpec, RichTextProp, SlotSpec, StringProp, UrlProp } from "./definition";
 export { checkPropValue, defineType } from "./definition";
 export { Registry } from "./registry";
 export { newId } from "./id";

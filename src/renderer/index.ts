@@ -11,6 +11,7 @@ export {
   normalizeHexColor,
   parseHighlightBackground,
   parseTextSize,
+  safeImageUrl,
   safeUrl,
   sanitizeHtml,
   type HighlightHeight,

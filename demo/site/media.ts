@@ -1,0 +1,87 @@
+import type { AssetDriver, AssetNaming } from "tajushin/storage";
+
+// デモの画像の置き場。サーバが無いので、画像は IndexedDB に入れ、Service Worker（public/media-sw.js）が
+// 公開する URL（/media/〜）で返す。実際の環境では、AssetDriver の put() でサーバや
+// オブジェクトストレージにアップロードし、その URL で配信する
+//
+// DB の名前・ストア・URL の頭は media-sw.js と揃えること
+
+/** 公開する URL の頭 */
+const MEDIA_BASE_URL = "/media/";
+const DB_NAME = "tajushin-demo-media";
+const STORE = "files";
+
+// #region mediaDriver
+/**
+ * IndexedDB に、公開する URL のパスをキーにして保存する AssetDriver。公開パスの決め方は、Editor を開くときに選ぶ。
+ * 指定した公開パスにすでに別の画像があれば、上書きせずに断る（ほかのページの画像が入れ替わらないように）
+ */
+export function createMediaDriver(naming: AssetNaming): AssetDriver {
+  return {
+    baseUrl: MEDIA_BASE_URL,
+    naming,
+    async put(url, data) {
+      const path = new URL(url, location.href).pathname;
+      const existing = await get(path);
+      if (existing && !(await sameBytes(existing, data))) {
+        throw new Error(`${path} にはすでに別の画像があります。公開パスを変えてください`);
+      }
+      if (!existing) await request("readwrite", (store) => store.put(data, path));
+    },
+  };
+}
+// #endregion mediaDriver
+
+/** 保存した画像をすべて消す（デモを初期の内容に戻すとき） */
+export async function clearMedia(): Promise<void> {
+  await request("readwrite", (store) => store.clear());
+}
+
+/**
+ * 画像を返す Service Worker を起動し、このページを任せるまで待つ。
+ * 任せる前に描くと、最初の表示で画像が出ない。Service Worker を使えない環境では何もしない
+ */
+export async function startMediaServer(): Promise<void> {
+  if (!("serviceWorker" in navigator)) return;
+  await navigator.serviceWorker.register("/media-sw.js");
+  if (navigator.serviceWorker.controller) return;
+  const controlled = new Promise((resolve) =>
+    navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }),
+  );
+  // 起動済みなのに任されていない（Shift+再読み込みなど）ときは、任せ直してもらう
+  (await navigator.serviceWorker.ready).active?.postMessage("claim");
+  await controlled;
+}
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(DB_NAME, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore(STORE);
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
+  });
+}
+
+async function get(path: string): Promise<Blob | undefined> {
+  return request("readonly", (store) => store.get(path));
+}
+
+async function request<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await openDb();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(STORE, mode);
+      const req = run(tx.objectStore(STORE));
+      tx.oncomplete = () => resolve(req.result);
+      tx.onerror = tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function sameBytes(a: Blob, b: Blob): Promise<boolean> {
+  if (a.size !== b.size || a.type !== b.type) return false;
+  const [x, y] = (await Promise.all([a.arrayBuffer(), b.arrayBuffer()])).map((v) => new Uint8Array(v));
+  return x!.every((v, i) => v === y![i]);
+}

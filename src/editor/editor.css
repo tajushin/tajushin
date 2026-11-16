@@ -221,3 +221,102 @@ button.danger {
 .hint.note {
   margin-bottom: 16px;
 }
+
+/* 画像の入力欄 */
+.image-thumb {
+  display: grid;
+  place-items: center;
+  min-height: 96px;
+  margin-top: 4px;
+  border: 1px dashed #d0d7de;
+  border-radius: 6px;
+  background: repeating-conic-gradient(#f6f8fa 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+  color: #59636e;
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.image-thumb.dragover {
+  border-color: #0969da;
+  background: #ddf4ff;
+}
+
+.image-thumb img {
+  display: block;
+  max-width: 100%;
+  max-height: 160px;
+}
+
+.image-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.image-path {
+  margin-top: 8px;
+}
+
+.image-path .field {
+  margin-bottom: 4px;
+}
+
+.path-input {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.path-input .base {
+  flex: none;
+  color: #59636e;
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.path-input input {
+  flex: 1;
+  min-width: 0;
+}
+
+.hint.url {
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+
+.hint.error {
+  color: #cf222e;
+}
+
+.hint.error:empty {
+  display: none;
+}
+
+/* 数値の入力欄 */
+.number-label {
+  display: flex;
+  justify-content: space-between;
+}
+
+.number-label output {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: #59636e;
+}
+
+input[type="range"] {
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: #0969da;
+}
+
+.number-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+}
+
+input[type="range"]:focus {
+  outline-offset: 2px;
+}

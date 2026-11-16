@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Registry, Session, defineType, resolve, type Node, type RootSnapshot } from "./index";
+import { Registry, Session, checkPropValue, defineType, resolve, type Node, type RootSnapshot } from "./index";
 
 const page = defineType({
   type: "test:page",
@@ -313,5 +313,29 @@ describe("テンプレート固有ブロック", () => {
 
   it("テンプレートの名前を検査する", () => {
     expect(() => defineType({ ...cards, template: "LP!" })).toThrow();
+  });
+});
+
+describe("数値の props", () => {
+  const sized = defineType({
+    type: "t:sized",
+    version: 1,
+    groups: ["block"],
+    props: { width: { kind: "number", label: "横幅", default: 100, min: 10, max: 100, step: 5 } },
+    slots: {},
+    editor: { label: "幅" },
+  });
+
+  it("範囲の外・数値でない値は入れられない", () => {
+    expect(checkPropValue(sized.props.width, 50)).toBeNull();
+    expect(checkPropValue(sized.props.width, 5)).not.toBeNull();
+    expect(checkPropValue(sized.props.width, "50")).not.toBeNull();
+    expect(checkPropValue(sized.props.width, Number.NaN)).not.toBeNull();
+  });
+
+  it("既定値が範囲の外なら defineType が例外を投げる", () => {
+    expect(() =>
+      defineType({ ...sized, props: { width: { ...sized.props.width, default: 200 } } }),
+    ).toThrow("既定値が不正");
   });
 });

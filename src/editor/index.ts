@@ -5,6 +5,9 @@ import {
   type Location as NodeLocation,
   type Node as TjNode,
   type NodeId,
+  type ImageProp,
+  type Json,
+  type NumberProp,
   type PropSpec,
   type Registry,
   type RootId,
@@ -12,7 +15,8 @@ import {
 } from "../core/index";
 import { blockIcon } from "../preview/icons";
 import { PROTOCOL, isProtocolMessage, type FromPreview, type ToPreview } from "../preview/protocol";
-import type { StorageAdapter } from "../storage/index";
+import type { AssetDriver, StorageAdapter } from "../storage/index";
+import { DEFAULT_IMAGE_ACCEPT, PendingAssets } from "./assets";
 import { confirmDialog } from "./dialog";
 import editorCss from "./editor.css?inline";
 import { resolvePreviewSource, type PreviewSource } from "./template";
@@ -39,6 +43,11 @@ export interface MountEditorOptions {
    * テンプレートを使わない（サイトのページをそのまま読み込む）ときは省く
    */
   template?: string;
+  /**
+   * 画像（kind: "image" の props）の保存先。公開する URL の頭と、公開パスの決め方（自動・指定・どちらでも）も持つ。
+   * Editor を開くときに決め、開いている間は変えない。省くと画像を選べない
+   */
+  assets?: AssetDriver;
   /** パレットに出す型のグループ */
   paletteGroups?: readonly string[];
   onClose?: (result: { saved: boolean }) => void;
@@ -57,6 +66,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   ]);
   if (!snapshot) throw new Error(`Root が見つかりません: ${options.rootId}`);
   const session = new Session(registry, snapshot);
+  /** 編集中に選んだ画像。保存するまでメモリに置く */
+  const assets = options.assets ? new PendingAssets(registry, options.assets) : null;
   const previewOrigin = previewSource.origin;
   const paletteGroups = options.paletteGroups ?? ["block"];
   /** 描画と、並べ替えで数える Node を決める（ほかのテンプレートのテンプレート固有ブロックは外す） */
@@ -167,6 +178,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         echo: renderEcho,
         animate: renderMoved,
         reveal: renderMoved,
+        assets: assets?.files() ?? {},
       });
       renderEcho = true;
       renderMoved = false;
@@ -295,7 +307,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   }
 
   /** props を 1 つ変える。入力中の 1 文字ずつを、出どころと props ごとに undo の 1 つにまとめる */
-  function setProp(id: NodeId, key: string, value: string, from: "inspector" | "preview" = "inspector"): void {
+  function setProp(id: NodeId, key: string, value: Json, from: "inspector" | "preview" = "inspector"): void {
     changeFrom = from;
     try {
       report(session.apply({ ops: [{ op: "setProps", id, set: { [key]: value } }], meta: { merge: `${from}:${id}:${key}` } }));
@@ -322,6 +334,14 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const snap = session.snapshot();
     saveButton.disabled = true;
     try {
+      try {
+        // 先に画像を置く（ページの内容だけが保存されて、画像の無い URL を指すことのないように）
+        await assets?.publish(snap);
+      } catch (err) {
+        console.error(err);
+        setStatus(`画像を保存できませんでした: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
+      }
       const result = await storage.save(snap, snap.revision);
       if (!result.ok) {
         setStatus("ほかの場所で更新されたため保存できませんでした。閉じて開き直してください。");
@@ -329,6 +349,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       }
       session.markSaved(result.revision);
       savedOnce = true;
+      if (assets) renderInspector(); // 公開した画像の公開パスを、入力欄から公開する URL の表示に変える
       setStatus("保存しました");
       return true;
     } finally {
@@ -440,11 +461,14 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     if (!node) return;
     for (const [key, control] of controls) {
       const value = node.props[key];
-      if (typeof value === "string" && control.value !== value) control.value = value;
+      const text = typeof value === "number" ? String(value) : value;
+      if (typeof text === "string" && control.value !== text) control.value = text;
     }
   }
 
   function field(node: TjNode, key: string, spec: PropSpec): HTMLElement {
+    if (spec.kind === "image") return imageField(node, key, spec);
+    if (spec.kind === "number") return numberField(node, key, spec);
     if (spec.kind === "richText") {
       return h(
         "div",
@@ -474,6 +498,139 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     control.addEventListener("change", () => session.sealHistory());
     const hint = spec.kind === "string" && spec.inline ? [h("p", { class: "hint" }, "プレビューで直接編集することもできます。")] : [];
     return h("label", { class: "field" }, h("span", {}, spec.label), control, ...hint);
+  }
+
+  /**
+   * 数値の入力欄。slider ならスライダーと今の値を出す。
+   * ドラッグ中の値は 1 つずつ undo の履歴にまとめ、手を離したら区切る
+   */
+  function numberField(node: TjNode, key: string, spec: NumberProp): HTMLElement {
+    const current = node.props[key];
+    const value = typeof current === "number" ? current : spec.default;
+    const control = h("input", {
+      type: spec.slider ? "range" : "number",
+      min: String(spec.min),
+      max: String(spec.max),
+      step: String(spec.step ?? 1),
+    });
+    control.value = String(value);
+    const unit = spec.unit ?? "";
+    const output = h("output", {}, `${value}${unit}`);
+    controls.set(key, control);
+    control.addEventListener("input", () => {
+      const next = control.valueAsNumber;
+      if (!Number.isFinite(next)) return; // 数値の入力欄を空にしている途中
+      const clamped = Math.min(spec.max, Math.max(spec.min, next));
+      output.textContent = `${clamped}${unit}`;
+      setProp(node.id, key, clamped);
+    });
+    control.addEventListener("change", () => session.sealHistory());
+    if (!spec.slider) {
+      return h("label", { class: "field" }, h("span", {}, spec.label), h("span", { class: "number-input" }, control, unit));
+    }
+    return h("label", { class: "field" }, h("span", { class: "number-label" }, spec.label, output), control);
+  }
+
+  /** 画像の入力欄。選んだファイルはメモリに置き、値には仮の URL を入れる（保存するときに公開する URL に置き換わる） */
+  function imageField(node: TjNode, key: string, spec: ImageProp): HTMLElement {
+    const accept = spec.accept ?? DEFAULT_IMAGE_ACCEPT;
+    const thumb = h("div", { class: "image-thumb" });
+    const input = h("input", { type: "file", accept, hidden: "" });
+    const choose = h("button", { type: "button" }, "画像を選ぶ…");
+    const clear = h("button", { type: "button" }, "外す");
+    const path = h("div", { class: "image-path" });
+    const show = (url: string): void => {
+      thumb.replaceChildren(url ? h("img", { src: url, alt: "" }) : h("span", {}, "画像がありません"));
+      clear.disabled = !url;
+      path.replaceChildren(...imagePath(url));
+    };
+    const set = (url: string): void => {
+      setProp(node.id, key, url);
+      session.sealHistory(); // 選び直しを 1 回ずつ取り消せるように
+      show(url);
+    };
+    const pick = (file: File | undefined): void => {
+      if (!file || !assets) return;
+      if (!matchesAccept(file, accept)) {
+        setStatus(`この種類のファイルは選べません: ${file.name}`);
+        return;
+      }
+      set(assets.add(file));
+    };
+    const current = node.props[key];
+    show(typeof current === "string" ? current : spec.default);
+    choose.addEventListener("click", () => input.click());
+    clear.addEventListener("click", () => set(""));
+    input.addEventListener("change", () => {
+      pick(input.files?.[0]);
+      input.value = ""; // 同じファイルをもう一度選んでも change が来るように
+    });
+    // サムネイルにファイルを落としても選べる
+    thumb.addEventListener("dragover", (e) => {
+      if (!assets) return;
+      e.preventDefault();
+      thumb.classList.add("dragover");
+    });
+    thumb.addEventListener("dragleave", () => thumb.classList.remove("dragover"));
+    thumb.addEventListener("drop", (e) => {
+      e.preventDefault();
+      thumb.classList.remove("dragover");
+      pick(e.dataTransfer?.files[0]);
+    });
+    const hints: HTMLElement[] = [];
+    if (!assets) {
+      choose.disabled = true;
+      hints.push(h("p", { class: "hint" }, "画像の保存先（mountEditor の assets）が指定されていないため、画像を選べません。"));
+    }
+    return h(
+      "div",
+      { class: "field" },
+      h("span", {}, spec.label),
+      thumb,
+      h("div", { class: "image-actions" }, choose, clear),
+      path,
+      input,
+      ...hints,
+    );
+  }
+
+  /**
+   * 画像の公開パスの欄。まだ公開していない画像で、公開パスを指定できる方式なら入力欄を、
+   * 公開した（保存した）画像なら公開する URL を出す
+   */
+  function imagePath(url: string): HTMLElement[] {
+    if (!url || !assets) return [];
+    const info = assets.info(url);
+    if (!info) return [h("p", { class: "hint url" }, url)]; // 保存済みの画像（値が公開する URL）
+    if (info.published) return [h("p", { class: "hint url" }, info.published)];
+    if (assets.naming === "auto") {
+      return [h("p", { class: "hint" }, "公開する URL は、保存するときに中身から自動で決まります。")];
+    }
+    const input = h("input", {
+      type: "text",
+      spellcheck: "false",
+      placeholder: assets.naming === "either" ? "空欄なら自動で決まります" : "例: news/photo.jpg",
+    });
+    input.value = info.path;
+    const error = h("p", { class: "hint error" });
+    const check = (): void => {
+      error.textContent = assets.checkPath(input.value) ?? "";
+    };
+    input.addEventListener("input", () => {
+      assets.setPath(url, input.value);
+      check();
+    });
+    check();
+    return [
+      h(
+        "label",
+        { class: "field" },
+        h("span", {}, "公開パス"),
+        h("span", { class: "path-input" }, h("span", { class: "base" }, assets.baseUrl), input),
+      ),
+      error,
+      h("p", { class: "hint" }, "拡張子を省くと、ファイルの種類から付けます。公開パスは保存した後は変えられません。"),
+    ];
   }
 
   // ───────────── イベント ─────────────
@@ -528,11 +685,24 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     removeEventListener("beforeunload", onBeforeUnload);
     document.documentElement.style.overflow = previousOverflow;
     host.remove();
+    assets?.destroy();
   }
 
   updateToolbar();
   renderInspector();
   return { close };
+}
+
+/** ファイルが accept（"image/png,image/*,.jpg" の形）に合うか */
+function matchesAccept(file: File, accept: string): boolean {
+  const name = file.name.toLowerCase();
+  const type = file.type.toLowerCase();
+  return accept.split(",").some((raw) => {
+    const item = raw.trim().toLowerCase();
+    if (item.startsWith(".")) return name.endsWith(item);
+    if (item.endsWith("/*")) return type.startsWith(item.slice(0, -1));
+    return item === type;
+  });
 }
 
 /** 小さな DOM 生成の補助 */

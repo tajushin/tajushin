@@ -85,6 +85,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   /** ボタンを押している間は DOM を差し替えない（押した要素が消えるとクリックが失われる） */
   let pointerDown = false;
   let renderPending = false;
+  /** 親の仮の URL（まだ保存していない画像） → この文書で作った URL */
+  const assetUrls = new Map<string, string>();
 
   const overlay = createOverlay();
 
@@ -106,7 +108,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     if (!tree || editing) return;
     const seq = ++renderSeq;
     try {
-      const html = await renderer.renderToString(tree, { mode: "edit" });
+      const html = replaceAssetUrls(await renderer.renderToString(tree, { mode: "edit" }));
       if (seq !== renderSeq || editing) return; // 後から来た描画と、その場での編集を優先する
       const animate =
         animateNext && (moveAnimation === "always" || (moveAnimation === "auto" && !prefersReducedMotion()));
@@ -122,6 +124,25 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     } catch (err) {
       reportError(err);
     }
+  }
+
+  /** 親から受け取った画像の URL を作り、使わなくなったものを手放す */
+  function syncAssets(assets: Record<string, Blob>): void {
+    for (const [from, to] of assetUrls) {
+      if (!Object.hasOwn(assets, from)) {
+        URL.revokeObjectURL(to);
+        assetUrls.delete(from);
+      }
+    }
+    for (const [from, blob] of Object.entries(assets)) {
+      if (!assetUrls.has(from)) assetUrls.set(from, URL.createObjectURL(blob));
+    }
+  }
+
+  /** 描いた HTML の中の、親の仮の URL をこの文書の URL に差し替える（別のオリジンでは親の URL を読めない） */
+  function replaceAssetUrls(html: string): string {
+    for (const [from, to] of assetUrls) html = html.replaceAll(from, to);
+    return html;
   }
 
   function rectOf(key: string | null): DOMRect | null {
@@ -387,6 +408,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         labels = message.labels;
         inline = message.inline;
         templateTypes = new Set(message.templateTypes);
+        syncAssets(message.assets ?? {});
         nodes = collectNodes(message.tree);
         templateKeys = [...nodes].flatMap(([key, node]) => (templateTypes.has(node.type) ? [key] : []));
         // 印は描画のメッセージごとに決め直す（描画が飛ばされても、後の別の描き直しに持ち越さない）
@@ -437,6 +459,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     },
     destroy() {
       destroyed = true;
+      for (const url of assetUrls.values()) URL.revokeObjectURL(url);
       cancelAnimationFrame(followFrame);
       const session = editing;
       editing = null;

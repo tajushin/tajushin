@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HTML_BLOCK, HTML_INLINE, sanitizeHtml } from "./index";
+import { HTML_BLOCK, HTML_INLINE, safeImageUrl, sanitizeHtml } from "./index";
 
 const clean = (html: string) => sanitizeHtml(html, HTML_BLOCK);
 
@@ -73,5 +73,16 @@ describe("sanitizeHtml の style", () => {
       '<strong>a</strong><em>b</em><span style="color: #dc2626">c</span>' +
       '<span style="background-image: linear-gradient(transparent 70%, #fff176 70%)">d</span>';
     expect(inline(kept)).toBe(kept);
+  });
+});
+
+describe("safeImageUrl", () => {
+  it("http(s)・相対・blob:・画像の data: を通し、それ以外は空文字にする", () => {
+    expect(safeImageUrl("/media/a.png")).toBe("/media/a.png");
+    expect(safeImageUrl("https://example.com/a.png")).toBe("https://example.com/a.png");
+    expect(safeImageUrl("blob:http://localhost/1234")).toBe("blob:http://localhost/1234");
+    expect(safeImageUrl("data:image/png;base64,AAAA")).toBe("data:image/png;base64,AAAA");
+    expect(safeImageUrl("data:text/html,<script>")).toBe("");
+    expect(safeImageUrl("java\tscript:alert(1)")).toBe("");
   });
 });

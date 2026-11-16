@@ -99,6 +99,56 @@ body {
   font-style: italic;
 }
 
+/* 画像。figure は画像の元の幅に合わせ、横幅（--image-width）を上限にする（元の画像より大きくしない） */
+.image {
+  width: fit-content;
+  max-width: var(--image-width, 100%);
+  margin: 0 0 1.5em;
+}
+
+.image--center {
+  margin-inline: auto;
+}
+
+.image--right {
+  margin-left: auto;
+}
+
+.image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.image figcaption {
+  /* キャプションの長さで figure を広げない（画像の幅で折り返す） */
+  contain: inline-size;
+  margin-top: 0.5em;
+  color: var(--site-muted);
+  font-size: 0.875em;
+}
+
+/* 画像が無いとき（編集時）は、横幅いっぱいの枠を出す */
+.image--empty {
+  width: var(--image-width, 100%);
+}
+
+/* 編集時だけ出る、画像の無いときの枠と、空のキャプションの目印 */
+.image__empty {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  border: 2px dashed var(--site-line);
+  border-radius: 8px;
+  color: var(--site-muted);
+}
+
+.image__caption--empty:empty::before {
+  content: "（キャプションなし）";
+  font-style: italic;
+}
+
 .button-block {
   margin: 0 0 1.5em;
 }

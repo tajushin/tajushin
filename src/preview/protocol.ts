@@ -28,6 +28,11 @@ export type ToPreview =
         animate?: boolean;
         /** 描いた後に、選択中のブロック（selected）を画面内に出すか。移った先の位置で決める */
         reveal?: boolean;
+        /**
+         * 編集中に選んだ、まだ保存していない画像（仮の URL → 中身）。props の値には仮の URL が入っている。
+         * 別のオリジンのプレビューは親の仮の URL を読めないので、中身から自分の URL を作って差し替える
+         */
+        assets?: Record<string, Blob>;
       }
     >
   | Message<"select", { key: string | null; reveal: boolean }>;

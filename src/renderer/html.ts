@@ -11,11 +11,29 @@ const SAFE_SCHEMES = new Set(["http", "https", "mailto", "tel"]);
 
 /** href に入れてよい URL だけを通す。危険なもの（javascript: など）は "#" にする */
 export function safeUrl(value: string): string {
+  const scheme = urlScheme(value);
+  if (scheme && !SAFE_SCHEMES.has(scheme)) return "#";
+  return value.trim();
+}
+
+const IMAGE_SCHEMES = new Set(["http", "https", "blob"]);
+
+/**
+ * img の src に入れてよい URL だけを通す。通さないものは空文字にする。
+ * blob: は、編集中に選んだまだ保存していない画像（ImageProp の仮の URL）のため。data: は画像だけ通す
+ */
+export function safeImageUrl(value: string): string {
+  const scheme = urlScheme(value);
+  if (scheme === "data") return /^data:image\//i.test(value.trim()) ? value.trim() : "";
+  if (scheme && !IMAGE_SCHEMES.has(scheme)) return "";
+  return value.trim();
+}
+
+/** URL のスキーム（小文字）。相対 URL なら undefined */
+function urlScheme(value: string): string | undefined {
   // ブラウザは URL の中のタブ・改行などを無視するので、それを除いてからスキームを見る
   const compact = value.replace(/[\u0000- \u007f]/g, "");
-  const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(compact)?.[1];
-  if (scheme && !SAFE_SCHEMES.has(scheme.toLowerCase())) return "#";
-  return value.trim();
+  return /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(compact)?.[1]?.toLowerCase();
 }
 
 /** sanitizeHtml で残すもの */

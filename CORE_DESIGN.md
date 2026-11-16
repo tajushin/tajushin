@@ -135,6 +135,7 @@ const faq = defineType({
 | richText(format) | リッチテキスト。Core にとっては 1 つの不透明な値。`format`（例: `"html-inline"`）で Part 編集 UI と Renderer が解釈する |
 | nodeRef | 同じ Root の Node を指す（目次・ページ内リンク）。Core が索引を持ち、指す先が消えたら診断を出す |
 | rootRef | 別の Root を指す（ページへのリンク）。URL への変換は Resolve 時に Catalog に問い合わせる |
+| image | 画像を公開する URL の文字列。編集中に選んだ画像の扱いは 11.1 |
 
 nodeRef と rootRef は**リンク**であり、描画の中身を取り込まない。中身を取り込む参照は `core:ref` Node（5.2）。
 
@@ -478,6 +479,33 @@ interface StorageAdapter {
 - 保存形式は入れ子の JSON（`RootSnapshot`）。Core は開くときに ID の索引を作る。
 - 楽観ロック: `baseRevision` が現在の版と違えば保存を拒否し、相手の版を返す。
 - 下書き・公開版の区別は Storage と Catalog の側で持つ（15 章で詳細を決める）。
+
+### 11.1 アセット（画像）
+
+```ts
+interface AssetDriver {
+  baseUrl: string;                               // 公開する URL の頭
+  naming?: "auto" | "manual" | "either";         // 公開パスの決め方。既定は "auto"
+  put(url: string, data: Blob): Promise<void>;   // data を url で公開できるように置く
+}
+```
+
+- `image` の props の値は公開する URL。Root の中にファイルの中身は入れない。
+- 編集中に選んだファイルは Editor のメモリに置き、値には仮の URL（`blob:`）を入れる。
+  Session と undo はふつうの文字列の変更として扱う。プレビューには描画のメッセージで中身も送り、
+  Agent が自分の文書の URL に差し替える（別オリジンのプレビューは親の `blob:` を読めない）。
+- 保存のときに、木の中で使っている仮の URL だけを公開する。公開する URL は Editor が `baseUrl` ＋ 公開パスで決め、
+  AssetDriver に渡す。公開パスは `naming` で決め方を選ぶ。
+  - `auto`: 中身の SHA-256 ＋ 拡張子。同じ URL は同じ中身を指すので、置き直しても害が無い。
+  - `manual`: 編集する人がインスペクタで指定する。すでに別の中身がある URL が来うるので、上書きを許すかは Driver が決める。
+  - `either`: 指定があればそれ、無ければ `auto`。
+- 公開パスはファイルごとのメタデータとして Editor のメモリに持ち、Session（undo）には入れない。公開した後は変えない。
+- 先にすべての公開する URL を決めて誤り・重なりを調べてから送る。すべて置けてから、仮の URL を置き換えた Snapshot を
+  StorageAdapter に保存する。
+  Session の中は仮の URL のままにし、公開済みの対応を覚えて、保存し直しで送り直さない。
+- AssetDriver は Editor を開くときに決める（`mountEditor` の `assets`）。どこに置き、どう配信し、公開パスをどう決めるかは
+  環境の側で決める。
+- 使われなくなったアセットの削除は今は扱わない（参照を数える仕組みは Storage と Catalog の側に置く）。
 
 ## 12. Importer（既存 HTML からの移行）
 

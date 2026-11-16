@@ -29,6 +29,7 @@ Editor とプレビューは postMessage だけでやり取りする。プレビ
 | [Definition](#definition-を書く)（ブロックの型） | `tajushin/core` | `demo/site/definitions.ts` |
 | [Renderer](#renderer-を書く)（型ごとの描き方） | `tajushin/renderer` | `demo/site/renderer.ts` |
 | [Storage](#storage-を用意する)（保存先） | `tajushin/storage` | `demo/site/main.ts` |
+| [画像の保存先](#画像を扱う)（画像を使うときだけ） | `tajushin/storage` | `demo/site/media.ts` |
 | [Editor を開く処理](#editor-を開く) | `tajushin/editor` | `demo/site/main.ts` |
 | [Preview Agent を起動する処理](#preview-agent-を起動する) | `tajushin/preview`・`tajushin/richtext` | `demo/site/preview.ts` |
 
@@ -82,8 +83,10 @@ export const registry = new Registry([page, button /* , heading, text */]);
 | --- | --- | --- | --- |
 | `string` | 文字列 | 1 行の入力欄（`multiline: true` で複数行） | `inline: true` のとき、装飾の無い文字として |
 | `url` | URL の文字列 | 1 行の入力欄（相対 URL も可） | なし |
+| `number` | `min`〜`max` の数値 | 数値の入力欄（`slider: true` でスライダー。`step` で刻み、`unit` で値の後ろに出す単位） | なし |
 | `enum` | `options` の `value` のどれか | 選択肢 | なし |
 | `richText` | `format` で決まる形式の文字列 | なし（案内だけ） | `format` に合う編集 UI で |
+| `image` | 画像の URL（空文字は画像なし） | サムネイルと「画像を選ぶ…」「外す」（`accept` で選べる種類を変えられる） | なし |
 
 `richText` の `format` には、`tajushin/richtext` が扱う次の 2 つを使える。
 
@@ -142,6 +145,7 @@ export const renderer = createHtmlRenderer({
 守ること:
 
 - **props の値のエスケープは描く関数の責任。** 文字列は `escapeHtml`、URL は `safeUrl` を通してから `escapeHtml`、
+  画像の URL（`img` の `src`）は `safeImageUrl` を通してから `escapeHtml`、
   リッチテキストは `sanitizeHtml(値, HTML_BLOCK)`（`html-inline` なら `HTML_INLINE`）を通す。
 - **その場で編集する要素には `editableProp(ctx, キー)` を付け、中身をその props の値だけにする。**
   編集 UI が中身を差し替えて編集するため、ほかの要素を混ぜない。`editableProp` は公開モードでは何も出さない。
@@ -197,6 +201,86 @@ export const storage: StorageAdapter = {
   },
 };
 ```
+
+### 画像を扱う
+
+`kind: "image"` の props の値は、画像を**公開する URL** の文字列。画像は次の流れで保存する。
+
+1. 編集中にインスペクタで選んだ画像は、Editor がブラウザのメモリに置く。props の値には仮の URL（`blob:`）が入る。
+   プレビューには中身も送るので、プレビューが別のオリジンでも映る。
+2. 保存するとき、Editor はページの中で使っている画像だけについて公開する URL（`baseUrl` ＋ 公開パス）を決め、
+   `AssetDriver` の `put(url, data)` を呼ぶ。
+3. すべて置けたら、仮の URL を公開する URL に置き換えた内容を Storage に保存する。画像を置けなければ、内容も保存しない。
+
+`AssetDriver` は `mountEditor` の `assets` に渡し、開いている間は変えない。保存先・公開する URL の頭・
+公開パスの決め方を持つので、実際の保存処理も公開パスの決め方も、環境や開く画面ごとに差し替えられる。
+
+```ts
+interface AssetDriver {
+  /** 公開する URL の頭（"/media/" や "https://cdn.example.com/img/"） */
+  baseUrl: string;
+  /** 公開パスの決め方。既定は "auto" */
+  naming?: "auto" | "manual" | "either";
+  /** data を、url で公開できるように保存する。保存できなければ reject する */
+  put(url: string, data: Blob): Promise<void>;
+}
+```
+
+| `naming` | 公開パス | インスペクタ |
+| --- | --- | --- |
+| `"auto"` | 中身の SHA-256 ＋ 拡張子（例: `/media/3a7b…e9.png`） | 公開パスの欄は出ない |
+| `"manual"` | 編集する人が指定したもの（例: `/media/news/top.png`） | 公開パスの欄が出る。ファイル名を初めの値にする。空では保存できない |
+| `"either"` | 指定すればそのもの、空欄なら自動 | 公開パスの欄が出る（初めは空欄） |
+
+- 指定する公開パスは、英数字と `.` `_` `-` の名前を `/` で区切ったもの。拡張子を省くと、ファイルの種類から付ける。
+- 公開パスは公開する（保存する）までに決め、保存した後は変えられない。
+- 自動の公開パスは中身から決まるので、同じ URL には同じ中身しか来ない。指定した公開パスでは、
+  すでに別の画像がある URL が来ることがある。上書きを許すかは `put` で決め、許さないなら reject する
+  （理由がそのまま編集画面に出る）。1 回の保存の中で、違う画像に同じ公開パスを指定していたら、Editor が保存を止める。
+
+デモは公開パスを指定でき、空欄なら自動で決まる `"either"` で開く。画像は IndexedDB に、公開する URL のパスを
+キーにして入れ、指定した公開パスにすでに別の画像があれば断る。サーバが無いので、`/media/` の URL は
+Service Worker（`demo/public/media-sw.js`）が IndexedDB から返す。
+
+```ts
+await mountEditor({
+  // …
+  assets: createMediaDriver("either"),
+});
+```
+
+<<< @/../demo/site/media.ts#mediaDriver
+
+サーバにアップロードするなら、たとえば次のようにする（API の形は例）。サーバは `url` で配信できる場所に置く。
+
+```ts
+import type { AssetDriver, AssetNaming } from "tajushin/storage";
+
+export function createAssetDriver(naming: AssetNaming): AssetDriver {
+  return {
+    baseUrl: "https://cdn.example.com/img/",
+    naming,
+    async put(url, data) {
+      const res = await fetch(`/api/assets?url=${encodeURIComponent(url)}`, { method: "PUT", body: data });
+      // 409: 指定した公開パスに、すでに別の画像がある
+      if (res.status === 409) throw new Error(`${url} にはすでに別の画像があります`);
+      if (!res.ok) throw new Error(`画像を保存できませんでした（${res.status}）`);
+    },
+  };
+}
+```
+
+デモの画像のブロックの Definition と描き方は次のとおり。編集中の仮の URL（`blob:`）も描けるよう、
+`src` は `safeUrl` ではなく `safeImageUrl` に通す。
+
+<<< @/../demo/site/definitions.ts#image
+
+<<< @/../demo/site/renderer.ts#image
+
+::: warning SVG を受けるとき
+`accept` の既定は PNG・JPEG・GIF・WebP・AVIF で、SVG は入っていない。SVG はスクリプトを持てるので、受けるなら
+配信する側で、直接開かれたときにスクリプトが動かないようにする（`Content-Security-Policy` を付ける・別のドメインから配信するなど）。
+:::
 
 ### 初めの内容
 
@@ -261,6 +345,7 @@ async function openEditor(): Promise<void> {
 | `storage` | 読み書きする Storage |
 | `rootId` | 編集するページの ID |
 | `preview` | プレビュー iframe に読み込むもの。`{ url, origin? }` か `{ html, scripts?, stylesheets? }`（[4 つの方式](/preview/)） |
+| `assets` | 画像の保存先（`AssetDriver`）。公開する URL の頭と公開パスの決め方も持つ。省くと画像を選べない（[画像を扱う](#画像を扱う)） |
 | `template` | プレビューに読み込むテンプレートの名前。そのテンプレートの[テンプレート固有ブロック](/preview/template-blocks)だけを表示する。テンプレートを使わないときは省く |
 | `paletteGroups` | パレットに出す型のグループ。既定は `["block"]` |
 | `onClose` | 閉じたときに呼ぶ。`saved` は 1 度でも保存したか |

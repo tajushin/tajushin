@@ -21,6 +21,21 @@ export interface UrlProp {
   default: string;
 }
 
+/** 数値。min〜max の範囲に限る */
+export interface NumberProp {
+  kind: "number";
+  label: string;
+  default: number;
+  min: number;
+  max: number;
+  /** 刻み。既定は 1 */
+  step?: number;
+  /** インスペクタで値の後ろに出す単位（"%" など）。値には含めない */
+  unit?: string;
+  /** インスペクタをスライダーにする（既定は数値の入力欄） */
+  slider?: boolean;
+}
+
 export interface EnumOption {
   value: string;
   label: string;
@@ -44,7 +59,19 @@ export interface RichTextProp {
   default: string;
 }
 
-export type PropSpec = StringProp | UrlProp | EnumProp | RichTextProp;
+/**
+ * 画像。値は公開する URL の文字列（空文字は画像なし）。
+ * 編集中に選んだ画像は Editor のメモリに置き、保存するときに AssetDriver で公開する URL に置く
+ */
+export interface ImageProp {
+  kind: "image";
+  label: string;
+  default: string;
+  /** 選べるファイルの種類（<input type="file"> の accept）。既定は PNG・JPEG・GIF・WebP・AVIF */
+  accept?: string;
+}
+
+export type PropSpec = StringProp | UrlProp | NumberProp | EnumProp | RichTextProp | ImageProp;
 
 /** 子の置き場所の定義（CORE_DESIGN.md 3.2） */
 export interface SlotSpec {
@@ -90,6 +117,9 @@ export function defineType<const D extends Definition>(def: D): D {
     throw new Error(`${def.type}: version は 1 以上の整数にしてください`);
   }
   for (const [key, spec] of Object.entries(def.props)) {
+    if (spec.kind === "number" && !(spec.min <= spec.max && (spec.step ?? 1) > 0)) {
+      throw new Error(`${def.type}.${key}: min・max・step が不正です`);
+    }
     const error = checkPropValue(spec, spec.default);
     if (error) throw new Error(`${def.type}.${key}: 既定値が不正です（${error}）`);
   }
@@ -102,7 +132,11 @@ export function checkPropValue(spec: PropSpec, value: Json): string | null {
     case "string":
     case "url":
     case "richText":
+    case "image":
       return typeof value === "string" ? null : "文字列ではありません";
+    case "number":
+      if (typeof value !== "number" || !Number.isFinite(value)) return "数値ではありません";
+      return value >= spec.min && value <= spec.max ? null : `${spec.min}〜${spec.max} の範囲にありません`;
     case "enum":
       return typeof value === "string" && spec.options.some((o) => o.value === value)
         ? null
