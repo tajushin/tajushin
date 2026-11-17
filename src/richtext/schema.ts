@@ -1,6 +1,7 @@
 import {
   DOMParser as PmDomParser,
   DOMSerializer,
+  Fragment,
   Schema,
   type MarkSpec,
   type NodeSpec,
@@ -26,6 +27,11 @@ import {
 //   html-inline … 段落を持たない 1 つの文。改行・太字・斜体・色・背景色を持てる（見出しなど）。HTML_INLINE と揃える。
 //                  編集中は改行で区切った 1 行ずつを行（line）のノードにし、行ごとに揃えを持つ。値では、どの行も
 //                  左詰めなら行を <br> でつなぎ、揃えた行があれば各行を <span style="display: block; …"> で包む
+//   html-list   … リストの項目（li）の並び。項目の中は html-block の段落と同じ装飾を持ち、項目ごとに揃えを持つ。
+//                  値は項目だけで、ul・ol は Renderer が包む。HTML_LIST と揃える
+//   html-dl     … 説明リストの組（div）の並び。組は用語（dt）1 つと説明（dd）0 個以上。用語・説明の中は
+//                  html-block の段落と同じ装飾を持つ（揃えは無い）。値は組だけで、dl は Renderer が包む。
+//                  用語が空の組は値に入れない（編集を終えて描き直すと消える）。HTML_DL と揃える
 //   text        … 装飾の無い文字列（ボタンのラベルなど）。値は HTML ではなく文字列そのもの
 // 装飾は 1 つの span に 1 つずつ付け、style は renderer の正規形で書く（サニタイズしても変わらないように）
 
@@ -51,6 +57,14 @@ const paragraph: NodeSpec = {
   attrs: alignAttrs,
   parseDOM: [{ tag: "p", getAttrs: (dom) => ({ align: alignOf(dom) }) }],
   toDOM: (node) => (node.attrs.align ? styled("p", alignStyle(node.attrs.align as TextAlign)) : ["p", 0]),
+};
+
+/** html-list の項目。中身は段落と同じ */
+const listItem: NodeSpec = {
+  content: "inline*",
+  attrs: alignAttrs,
+  parseDOM: [{ tag: "li", getAttrs: (dom) => ({ align: alignOf(dom) }) }],
+  toDOM: (node) => (node.attrs.align ? styled("li", alignStyle(node.attrs.align as TextAlign)) : ["li", 0]),
 };
 
 /** html-inline の 1 行。値では、揃えた行があるときだけ <span style="display: block; …"> で表す */
@@ -165,6 +179,8 @@ export interface TextFormat {
   parse(value: string): PmNode;
   /** ProseMirror の文書を値にする */
   serialize(doc: PmNode): string;
+  /** 空のノードに出す案内（ノードの型の名前 → 文言）。省くと、文書全体が空のときだけ案内を出す */
+  placeholders?: Readonly<Record<string, string>>;
 }
 
 /** 空（空の段落・行 1 つだけ）か */
@@ -198,6 +214,50 @@ export const htmlBlockFormat: TextFormat = {
   shiftEnter: "break",
   parse: (value) => PmDomParser.fromSchema(htmlBlockSchema).parse(parseBody(value)),
   serialize: (doc) => (isEmptyDoc(doc) ? "" : serializeHtml(htmlBlockSchema, doc.content)),
+};
+
+const htmlListSchema = new Schema({
+  nodes: { doc: { content: "list_item+" }, list_item: listItem, text, hard_break: hardBreak },
+  marks: markSpecs,
+});
+
+export const htmlListFormat: TextFormat = {
+  name: "html-list",
+  schema: htmlListSchema,
+  enter: "split",
+  shiftEnter: "break",
+  parse: (value) => PmDomParser.fromSchema(htmlListSchema).parse(parseBody(value)),
+  serialize: (doc) => (isEmptyDoc(doc) ? "" : serializeHtml(htmlListSchema, doc.content)),
+};
+
+const htmlDlSchema = new Schema({
+  nodes: {
+    doc: { content: "group+" },
+    group: { content: "term description*", parseDOM: [{ tag: "div" }], toDOM: () => ["div", 0] },
+    term: { content: "inline*", parseDOM: [{ tag: "dt" }], toDOM: () => ["dt", 0] },
+    description: { content: "inline*", parseDOM: [{ tag: "dd" }], toDOM: () => ["dd", 0] },
+    text,
+    hard_break: hardBreak,
+  },
+  marks: markSpecs,
+});
+
+export const htmlDlFormat: TextFormat = {
+  name: "html-dl",
+  schema: htmlDlSchema,
+  // Enter・Backspace は用語と説明で動きが違うので、keymap（commands.ts の dlEnter・dlBackspace）で受け持つ
+  enter: "split",
+  shiftEnter: "break",
+  placeholders: { term: "用語", description: "説明" },
+  parse: (value) => PmDomParser.fromSchema(htmlDlSchema).parse(parseBody(value)),
+  serialize(doc) {
+    // 用語が空の組は入れない（説明が書いてあっても消す）
+    const groups: PmNode[] = [];
+    doc.forEach((group) => {
+      if (group.firstChild && group.firstChild.content.size > 0) groups.push(group);
+    });
+    return groups.length === 0 ? "" : serializeHtml(htmlDlSchema, Fragment.from(groups));
+  },
 };
 
 const htmlInlineSchema = new Schema({

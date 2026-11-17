@@ -228,13 +228,32 @@ select:focus {
   outline-offset: -1px;
 }
 
+/* ブロック操作（上へ・下へ・削除）。見出しの下にボタンを並べる */
 .actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
   margin-top: 20px;
   padding-top: 16px;
   border-top: 1px solid #d0d7de;
+}
+
+.actions h2 {
+  margin-bottom: 8px;
+}
+
+.action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* アイコンと文字を並べたボタン */
+.action-buttons button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.button-icon {
+  display: inline-flex;
 }
 
 button.danger {
@@ -382,4 +401,24 @@ input:disabled {
 
 input[type="range"]:focus {
   outline-offset: 2px;
+}
+
+/* 色の入力欄。見本と、今の色の値 */
+.color-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-input input[type="color"] {
+  width: 44px;
+  height: 28px;
+  padding: 2px;
+  cursor: pointer;
+}
+
+.color-input output {
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 400;
+  color: #59636e;
 }

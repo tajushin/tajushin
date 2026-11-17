@@ -38,6 +38,8 @@ export interface PropsPlan {
   ops: Op[];
   /** この ops で消える子（fill の子のうち、新しい props で置き場所の無いもの）。中身ごと消える */
   dropped: Node[];
+  /** Definition の adjust が返した、適用する前に利用者に確かめる文言 */
+  confirm?: string;
 }
 
 /**
@@ -199,7 +201,22 @@ export class Session {
       throw err;
     }
     const prev = node.props;
-    const next = { ...prev, ...set };
+    let next = { ...prev, ...set };
+    // 一緒に変える props（Definition の adjust）を、同じ setProps に入れる
+    const adjusted = def.adjust?.(prev, next);
+    let confirm: string | undefined;
+    if (adjusted) {
+      const all = { ...set, ...adjusted.set };
+      try {
+        this.#checkProps(def, all);
+      } catch (err) {
+        if (err instanceof ApplyError) return { ops, dropped };
+        throw err;
+      }
+      ops[0] = { op: "setProps", id, set: all };
+      next = { ...prev, ...all };
+      confirm = adjusted.confirm;
+    }
     for (const [slot, spec] of Object.entries(def.slots)) {
       const fill = spec.fill;
       if (!fill) continue;
@@ -232,7 +249,7 @@ export class Session {
         }
       });
     }
-    return { ops, dropped };
+    return confirm === undefined ? { ops, dropped } : { ops, dropped, confirm };
   }
 
   subscribe(listener: (e: ChangeEvent) => void): () => void {

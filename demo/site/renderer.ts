@@ -1,16 +1,19 @@
 import { checkPropValue, type Json, type PropSpec } from "tajushin/core";
 import {
   HTML_BLOCK,
+  HTML_DL,
   HTML_INLINE,
+  HTML_LIST,
   createHtmlRenderer,
   editableProp,
   escapeHtml,
+  type RenderContext,
   propString,
   safeImageUrl,
   safeUrl,
   sanitizeHtml,
 } from "tajushin/renderer";
-import { disclosure, grid, image } from "./definitions";
+import { disclosure, divider, frame, grid, image, list } from "./definitions";
 import { templateBlockComponents } from "./template-blocks";
 
 // サイトが用意する Renderer。公開画面とプレビューで同じものを使う。
@@ -129,6 +132,59 @@ export const renderer = createHtmlRenderer({
   },
   // #endregion disclosure
 
+  // #region list
+  "demo:list": ({ props, ctx }) => {
+    const tag = valid(list.props.marker, props.marker);
+    // 値は項目（li）・組（div）だけ。許したタグだけに絞ってから、ul・ol・dl で包む
+    const dl = tag === "dl";
+    const key = dl ? "entries" : "items";
+    const html = sanitizeHtml(propString(props[key]), dl ? HTML_DL : HTML_LIST);
+    const empty = isEmpty(html);
+    const classes = ["list"];
+    let style = "";
+    if (dl) {
+      const layout = valid(list.props.layout, props.layout);
+      classes.push("list--dl", `list--${layout}`);
+      if (layout === "side") style = ` style="--term-width: ${valid(list.props.termWidth, props.termWidth)}%"`;
+    }
+    if (ctx.mode === "publish") return empty ? "" : `<${tag} class="${classes.join(" ")}"${style}>${html}</${tag}>`;
+    // 編集時は空でも要素を出す。ul・ol・dl そのものをその場で編集する（中身は値だけにする）
+    if (empty) classes.push("list--empty");
+    return `<${tag} class="${classes.join(" ")}"${style}${editableProp(ctx, key)}>${empty ? "" : html}</${tag}>`;
+  },
+  // #endregion list
+
+  // #region lines
+  "demo:divider": ({ node, props, ctx }) => {
+    const vars = [
+      ...lineVars("divider", divider.props, props),
+      `--divider-margin-top: ${valid(divider.props.marginTop, props.marginTop)}px`,
+      `--divider-margin-bottom: ${valid(divider.props.marginBottom, props.marginBottom)}px`,
+    ].join("; ");
+    const title = lineTitle("divider", node.key, props, ctx);
+    if (ctx.mode === "publish" && !title.html) return `<hr class="divider" style="${vars}">`;
+    // 見出しがあるときと編集時は、上下の余白を包む要素の padding にして、その中に線と見出しを置く
+    // （編集時は余白をクリックしても選べる。見た目の高さは同じ）
+    const named = title.id ? ` aria-labelledby="${title.id}"` : "";
+    return `<div class="divider-box" style="${vars}"><hr class="divider"${named}>${title.html}</div>`;
+  },
+
+  "demo:frame": ({ node, props, slots, ctx }) => {
+    const vars = [
+      ...lineVars("frame", frame.props, props),
+      `--frame-padding: ${valid(frame.props.padding, props.padding)}px`,
+      `--frame-radius: ${valid(frame.props.radius, props.radius)}px`,
+    ].join("; ");
+    const empty = (node.slots.content ?? []).length === 0;
+    // 編集時は、中身が空でも枠を出す（選んでブロックを追加できるように）
+    const content = ctx.mode === "edit" && empty ? `<p class="frame__empty">中身なし</p>` : (slots.content ?? "");
+    // 見出しは上の線に重ねる。見出しがあれば、それを枠（role="group"）の名前にする
+    const title = lineTitle("frame", node.key, props, ctx);
+    const group = title.id ? ` role="group" aria-labelledby="${title.id}"` : "";
+    return `<div class="frame${title.html ? " frame--titled" : ""}" style="${vars}"${group}>${title.html}${content}</div>`;
+  },
+  // #endregion lines
+
   // テンプレート固有ブロック（そのテンプレートで開いたときだけ描かれる）
   ...templateBlockComponents,
 });
@@ -156,6 +212,36 @@ function gridColumns(props: ResolvedProps, columns: number, columnGap: number): 
 }
 
 type ResolvedProps = Readonly<Record<string, Json>>;
+
+
+/**
+ * 線に重ねる見出し（区切り線・枠線）。線の上の位置は、CSS が最初の行の揃え（text-align）から決める（編集中に揃えを変えてもすぐ動く）。
+ * 編集時は空でも出す（その場で書けるように）。公開時は見出しがあるときだけ出し、名前に使う id を返す
+ */
+function lineTitle(name: string, key: string, props: ResolvedProps, ctx: RenderContext): { html: string; id: string | null } {
+  const html = sanitizeHtml(propString(props.title), HTML_INLINE);
+  const has = !isEmpty(html);
+  const classes = `line-title ${name}__title`;
+  if (ctx.mode === "edit") {
+    return { html: `<span class="${classes}${has ? "" : " line-title--empty"}"${editableProp(ctx, "title")}>${has ? html : ""}</span>`, id: null };
+  }
+  if (!has) return { html: "", id: null };
+  const id = escapeHtml(`${name}-title-${key}`);
+  return { html: `<span class="${classes}" id="${id}">${html}</span>`, id };
+}
+
+/** 線の種類・太さ・色を、CSS の変数（--{name}-style・-width・-color）にする。値はどれも Definition で検査したもの */
+function lineVars(
+  name: string,
+  specs: { lineStyle: PropSpec; lineWidth: PropSpec; lineColor: PropSpec },
+  props: ResolvedProps,
+): string[] {
+  return [
+    `--${name}-style: ${valid(specs.lineStyle, props.lineStyle)}`,
+    `--${name}-width: ${valid(specs.lineWidth, props.lineWidth)}px`,
+    `--${name}-color: ${valid(specs.lineColor, props.lineColor)}`,
+  ];
+}
 /** 列ごとの幅の props（fr1〜4・percent1〜4）は名前で引く */
 const gridProps: Readonly<Record<string, PropSpec>> = grid.props;
 /** 値が Definition の props の定義（範囲・選択肢）に合えばその値、合わなければ既定値 */

@@ -87,6 +87,7 @@ export const registry = new Registry([page, button /* , heading, text */]);
 | `number` | `min`〜`max` の数値 | 数値の入力欄（`slider: true` で、今の値とスライダーを横に並べる。`select: true` で `min`〜`max` の選択肢。`step` で刻み、`unit` で値の後ろに出す単位） | なし |
 | `enum` | `options` の `value` のどれか | 選択肢 | なし |
 | `richText` | `format` で決まる形式の文字列 | なし（案内だけ） | `format` に合う編集 UI で |
+| `color` | `#rrggbb` の色 | 色を選ぶ入力欄と、今の色の値 | なし |
 | `image` | 画像の URL（空文字は画像なし） | サムネイルと「画像を選ぶ…」「外す」（`accept` で選べる種類を変えられる） | なし |
 
 どの `kind` にも、次の 2 つを付けられる。
@@ -130,17 +131,28 @@ fr3: { kind: "boolean", label: "3列目を 1fr にする", default: true, visibl
 `select: true` は、列の数のような範囲の狭い整数に使う。数値の入力欄では、「10」を打つ途中の「1」も値として入るため、
 子の数がその値で決まる Node（[入れ物のブロック](#containers)）では途中の値で子が消えてしまう。
 
-`richText` の `format` には、`tajushin/richtext` が扱う次の 2 つを使える。
+`richText` の `format` には、`tajushin/richtext` が扱う次の 4 つを使える。
 
 | `format` | 形式 | 使える装飾 | Enter |
 | --- | --- | --- | --- |
 | `"html-block"` | 段落のある本文 | 太字・斜体・大きさ・色・背景色・リンク・段落ごとの揃え | 段落を分ける |
 | `"html-inline"` | 段落の無い 1 つの文（見出しなど） | 太字・斜体・色・背景色・行ごとの揃え | 編集を終える（Shift+Enter で改行） |
+| `"html-list"` | リストの項目（`<li>`）の並び。`ul`・`ol` は Renderer が包む | `html-block` と同じ（揃えは項目ごと） | 項目を分ける（Shift+Enter で改行） |
+| `"html-dl"` | 説明リストの、用語（`<dt>`）と説明（`<dd>`）の組（`<div>`）の並び。`dl` は Renderer が包む | `html-block` と同じ（揃えは無い） | 用語では説明へ移る・説明では説明を足す・空の説明では次の用語を足す |
+
+`html-list` では、項目の追加・削除・並べ替えもその場の編集の中で行う。Enter で項目を分け（足し）、
+項目の先頭で Backspace を押すと前の項目とつながる（空の項目は消える）。Alt+↑・Alt+↓ か、ツールバーの ↑↓ で並べ替える。
+項目を 1 つずつ Node にはしないので、項目ごとの設定は持てない。
+
+`html-dl` も同じく、組・用語・説明の追加・削除・並べ替えをその場の編集の中で行う。用語の先頭で Backspace を押しても
+前の組とはつながらず、空の用語なら組ごと消える。Alt+↑・Alt+↓ とツールバーの ↑↓ は、用語にカーソルがあれば組ごと、
+説明にカーソルがあれば同じ組の中で動かす。用語が空の組は値に入らない（編集を終えて描き直すと、説明ごと消える）。
 
 行の揃え（左詰め・中央・右詰め）は、`html-block` では `<p style="text-align: …">` で持つ。
 `html-inline` は見出しの中などに置くため `<p>` を使えないので、改行で区切った行ごとに
 `<span style="display: block; text-align: …">` で包む。どの行も左詰めなら、これまでどおり行を `<br>` でつなぐだけにする。
-どちらも `sanitizeHtml` の `HTML_BLOCK`・`HTML_INLINE` がそのまま通す。
+`html-list` は `<li style="text-align: …">` で持つ。
+どれも `sanitizeHtml` の `HTML_BLOCK`・`HTML_INLINE`・`HTML_LIST`・`HTML_DL` がそのまま通す。
 
 Definition に `template: "テンプレートの名前"` を付けると、[テンプレート固有ブロック](/preview/template-blocks)になる
 （利用者は追加・削除できず、そのテンプレートでだけ表示する）。
@@ -190,6 +202,26 @@ slots: {
 ::: details デモのグリッドの Definition
 <<< @/../demo/site/definitions.ts#grid
 :::
+
+### ほかの props も合わせて変える（adjust）
+
+props を変えるときに、ほかの props も一緒に変えたいなら、Definition に `adjust(prev, next)` を書く。
+`set` に一緒に変える props を、消える内容があるなら `confirm` に確かめる文言を返す。
+`Session.planProps` が、元の変更と `set` を 1 つの `setProps` にまとめ（「元に戻す」1 回で戻る）、
+Editor は `confirm` があれば確認のダイアログを出してから適用する。
+
+```ts
+// デモのリスト。種類を説明（dl）にしたら項目を用語へ、説明から変えたら用語を項目へ写す
+adjust(prev, next) {
+  const wasDl = prev.marker === "dl";
+  const isDl = next.marker === "dl";
+  if (wasDl === isDl) return null;
+  if (isDl) return { set: { entries: itemsToEntries(String(next.items ?? "")), items: "" } };
+  const { items, dropped } = entriesToItems(String(prev.entries ?? ""));
+  const set = { items, entries: "" };
+  return dropped > 0 ? { set, confirm: `説明（${dropped} 件）が消え、用語が項目になります。` } : { set };
+},
+```
 
 `default` は props の定義に合っている必要がある（合わないと `defineType` が例外を投げる）。
 パレットには、既定で `groups` に `"block"` を持つ型が出る（`mountEditor` の `paletteGroups` で変えられる）。
@@ -528,8 +560,8 @@ export async function startPreview(container?: HTMLElement): Promise<void> {
 | `editors` | その場で編集する UI。後から `agent.addEditor()` で足してもよい |
 | `moveAnimation` | ↑↓ で並べ替えたときにブロックを滑らせて見せるか。`"auto"`（既定）は OS の「アニメーションを減らす」設定（`prefers-reduced-motion`）がオンなら動かさない。`"always"` は常に動かし、`"off"` は動かさない |
 
-`createRichTextEditors()` は、`html-block`・`html-inline`・装飾の無い文字（`string` の `inline: true`）の
-3 つの編集 UI をまとめて作る。基本色を変えるなら `createRichTextEditors({ textColors, highlightColors })` を渡す。
+`createRichTextEditors()` は、`html-block`・`html-inline`・`html-list`・`html-dl`・装飾の無い文字（`string` の `inline: true`）の
+5 つの編集 UI をまとめて作る。基本色を変えるなら `createRichTextEditors({ textColors, highlightColors })` を渡す。
 
 `startPreviewAgent` は iframe の外で呼ぶと例外を投げる。どのページ（テンプレート）からこの関数を呼ぶかは、
 プレビューの方式ごとに違う。次は [プレビューの 4 つの方式](/preview/) を読む。

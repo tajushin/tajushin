@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HTML_BLOCK, HTML_INLINE, safeImageUrl, sanitizeHtml } from "./index";
+import { HTML_BLOCK, HTML_DL, HTML_INLINE, HTML_LIST, safeImageUrl, sanitizeHtml } from "./index";
 
 const clean = (html: string) => sanitizeHtml(html, HTML_BLOCK);
 
@@ -102,5 +102,38 @@ describe("sanitizeHtml の行の揃え", () => {
     expect(inline(lines)).toBe(lines);
     expect(inline('<span style="display: flex; text-align: center">a</span>')).toBe('<span style="text-align: center">a</span>');
     expect(inline('<p style="text-align: center">a</p>')).toBe("a");
+  });
+});
+
+describe("HTML_LIST", () => {
+  const list = (html: string) => sanitizeHtml(html, HTML_LIST);
+
+  it("項目と、項目の中の装飾・リンク・揃えを通す", () => {
+    const html =
+      '<li style="text-align: center">a<br><strong>b</strong><a href="/x">c</a>' +
+      '<span style="font-size: 1.25em">d</span><span style="color: #dc2626">e</span></li><li>f</li>';
+    expect(list(html)).toBe(html);
+  });
+
+  it("ul・ol・p は外して中身を残し、閉じ忘れた項目は次の項目の前で閉じる", () => {
+    expect(list("<ul><li>a<li>b</ul>")).toBe("<li>a</li><li>b</li>");
+    expect(list("<ol><li><p>a</p></li></ol>")).toBe("<li>a</li>");
+  });
+
+  it("項目に揃え以外の style を残さない", () => {
+    expect(list('<li style="color: #dc2626; text-align: right">a</li>')).toBe('<li style="text-align: right">a</li>');
+  });
+});
+
+describe("HTML_DL", () => {
+  const dl = (html: string) => sanitizeHtml(html, HTML_DL);
+
+  it("組（div）と用語・説明、その中の装飾を通す", () => {
+    const html = '<div><dt><strong>a</strong></dt><dd>b<br><a href="/x">c</a></dd><dd><span style="color: #dc2626">d</span></dd></div><div><dt>e</dt></div>';
+    expect(dl(html)).toBe(html);
+  });
+
+  it("dl は外し、閉じ忘れた用語・説明は次の同じ要素の前で閉じる", () => {
+    expect(dl("<dl><div><dt>a<dd>b<dd>c</div></dl>")).toBe("<div><dt>a</dt><dd>b</dd><dd>c</dd></div>");
   });
 });

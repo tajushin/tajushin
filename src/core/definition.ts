@@ -109,7 +109,13 @@ export interface ImageProp extends PropBase {
   accept?: string;
 }
 
-export type PropSpec = StringProp | BooleanProp | UrlProp | NumberProp | EnumProp | RichTextProp | ImageProp;
+/** 色。値は "#rrggbb"（小文字でも大文字でもよい）。インスペクタでは色を選ぶ入力欄にする */
+export interface ColorProp extends PropBase {
+  kind: "color";
+  default: string;
+}
+
+export type PropSpec = StringProp | BooleanProp | UrlProp | NumberProp | EnumProp | RichTextProp | ImageProp | ColorProp;
 
 /** 子の置き場所の定義（CORE_DESIGN.md 3.2） */
 export interface SlotSpec {
@@ -151,6 +157,15 @@ export interface Definition {
    * 1 なら自分の中に自分を置けない。2 なら 1 段だけ置ける。省くと制限しない
    */
   maxNesting?: number;
+  /**
+   * props を prev から next に変えるとき、ほかの props も合わせて変える（種類を変えたら値を写し替えるなど）。
+   * set は一緒に変える props。confirm を返すと、Editor は適用する前に利用者に確かめる（消える内容があるときなど）。
+   * Session.planProps が呼ぶ。合わせて変えるものが無ければ null
+   */
+  adjust?(
+    prev: Readonly<Record<string, Json>>,
+    next: Readonly<Record<string, Json>>,
+  ): { set?: { [key: string]: Json }; confirm?: string } | null;
   /**
    * テンプレート固有ブロックにする。値はそのブロックを持つテンプレートの名前。
    * テンプレート固有ブロックは利用者が追加・削除できない（props の設定と移動はできる）。
@@ -233,6 +248,8 @@ export function checkPropValue(spec: PropSpec, value: Json): string | null {
       return typeof value === "string" ? null : "文字列ではありません";
     case "boolean":
       return typeof value === "boolean" ? null : "真偽値ではありません";
+    case "color":
+      return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? null : "#rrggbb の形の色ではありません";
     case "number":
       if (typeof value !== "number" || !Number.isFinite(value)) return "数値ではありません";
       return value >= spec.min && value <= spec.max ? null : `${spec.min}〜${spec.max} の範囲にありません`;

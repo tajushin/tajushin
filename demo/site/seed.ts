@@ -33,6 +33,27 @@ export function createSeed(registry: Registry, id: RootId): RootSnapshot {
         text: "<p>列の幅は等幅か、列ごとに 1fr・% で指定できます。横と縦の間隔も別々に変えられます。</p>",
       }),
     ]),
+    registry.createNode("demo:heading", { text: "リストの項目もその場で編集できます", level: "h2" }),
+    registry.createNode("demo:list", {
+      items:
+        "<li>Enter で項目を足す</li><li>項目の先頭で Backspace を押すと、前の項目とつながる</li>" +
+        "<li>Alt+↑・Alt+↓ で項目を並べ替える</li>" +
+        "<li>種類を「説明」にすると、“用語＋説明” の説明リストも作成できます</li>",
+    }),
+    registry.createNode("demo:list", {
+      marker: "dl",
+      items: "",
+      layout: "side",
+      entries:
+        "<div><dt>箇条書き・番号付き</dt><dd>項目を並べる。Enter で項目を足す</dd></div>" +
+        "<div><dt>説明</dt><dd>用語と説明の組を並べる</dd><dd>説明は 1 つの用語にいくつでも付けられる</dd></div>",
+    }),
+    registry.createNode("demo:divider"),
+    frameOf(registry, [
+      registry.createNode("demo:text", {
+        text: "<p>枠線の中にはブロックをいくつでも置けます。区切り線と枠線は、線の種類・太さ・色と余白を指定できます。</p>",
+      }),
+    ]),
     registry.createNode("demo:heading", { text: "ディスクロージャーで開け閉めできます", level: "h2" }),
     disclosureOf(
       registry,
@@ -62,6 +83,13 @@ function gridOf(registry: Registry, blocks: Node[]): Node {
     if (block) cell.slots!.content = [block];
   });
   return grid;
+}
+
+/** 中身が blocks の枠線を作る */
+function frameOf(registry: Registry, blocks: Node[]): Node {
+  const frame = registry.createNode("demo:frame", { title: "枠線" });
+  frame.slots!.content = blocks;
+  return frame;
 }
 
 /** 見出しが title で、中身が content のディスクロージャーを作る */

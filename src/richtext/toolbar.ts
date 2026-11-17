@@ -14,12 +14,16 @@ import {
 } from "../renderer/html";
 import {
   canAlign,
+  canMoveItem,
   clearFormatting,
   currentAlign,
   hasFormatting,
+  hasMovableItems,
   linkRange,
   markActive,
   markAt,
+  moveItem,
+  movableLabel,
   setAlign,
   setMark,
 } from "./commands";
@@ -79,6 +83,19 @@ const ALIGN_BUTTONS: { align: TextAlign; title: string; lines: [number, number][
   { align: "right", title: "右詰め (Ctrl+Shift+R)", lines: [[2, 14], [6, 14], [2, 14], [8, 14]] },
 ];
 
+/**
+ * 項目を動かすボタンのアイコン。項目（横棒）と、動く向きの太い矢印。
+ * 上へは横棒の上に上向きの矢印、下へは横棒の下に下向きの矢印
+ */
+const MOVE_ICONS = {
+  up: '<rect x="2" y="11.5" width="12" height="2.75" rx="1.25" fill="currentColor"/><path d="M8 9.25V2.25M4.25 6 8 2.25 11.75 6"/>',
+  down: '<rect x="2" y="1.75" width="12" height="2.75" rx="1.25" fill="currentColor"/><path d="M8 6.75v7M4.25 10 8 13.75 11.75 10"/>',
+};
+
+function moveIcon(dir: keyof typeof MOVE_ICONS): string {
+  return `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">${MOVE_ICONS[dir]}</svg>`;
+}
+
 function alignIcon(lines: [number, number][]): string {
   const d = lines.map(([x1, x2], i) => `M${x1} ${3 + i * 3.5}H${x2}`).join("");
   return `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="${d}" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/></svg>`;
@@ -137,6 +154,10 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
       ? ALIGN_BUTTONS.map((b) => button("align", b.title, alignIcon(b.lines), ` data-align="${b.align}" aria-label="${b.title}"`)).join("")
       : "",
     m.link ? button("link", "リンク (Ctrl+K)", "リンク") : "",
+    hasMovableItems(options.schema)
+      ? button("move move-up", "項目を上へ (Alt+↑)", moveIcon("up"), ' aria-label="項目を上へ"') +
+        button("move move-down", "項目を下へ (Alt+↓)", moveIcon("down"), ' aria-label="項目を下へ"')
+      : "",
     button("clear", "書式を取り消す (Ctrl+\\)", '<span class="glyph clear-glyph">T</span>', ' aria-label="書式を取り消す"'),
   ];
 
@@ -182,6 +203,8 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
   const emButton = $(".em");
   const linkButton = $(".link");
   const clearButton = $(".clear")!;
+  const moveUpButton = $(".move-up");
+  const moveDownButton = $(".move-down");
   const sizeButtons = $$("[data-size]");
   const alignButtons = $$("[data-align]");
   const heightButtons = $$("[data-height]").map((button) => ({
@@ -232,6 +255,8 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
   }
   linkButton?.addEventListener("click", () => toggleLink());
   clearButton.addEventListener("click", () => run(clearFormatting));
+  moveUpButton?.addEventListener("click", () => run(moveItem(-1)));
+  moveDownButton?.addEventListener("click", () => run(moveItem(1)));
 
   // ── 文字の色・背景色 ──
   for (const panel of colorPanels) {
@@ -380,6 +405,17 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
     }
 
     clearButton.disabled = !hasFormatting(state);
+    // 動かすもの（項目・用語・説明）はカーソルの位置で決まるので、説明もそれに合わせる
+    const unit = movableLabel(state) ?? "項目";
+    for (const [button, dir, key, word] of [
+      [moveUpButton, -1, "↑", "上へ"],
+      [moveDownButton, 1, "↓", "下へ"],
+    ] as const) {
+      if (!button) continue;
+      button.disabled = !canMoveItem(state, dir);
+      button.title = `${unit}を${word} (Alt+${key})`;
+      button.setAttribute("aria-label", `${unit}を${word}`);
+    }
 
     if (linkButton) {
       const inLink = linkRange(state) !== null;
@@ -446,7 +482,7 @@ const CSS = `
   button[aria-pressed="true"], button[aria-expanded="true"] { background: #ddf4ff; color: #0969da; }
   button:disabled { color: #8c959f; cursor: default; }
   .strong { font-weight: 700; }
-  .align { display: inline-grid; place-items: center; padding: 0; }
+  .align, .move { display: inline-grid; place-items: center; padding: 0; }
   .em { font-style: italic; font-family: Georgia, serif; }
   .glyph { display: inline-block; padding: 0 3px; font-weight: 600; line-height: 16px; }
   .color-glyph { border-bottom: 3px solid var(--current, currentColor); }

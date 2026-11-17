@@ -7,6 +7,7 @@ import {
   type Node as TjNode,
   type NodeId,
   type BooleanProp,
+  type ColorProp,
   type ImageProp,
   type Json,
   type NumberProp,
@@ -367,7 +368,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    */
   function setProp(id: NodeId, key: string, value: Json, from: "inspector" | "preview" = "inspector"): void {
     const plan = session.planProps(id, { [key]: value });
-    if (plan.ops.length > 1) {
+    if (plan.ops.length > 1 || plan.confirm !== undefined) {
       void reshape(id, key, value, plan);
       return;
     }
@@ -383,16 +384,20 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   }
 
   /**
-   * 子の足し引きを伴う props の変更。消える子に中身があれば、確かめてから適用する。
-   * やめたら、インスペクタを今の値に戻す
+   * 子の足し引きや、ほかの props の写し替え（Definition の adjust）を伴う props の変更。
+   * 消える子に中身があるか、adjust が確かめる文言を返したら、確かめてから適用する。やめたら、インスペクタを今の値に戻す
    */
   async function reshape(id: NodeId, key: string, value: Json, plan: PropsPlan): Promise<void> {
     const lost = plan.dropped.reduce((n, child) => n + blockCount(child), 0);
-    if (lost > 0) {
+    const warnings = [
+      ...(lost > 0 ? [`はみ出すマスに入っている ${lost} 個のブロックが、中身ごと消えます。`] : []),
+      ...(plan.confirm !== undefined ? [plan.confirm] : []),
+    ];
+    if (warnings.length > 0) {
       confirming = true;
       const ok = await confirmDialog({
-        title: "ブロックが消えます",
-        message: `はみ出すマスに入っている ${lost} 個のブロックが、中身ごと消えます（「元に戻す」で戻せます）。`,
+        title: lost > 0 ? "ブロックが消えます" : "内容が消えます",
+        message: `${warnings.join("")}（「元に戻す」で戻せます）`,
         confirmLabel: "消して変える",
         cancelLabel: "やめる",
         danger: true,
@@ -578,19 +583,20 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     if (focusKey !== undefined) controls.get(focusKey)?.focus();
     const visible = isFillChild(node.id) ? null : visibleSiblings(node.id);
     if (visible) {
-      const up = h("button", { type: "button" }, "↑ 上へ");
-      const down = h("button", { type: "button" }, "↓ 下へ");
+      const up = h("button", { type: "button" }, buttonIcon("up"), "上へ");
+      const down = h("button", { type: "button" }, buttonIcon("down"), "下へ");
       up.disabled = visible.index <= 0;
       down.disabled = visible.index >= visible.siblings.length - 1;
       up.addEventListener("click", () => moveBy(node.id, -1));
       down.addEventListener("click", () => moveBy(node.id, 1));
-      const actions = h("div", { class: "actions" }, up, down);
+      const buttons = h("div", { class: "action-buttons" }, up, down);
       if (!isTemplate) {
-        const del = h("button", { type: "button", class: "danger" }, "削除");
+        const del = h("button", { type: "button", class: "danger" }, buttonIcon("delete"), "削除");
         del.addEventListener("click", () => removeNode(node.id));
-        actions.append(del);
+        buttons.append(del);
       }
-      inspector.append(actions);
+      // ブロックそのものの操作（中の文字や項目の操作と見分けるため、見出しを付ける）
+      inspector.append(h("section", { class: "actions" }, h("h2", {}, "ブロック操作"), buttons));
     }
   }
 
@@ -626,6 +632,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   function field(node: TjNode, key: string, spec: PropSpec): HTMLElement {
     if (spec.kind === "image") return imageField(node, key, spec);
     if (spec.kind === "boolean") return booleanField(node, key, spec);
+    if (spec.kind === "color") return colorField(node, key, spec);
     if (spec.kind === "number") return numberField(node, key, spec);
     if (spec.kind === "richText") {
       return h(
@@ -657,6 +664,21 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     control.addEventListener("change", () => session.sealHistory());
     const hint = spec.kind === "string" && spec.inline ? [h("p", { class: "hint" }, "プレビューで直接編集することもできます。")] : [];
     return h("label", { class: "field" }, h("span", {}, spec.label), control, ...hint, ...specHint(spec));
+  }
+
+  /** 色の入力欄。選んでいる間の色は 1 つずつ undo の履歴にまとめ、決めたら区切る */
+  function colorField(node: TjNode, key: string, spec: ColorProp): HTMLElement {
+    const current = node.props[key];
+    const control = h("input", { type: "color" });
+    control.value = typeof current === "string" ? current : spec.default;
+    const output = h("output", {}, control.value);
+    controls.set(key, control);
+    control.addEventListener("input", () => {
+      output.textContent = control.value;
+      setProp(node.id, key, control.value);
+    });
+    control.addEventListener("change", () => session.sealHistory());
+    return h("label", { class: "field" }, h("span", {}, spec.label), h("span", { class: "color-input" }, control, output), ...specHint(spec));
   }
 
   function booleanField(node: TjNode, key: string, spec: BooleanProp): HTMLElement {
@@ -920,6 +942,27 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   updateToolbar();
   renderInspector();
   return { close };
+}
+
+/**
+ * ブロック操作のボタンのアイコン（線の太さと SVG の path）。上へ・下へは太い矢印にし、
+ * リストの項目を動かすボタン（横棒の付いた矢印）と見分けられる形にする。削除はゴミ箱
+ */
+const BUTTON_ICONS = {
+  up: { width: 2.5, path: "M8 13.5V2.75M3.5 7.25 8 2.75l4.5 4.5" },
+  down: { width: 2.5, path: "M8 2.5v10.75M3.5 8.75 8 13.25l4.5-4.5" },
+  delete: {
+    width: 1.75,
+    path: "M2.5 4.25h11M6 4.25V2.75a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 .75.75v1.5M4 4.25l.65 8.9A1.5 1.5 0 0 0 6.15 14.5h3.7a1.5 1.5 0 0 0 1.5-1.35L12 4.25M6.75 7v4.5M9.25 7v4.5",
+  },
+};
+
+/** ブロック操作のボタンのアイコン。固定の SVG なので innerHTML で入れる */
+function buttonIcon(name: keyof typeof BUTTON_ICONS): HTMLElement {
+  const { width, path } = BUTTON_ICONS[name];
+  const icon = h("span", { class: "button-icon" });
+  icon.innerHTML = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+  return icon;
 }
 
 /** ブロックを置く場所（insert の parent・slot・after） */

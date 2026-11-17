@@ -4,7 +4,9 @@ import { escapeHtml } from "./html";
 export {
   HIGHLIGHT_HEIGHTS,
   HTML_BLOCK,
+  HTML_DL,
   HTML_INLINE,
+  HTML_LIST,
   TEXT_ALIGNS,
   TEXT_SIZES,
   escapeHtml,

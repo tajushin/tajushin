@@ -4,14 +4,33 @@ import { keymap } from "prosemirror-keymap";
 import { EditorState, Plugin, TextSelection, type Command } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import type { InlineEditor, InlineEditorOptions, InlineEditorPlugin } from "../preview/inline";
-import { canAlign, clearFormatting, formatMarks, insertHardBreak, setAlign, splitKeepingAlign } from "./commands";
-import { htmlBlockFormat, htmlInlineFormat, plainTextFormat, type TextFormat } from "./schema";
+import {
+  canAlign,
+  clearFormatting,
+  formatMarks,
+  dlBackspace,
+  dlEnter,
+  hasMovableItems,
+  insertHardBreak,
+  moveItem,
+  setAlign,
+  splitKeepingAlign,
+} from "./commands";
+import { htmlBlockFormat, htmlDlFormat, htmlInlineFormat, htmlListFormat, plainTextFormat, type TextFormat } from "./schema";
 import { createToolbar, type ColorChoice, type Toolbar } from "./toolbar";
 
 // リッチテキストを ProseMirror でその場で編集する Part 編集 UI（CORE_DESIGN.md 13 章）。
-// 形式（html-block・html-inline・text）の中身は schema.ts を参照
+// 形式（html-block・html-inline・html-list・html-dl・text）の中身は schema.ts を参照
 
-export { cssColorToHex, htmlBlockFormat, htmlInlineFormat, plainTextFormat, type TextFormat } from "./schema";
+export {
+  cssColorToHex,
+  htmlBlockFormat,
+  htmlDlFormat,
+  htmlInlineFormat,
+  htmlListFormat,
+  plainTextFormat,
+  type TextFormat,
+} from "./schema";
 export type { ColorChoice } from "./toolbar";
 
 /** 文字の色の基本色 */
@@ -66,6 +85,25 @@ export function createHtmlInlineEditor(options: RichTextEditorOptions = {}): Inl
 }
 
 /**
+ * "html-list" 形式（リストの項目の並び）を編集するプラグイン。項目の中は html-block の段落と同じ装飾を付けられる。
+ * Enter で項目を分け（足し）、項目の先頭の Backspace で前の項目とつなぐ（空の項目は消える）。
+ * Alt+↑・Alt+↓ とツールバーのボタンで、項目を並べ替える。Shift+Enter で項目の中で改行する
+ */
+export function createHtmlListEditor(options: RichTextEditorOptions = {}): InlineEditorPlugin {
+  return createEditorPlugin(htmlListFormat, { placeholder: "項目を入力", ...options });
+}
+
+/**
+ * "html-dl" 形式（説明リストの、用語と説明の組の並び）を編集するプラグイン。用語・説明の中は html-block の段落と同じ装飾を付けられる。
+ * 用語で Enter を押すと説明へ移り（無ければ足し）、説明で Enter を押すと説明を足す。空の説明で Enter を押すと次の組を足す。
+ * 空の用語の先頭で Backspace を押すと組ごと消える。Alt+↑・Alt+↓ とツールバーのボタンで、用語にカーソルがあれば組ごと、
+ * 説明にカーソルがあれば同じ組の中で並べ替える。用語が空の組は、編集を終えると消える
+ */
+export function createHtmlDlEditor(options: RichTextEditorOptions = {}): InlineEditorPlugin {
+  return createEditorPlugin(htmlDlFormat, options);
+}
+
+/**
  * 装飾の無い文字列（string の props で inline: true のもの。ボタンのラベルなど）を編集するプラグイン。
  * 1 行で、Enter で編集を終える
  */
@@ -73,9 +111,15 @@ export function createPlainTextEditor(options: Pick<RichTextEditorOptions, "plac
   return createEditorPlugin(plainTextFormat, { placeholder: "文字を入力", ...options });
 }
 
-/** 上の 3 つをまとめて作る。案内はそれぞれの既定のものにする */
+/** 上の 5 つをまとめて作る。案内はそれぞれの既定のものにする */
 export function createRichTextEditors(options: Omit<RichTextEditorOptions, "placeholder"> = {}): InlineEditorPlugin[] {
-  return [createHtmlBlockEditor(options), createHtmlInlineEditor(options), createPlainTextEditor()];
+  return [
+    createHtmlBlockEditor(options),
+    createHtmlInlineEditor(options),
+    createHtmlListEditor(options),
+    createHtmlDlEditor(options),
+    createPlainTextEditor(),
+  ];
 }
 
 function createEditorPlugin(format: TextFormat, options: RichTextEditorOptions): InlineEditorPlugin {
@@ -140,15 +184,24 @@ function mountEditor(
     keys["Shift-Mod-e"] = setAlign("center");
     keys["Shift-Mod-r"] = setAlign("right");
   }
+  if (hasMovableItems(schema)) {
+    keys["Alt-ArrowUp"] = moveItem(-1);
+    keys["Alt-ArrowDown"] = moveItem(1);
+  }
   const enterKeys = { split: splitKeepingAlign, break: insertHardBreak, exit };
   keys.Enter = enterKeys[format.enter];
   keys["Shift-Enter"] = enterKeys[format.shiftEnter];
+  // 説明リストは、用語と説明で Enter・Backspace の動きを変える（決まらないときは既定の動き）
+  if (schema.nodes.term) {
+    keys.Enter = dlEnter;
+    keys.Backspace = dlBackspace;
+  }
 
   const plugins = [
     history(),
     keymap(keys),
     keymap(baseKeymap),
-    placeholderPlugin(settings.placeholder),
+    placeholderPlugin(settings.placeholder, format.placeholders),
     ...(toolbar ? [new Plugin({ view: () => ({ update: () => toolbar.update() }) })] : []),
   ];
 
@@ -220,7 +273,7 @@ function mountEditor(
   };
 }
 
-function placeholderPlugin(text: string): Plugin {
+function placeholderPlugin(text: string, placeholders: Readonly<Record<string, string>> | undefined): Plugin {
   return new Plugin({
     props: {
       // 段落の無い形式では、編集している要素そのものに案内を出す
@@ -229,6 +282,18 @@ function placeholderPlugin(text: string): Plugin {
       },
       decorations(state) {
         if (state.doc.isTextblock) return null;
+        // ノードごとの案内（説明リストの用語・説明）。空のものすべてに出す
+        if (placeholders) {
+          const found: Decoration[] = [];
+          state.doc.descendants((node, pos) => {
+            const label = placeholders[node.type.name];
+            if (label !== undefined && node.content.size === 0) {
+              found.push(Decoration.node(pos, pos + node.nodeSize, { class: "tj-placeholder", "data-placeholder": label }));
+            }
+            return !node.isTextblock;
+          });
+          return DecorationSet.create(state.doc, found);
+        }
         const first = state.doc.firstChild;
         if (state.doc.childCount !== 1 || !first || first.content.size !== 0) return null;
         return DecorationSet.create(state.doc, [
@@ -241,13 +306,17 @@ function placeholderPlugin(text: string): Plugin {
 
 const STYLE_ID = "tajushin-richtext-style";
 
-/** ProseMirror が要る最小限の CSS を、編集する文書に一度だけ足す（prosemirror-view/style/prosemirror.css から） */
+/**
+ * ProseMirror が要る最小限の CSS を、編集する文書に一度だけ足す（prosemirror-view/style/prosemirror.css から）。
+ * 編集する要素そのものに掛かる指定は :where() で詳細度を 0 にし、サイトの CSS（線に重ねる見出しの position: absolute など）を
+ * 上書きしない（編集を始めたとたんに要素の位置が変わらないように）
+ */
 function injectStyle(doc: Document): void {
   if (doc.getElementById(STYLE_ID)) return;
   const style = doc.createElement("style");
   style.id = STYLE_ID;
   style.textContent = `
-    .ProseMirror[data-tj-editing] {
+    :where(.ProseMirror[data-tj-editing]) {
       position: relative;
       word-wrap: break-word;
       white-space: pre-wrap;

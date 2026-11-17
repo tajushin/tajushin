@@ -1,6 +1,7 @@
 export type { Json, Node, NodeId, RootId, RootSnapshot, TypeName } from "./types";
 export type {
   BooleanProp,
+  ColorProp,
   Definition,
   EnumOption,
   EnumProp,

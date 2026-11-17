@@ -392,9 +392,10 @@ button.disclosure__toggle:focus-visible {
   transition: transform var(--disclosure-duration) ease, margin var(--disclosure-duration) ease;
 }
 
+/* 開くときは右回り（時計回り）、閉じるときは左回りに半回転する */
 .disclosure--open > .disclosure__heading .disclosure__icon {
   margin-top: 4px;
-  transform: rotate(-135deg);
+  transform: rotate(225deg);
 }
 
 .disclosure__panel {
@@ -442,6 +443,187 @@ button.disclosure__toggle:focus-visible {
   padding: 16px;
   border: 2px dashed var(--site-line);
   border-radius: 8px;
+  color: var(--site-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* リスト。項目の間を少し空ける */
+.list {
+  margin: 0 0 1.5em;
+  padding-left: 1.5em;
+}
+
+.list li + li {
+  margin-top: 0.25em;
+}
+
+/* 編集時だけ出る、空のリストの目印（その場で編集を始めると項目が入って消える） */
+.list--empty:empty::before {
+  content: "（空のリスト）";
+  color: var(--site-muted);
+  font-style: italic;
+}
+
+/* 説明リスト。組（div）ごとに、用語（dt）と説明（dd）を並べる */
+.list--dl {
+  padding-left: 0;
+}
+
+.list--dl > div + div {
+  margin-top: 0.75em;
+}
+
+.list--dl dt {
+  font-weight: 700;
+}
+
+.list--dl dd {
+  margin: 0;
+}
+
+.list--dl dd + dd {
+  margin-top: 0.25em;
+}
+
+/* 用語の下に説明（説明を字下げする） */
+.list--stacked dd {
+  padding-left: 1.5em;
+}
+
+/* 用語の横に説明。組を 2 列のグリッドにし、用語を左の列の 1 行目、説明を右の列に順に並べる */
+.list--side > div {
+  display: grid;
+  grid-template-columns: var(--term-width, 30%) minmax(0, 1fr);
+  column-gap: 1em;
+}
+
+.list--side dt {
+  grid-column: 1;
+}
+
+.list--side dd {
+  grid-column: 2;
+}
+
+.list--side dd + dd {
+  margin-top: 0;
+  padding-top: 0.25em;
+}
+
+/* 狭い画面では、用語の下に説明を並べる */
+@media (max-width: 600px) {
+  .list--side > div {
+    display: block;
+  }
+
+  .list--side dd {
+    padding-left: 1.5em;
+  }
+}
+
+/*
+ * 区切り線と枠線。線の種類・太さ・色と余白は、Renderer が style の変数（--divider-*・--frame-*）で渡す。
+ * サイトはこのクラスに装飾を足したり、変数を上書きしたりして使う
+ */
+.divider {
+  margin: var(--divider-margin-top, 32px) 0 var(--divider-margin-bottom, 32px);
+  border: 0;
+  border-top: var(--divider-width, 1px) var(--divider-style, solid) var(--divider-color, var(--site-line));
+}
+
+/* 見出しがあるときと編集時は、上下の余白を包む要素の padding にする（編集時は余白をクリックしても選べるように） */
+.divider-box {
+  position: relative;
+  padding: var(--divider-margin-top, 32px) 0 var(--divider-margin-bottom, 32px);
+}
+
+.divider-box > .divider {
+  margin: 0;
+}
+
+.frame {
+  margin: 0 0 1.5em;
+  padding: var(--frame-padding, 24px);
+  border: var(--frame-width, 1px) var(--frame-style, solid) var(--frame-color, var(--site-line));
+  border-radius: var(--frame-radius, 0);
+}
+
+/* 枠の中のブロックの上下の余白は、内側の余白に任せる（見出しは線の上に重ねるので数えない） */
+.frame > :first-child,
+.frame > .line-title:first-child + * {
+  margin-top: 0;
+}
+
+.frame > :last-child,
+.frame .text p:last-child {
+  margin-bottom: 0;
+}
+
+.frame {
+  position: relative;
+}
+
+.frame--titled {
+  margin-top: 0.8em;
+}
+
+/*
+ * 線に重ねる見出し（区切り線・枠線で共通）。背景色で線を切る（fieldset の legend のような見た目）。
+ * 縦の位置は --line-title-top（線の太さの中心）で、各ブロックが決める。
+ * 横の位置（左・中央・右）は、最初の行の揃え（html-inline の行の span の text-align）で決める。
+ * 左右は、枠線も区切り線も線の端から 1em 内側（--line-title-inset は、置く要素の内側の端からの距離）
+ */
+.line-title {
+  position: absolute;
+  top: var(--line-title-top, 0);
+  left: var(--line-title-inset, 1em);
+  max-width: calc(100% - 2 * var(--line-title-inset, 1em));
+  padding: 0 0.5em;
+  font-weight: 700;
+  line-height: 1.4;
+  transform: translateY(-50%);
+}
+
+.line-title:has(> [style*="text-align: center"]:first-child) {
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.line-title:has(> [style*="text-align: right"]:first-child) {
+  left: auto;
+  right: var(--line-title-inset, 1em);
+}
+
+/* 枠線の見出しは、上の線（border）の太さの中心に置く。左右は内側の端から測るので、線の太さを引く */
+.frame__title {
+  --line-title-top: calc(var(--frame-width, 1px) / -2);
+  --line-title-inset: calc(1em - var(--frame-width, 1px));
+  background: var(--frame-title-background, var(--site-bg));
+}
+
+/* 区切り線の見出しは、上の余白の下の、線の太さの中心に置く */
+.divider__title {
+  --line-title-top: calc(var(--divider-margin-top, 32px) + var(--divider-width, 1px) / 2);
+  background: var(--divider-title-background, var(--site-bg));
+}
+
+/* 見出しが中身に重ならないよう、上の余白を見出しの半分だけ足す */
+.frame--titled {
+  padding-top: calc(var(--frame-padding, 24px) + 0.35em);
+}
+
+/* 編集時だけ出る、空の見出しの目印（選んだ枠線・区切り線でクリックすると書ける） */
+.line-title--empty:empty::before {
+  content: "（見出しなし）";
+  color: var(--site-muted);
+  font-style: italic;
+  font-weight: normal;
+}
+
+/* 編集時だけ出る、空の枠の目印 */
+.frame__empty {
+  margin: 0;
   color: var(--site-muted);
   font-size: 13px;
   text-align: center;

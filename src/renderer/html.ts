@@ -114,6 +114,16 @@ const HIGHLIGHT_STYLE = {
   },
 };
 
+/** 段落・項目の中の span の装飾（文字の色・大きさ・背景色） */
+const DECORATION_STYLE: Readonly<Record<string, (value: string) => string | null>> = {
+  ...COLOR_STYLE,
+  "font-size": (value) => {
+    const size = parseTextSize(value);
+    return size && TEXT_SIZES[size];
+  },
+  ...HIGHLIGHT_STYLE,
+};
+
 /**
  * リッチテキストの形式 "html-block" で残すもの。段落（p）の並びで、段落ごとに行の揃え（p の text-align）を持てる。
  * 段落の中に改行・太字・斜体・リンクと、span の style による文字の大きさ・色・背景色を持てる。
@@ -130,14 +140,7 @@ export const HTML_BLOCK: HtmlAllowList = {
   },
   styles: {
     p: ALIGN_STYLE,
-    span: {
-      ...COLOR_STYLE,
-      "font-size": (value) => {
-        const size = parseTextSize(value);
-        return size && TEXT_SIZES[size];
-      },
-      ...HIGHLIGHT_STYLE,
-    },
+    span: DECORATION_STYLE,
   },
 };
 
@@ -163,7 +166,55 @@ export const HTML_INLINE: HtmlAllowList = {
   },
 };
 
+/**
+ * リッチテキストの形式 "html-list" で残すもの。リストの項目（li）の並びで、項目ごとに行の揃え（li の text-align）を持てる。
+ * 項目の中は html-block の段落と同じく、改行・太字・斜体・リンクと、span の style による文字の大きさ・色・背景色を持てる。
+ * 値は項目だけで、ul・ol は Renderer が包む
+ */
+export const HTML_LIST: HtmlAllowList = {
+  tags: {
+    li: ["style"],
+    br: [],
+    strong: [],
+    em: [],
+    a: ["href"],
+    span: ["style"],
+  },
+  styles: {
+    li: ALIGN_STYLE,
+    span: DECORATION_STYLE,
+  },
+};
+
+/**
+ * リッチテキストの形式 "html-dl" で残すもの。用語（dt）と説明（dd）の組を div で包んだものの並び。
+ * 用語・説明の中は html-block の段落と同じく、改行・太字・斜体・リンクと、span の style による文字の大きさ・色・背景色を持てる。
+ * 値は組だけで、dl は Renderer が包む
+ */
+export const HTML_DL: HtmlAllowList = {
+  tags: {
+    div: [],
+    dt: [],
+    dd: [],
+    br: [],
+    strong: [],
+    em: [],
+    a: ["href"],
+    span: ["style"],
+  },
+  styles: {
+    span: DECORATION_STYLE,
+  },
+};
+
 const VOID_TAGS = new Set(["br", "hr", "img", "wbr"]);
+/** 開くときに、先に閉じる要素（段落の中に段落、用語の中に説明は入れられない。ブラウザの解釈と揃える） */
+const AUTO_CLOSE_TAGS: Readonly<Record<string, readonly string[]>> = {
+  p: ["p"],
+  li: ["li"],
+  dt: ["dt", "dd"],
+  dd: ["dt", "dd"],
+};
 /** 許さないとき、タグだけでなく中身も捨てる要素 */
 const DROP_CONTENT_TAGS = new Set([
   "script", "style", "template", "textarea", "title", "iframe", "object", "noscript", "noembed", "noframes", "xmp",
@@ -200,8 +251,9 @@ export function sanitizeHtml(html: string, allow: HtmlAllowList): string {
         }
         continue;
       }
-      // 段落の中に段落は入れられないので、開いている p を先に閉じる（ブラウザの解釈と揃える）
-      if (name === "p" && open.includes("p")) out += closeUntil(open, "p");
+      // 段落の中に段落（項目の中に項目）は入れられないので、開いているものを先に閉じる（ブラウザの解釈と揃える）
+      const closing = open.findLast((tag) => AUTO_CLOSE_TAGS[name]?.includes(tag));
+      if (closing !== undefined) out += closeUntil(open, closing);
       out += `<${name}${sanitizeAttributes(attrs ?? "", allowed, allow.styles?.[name] ?? {})}>`;
       if (!VOID_TAGS.has(name)) open.push(name);
     } else if (closeName !== undefined) {

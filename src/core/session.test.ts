@@ -539,3 +539,64 @@ describe("真偽値の props と数値の toggle", () => {
     expect(() => def({ width: { ...width, select: true }, fr })).toThrow("toggle");
   });
 });
+
+describe("adjust（ほかの props も合わせて変える）", () => {
+  const kind = defineType({
+    type: "t:kind",
+    version: 1,
+    groups: ["block"],
+    props: {
+      mode: {
+        kind: "enum",
+        label: "種類",
+        options: [
+          { value: "a", label: "A" },
+          { value: "b", label: "B" },
+        ],
+        default: "a",
+      },
+      a: { kind: "string", label: "A の値", default: "" },
+      b: { kind: "string", label: "B の値", default: "" },
+    },
+    slots: {},
+    editor: { label: "種類" },
+    // 種類を変えたら値を写し、B から A へは確かめる
+    adjust: (prev, next) =>
+      prev.mode === next.mode
+        ? null
+        : next.mode === "b"
+          ? { set: { b: String(prev.a), a: "" } }
+          : { set: { a: String(prev.b), b: "" }, confirm: "B の値が移ります" },
+  });
+  const reg = new Registry([page, kind]);
+  const openKind = () => open([{ ...reg.createNode("t:kind", { a: "x" }), id: "k" }], reg);
+
+  it("一緒に変える props を同じ setProps に入れ、undo 1 回で戻る", () => {
+    const s = openKind();
+    const plan = s.planProps("k", { mode: "b" });
+    expect(plan.ops).toEqual([{ op: "setProps", id: "k", set: { mode: "b", b: "x", a: "" } }]);
+    expect(plan.confirm).toBeUndefined();
+    s.apply({ ops: plan.ops });
+    expect(s.get("k")!.props).toMatchObject({ mode: "b", a: "", b: "x" });
+    s.undo();
+    expect(s.get("k")!.props).toMatchObject({ mode: "a", a: "x", b: "" });
+  });
+
+  it("確かめる文言を返し、関係の無い props の変更では呼ばれても何も足さない", () => {
+    const s = openKind();
+    s.apply({ ops: s.planProps("k", { mode: "b" }).ops });
+    expect(s.planProps("k", { mode: "a" }).confirm).toBe("B の値が移ります");
+    expect(s.planProps("k", { a: "y" }).ops).toEqual([{ op: "setProps", id: "k", set: { a: "y" } }]);
+  });
+});
+
+describe("色の props", () => {
+  const color = { kind: "color", label: "色", default: "#e6e2da" } as const;
+
+  it("#rrggbb の形だけを受ける", () => {
+    expect(checkPropValue(color, "#E6e2DA")).toBeNull();
+    expect(checkPropValue(color, "#fff")).not.toBeNull();
+    expect(checkPropValue(color, "red")).not.toBeNull();
+    expect(checkPropValue(color, 0)).not.toBeNull();
+  });
+});
