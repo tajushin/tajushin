@@ -33,6 +33,21 @@ export function createSeed(registry: Registry, id: RootId): RootSnapshot {
         text: "<p>列の幅は等幅か、列ごとに 1fr・% で指定できます。横と縦の間隔も別々に変えられます。</p>",
       }),
     ]),
+    registry.createNode("demo:heading", { text: "ディスクロージャーで開け閉めできます", level: "h2" }),
+    disclosureOf(
+      registry,
+      "ディスクロージャーとは？",
+      registry.createNode("demo:text", {
+        text: "<p>見出しのボタンで中身を開け閉めするブロックです。中身にはブロックを 1 つ置けます（グリッドを置けば複数並べられます）。</p>",
+      }),
+    ),
+    disclosureOf(
+      registry,
+      "公開ページでの初めの状態は？",
+      registry.createNode("demo:text", {
+        text: "<p>閉じているか開いているかを選べます。編集画面では、中身を編集できるよう常に開いて表示します。</p>",
+      }),
+    ),
   );
   const snapshot: RootSnapshot = { format: "tajushin/1", id, kind: "page", revision: 0, node: page };
   addTemplateBlocks(registry, snapshot);
@@ -47,6 +62,13 @@ function gridOf(registry: Registry, blocks: Node[]): Node {
     if (block) cell.slots!.content = [block];
   });
   return grid;
+}
+
+/** 見出しが title で、中身が content のディスクロージャーを作る */
+function disclosureOf(registry: Registry, title: string, content: Node): Node {
+  const disclosure = registry.createNode("demo:disclosure", { title });
+  disclosure.slots!.content = [content];
+  return disclosure;
 }
 
 // #region addTemplateBlocks

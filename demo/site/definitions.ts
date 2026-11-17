@@ -1,7 +1,7 @@
 import { Registry, defineType, type Json, type PropSpec } from "tajushin/core";
 import { templateBlocks } from "./template-blocks";
 
-// サイトが用意する Definition。極小構成なのでページ・見出し・テキスト・ボタン・画像・グリッド（とそのマス）と、
+// サイトが用意する Definition。極小構成なのでページ・見出し・テキスト・ボタン・画像・グリッド（とそのマス）・ディスクロージャーと、
 // テンプレート固有ブロック（template-blocks.ts）だけ
 
 export const page = defineType({
@@ -197,4 +197,40 @@ export const gridCell = defineType({
 });
 // #endregion grid
 
-export const registry = new Registry([page, heading, text, button, image, grid, gridCell, ...templateBlocks]);
+// #region disclosure
+/**
+ * ディスクロージャー。見出しの中の開閉ボタンで、中身（ブロック 1 つ）を開け閉めする。
+ * 開閉は公開ページのスクリプト（disclosure.ts）が行い、アニメーションは CSS の grid-template-rows（0fr ↔ 1fr）で付ける
+ */
+export const disclosure = defineType({
+  type: "demo:disclosure",
+  version: 1,
+  groups: ["block"],
+  props: {
+    // 改行・太字・斜体・色・背景色を持てる HTML（リンクは無い。ボタンの中に置くため）。プレビューで直接編集する
+    title: { kind: "richText", format: "html-inline", label: "見出し", default: "見出し" },
+    level: {
+      kind: "enum",
+      label: "見出しのレベル",
+      options: [2, 3, 4, 5, 6].map((n) => ({ value: `h${n}`, label: `H${n}` })),
+      default: "h3",
+    },
+    initial: {
+      kind: "enum",
+      label: "公開ページでの初めの状態",
+      options: [
+        { value: "closed", label: "閉じている" },
+        { value: "open", label: "開いている" },
+      ],
+      default: "closed",
+      hint: "編集画面では、中身を編集できるよう常に開いて表示します。",
+    },
+  },
+  slots: {
+    content: { kind: "blocks", accept: { groups: ["block"] }, max: 1, label: "中身" },
+  },
+  editor: { label: "ディスクロージャー" },
+});
+// #endregion disclosure
+
+export const registry = new Registry([page, heading, text, button, image, grid, gridCell, disclosure, ...templateBlocks]);

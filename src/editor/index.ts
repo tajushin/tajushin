@@ -252,14 +252,19 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   /**
    * 置き場所を探す。見つからなければ理由を返す。次の順に探す:
-   * 1. 選択中のブロックの後ろ
-   * 2. 選択中の Node の中の、空きのある置き場所（空いたマスなど）
-   * 3. 祖先のブロックの後ろ（近い順。マスの中のブロックを選んでいたら、そのグリッドの後ろ）
-   * 4. ルートの末尾
+   * 1. 選択中の Node が空の入れ物（中身の無いディスクロージャーなど）なら、その中
+   * 2. 選択中のブロックの後ろ
+   * 3. 選択中の Node の中の、空きのある置き場所（空いたマスなど）
+   * 4. 祖先のブロックの後ろ（近い順。マスの中のブロックを選んでいたら、そのグリッドの後ろ）
+   * 5. ルートの末尾
    */
   function findInsertTarget(type: TypeName): InsertTarget | string {
     const selected = selectedId !== null ? session.get(selectedId) : undefined;
     if (selected) {
+      if (hasEmptyBlocksSlot(selected)) {
+        const inside = insideTarget(selected, type);
+        if (inside) return inside;
+      }
       const after = afterTarget(selected.id, type);
       if (after) return after;
       const inside = insideTarget(selected, type);
@@ -293,6 +298,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       return reason ?? { parent: node.id, slot, after: children.at(-1)?.id ?? null };
     }
     return null;
+  }
+
+  /** node が、まだ何も置いていない blocks の Slot を持つか */
+  function hasEmptyBlocksSlot(node: TjNode): boolean {
+    const def = registry.get(node.type);
+    return Object.entries(def?.slots ?? {}).some(([slot, spec]) => spec.kind === "blocks" && (node.slots?.[slot]?.length ?? 0) === 0);
   }
 
   /** id の Node が blocks の Slot にあるか（利用者が並べ替え・削除できるか）。マスなどの Part は false */

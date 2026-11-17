@@ -326,3 +326,123 @@ body {
     display: none;
   }
 }
+
+/*
+ * ディスクロージャー。開閉は disclosure--open の有無で、中身（panel）の grid-template-rows を 0fr ↔ 1fr に切り替えて動かす。
+ * 閉じている間は visibility: hidden にして、中身にフォーカス・読み上げが届かないようにする（閉じるときは動き終わってから隠す）。
+ * 入れ子のディスクロージャーに効かないよう、状態は子の結合子（>）で見る。
+ * デモは並べ替え（moveAnimation: "always"）と同じく、OS でアニメーションを減らす設定にしていても動かす。
+ * 設定に従わせるなら、@media (prefers-reduced-motion: reduce) の中で --disclosure-duration を 0s にする
+ */
+.disclosure {
+  --disclosure-duration: 0.3s;
+  margin: 0 0 1.5em;
+  border-block: 1px solid var(--site-line);
+}
+
+.disclosure + .disclosure {
+  margin-top: -1.5em;
+  border-top: 0;
+}
+
+.disclosure__heading {
+  margin: 0;
+  font-size: 1.0625em;
+  line-height: 1.5;
+}
+
+.disclosure__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.disclosure__toggle {
+  cursor: pointer;
+}
+
+/* 見出しの文字は、開閉の印を除いた幅いっぱいに広げる（文字の幅に縮むと、行ごとの中央・右の揃えが効かない） */
+.disclosure__title {
+  flex: 1;
+  min-width: 0;
+}
+
+button.disclosure__toggle:focus-visible {
+  outline: 2px solid var(--site-accent);
+  outline-offset: 2px;
+}
+
+/* 開閉の印（下向きの山形。開くと上向き） */
+.disclosure__icon {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: -4px 4px 0;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform var(--disclosure-duration) ease, margin var(--disclosure-duration) ease;
+}
+
+.disclosure--open > .disclosure__heading .disclosure__icon {
+  margin-top: 4px;
+  transform: rotate(-135deg);
+}
+
+.disclosure__panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--disclosure-duration) ease,
+    visibility 0s linear var(--disclosure-duration);
+}
+
+.disclosure--open > .disclosure__panel {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition:
+    grid-template-rows var(--disclosure-duration) ease,
+    visibility 0s linear 0s;
+}
+
+/* 0fr の行に収まるよう、最小の高さを 0 にしてはみ出しを切り取る。余白は inner の中（body）に置く */
+.disclosure__inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.disclosure__body {
+  padding: 0 4px 18px;
+}
+
+.disclosure__body > :last-child,
+.disclosure__body .text p:last-child {
+  margin-bottom: 0;
+}
+
+/* 編集時だけ出る、空の見出しと空の中身の目印 */
+.disclosure__title--empty:empty::before {
+  content: "（空の見出し）";
+  color: var(--site-muted);
+  font-style: italic;
+  font-weight: normal;
+}
+
+.disclosure__empty {
+  margin: 0;
+  padding: 16px;
+  border: 2px dashed var(--site-line);
+  border-radius: 8px;
+  color: var(--site-muted);
+  font-size: 13px;
+  text-align: center;
+}

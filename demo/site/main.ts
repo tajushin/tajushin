@@ -4,6 +4,7 @@ import { resolve, type RootSnapshot } from "tajushin/core";
 import type { PreviewSource } from "tajushin/editor";
 import { createLocalStorageAdapter } from "tajushin/storage";
 import { registry } from "./definitions";
+import { enableDisclosures } from "./disclosure";
 import { clearMedia, createMediaDriver, startMediaServer } from "./media";
 import { renderer as initialRenderer } from "./renderer";
 import { addTemplateBlocks, createSeed } from "./seed";
@@ -153,6 +154,7 @@ if (isPreview) {
     console.warn("画像を返す Service Worker を起動できませんでした", err);
   }
   await renderPage();
+  enableDisclosures(content); // ディスクロージャーの開閉。描き直しても効く
   for (const button of document.querySelectorAll<HTMLButtonElement>("#tajushin-edit [data-preview]")) {
     button.addEventListener("click", () => void openEditor(button.dataset.preview as PreviewMode));
   }

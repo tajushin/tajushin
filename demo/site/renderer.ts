@@ -93,11 +93,48 @@ export const renderer = createHtmlRenderer({
   },
   // #endregion grid
 
+  // #region disclosure
+  "demo:disclosure": ({ node, props, slots, ctx }) => {
+    const level = DISCLOSURE_LEVELS.has(propString(props.level)) ? propString(props.level) : "h3";
+    const title = sanitizeHtml(propString(props.title), HTML_INLINE);
+    const empty = isEmpty(title);
+    const icon = `<span class="disclosure__icon" aria-hidden="true"></span>`;
+    const content = slots.content ?? "";
+    // 中身。外側（panel）の grid-template-rows を 0fr ↔ 1fr で切り替え、内側（inner）を overflow: hidden で切り取る
+    const panel = (attrs: string, body: string) =>
+      `<div class="disclosure__panel"${attrs}><div class="disclosure__inner"><div class="disclosure__body">${body}</div></div></div>`;
+
+    if (ctx.mode === "edit") {
+      // 編集時は常に開き、見出しはボタンにしない（ボタンの中ではその場で編集できない。クリックは選択に使う）
+      const titleClass = `disclosure__title${empty ? " disclosure__title--empty" : ""}`;
+      const body = (node.slots.content ?? []).length > 0 ? content : `<p class="disclosure__empty">中身なし</p>`;
+      return (
+        `<div class="disclosure disclosure--open">` +
+        `<${level} class="disclosure__heading"><span class="disclosure__toggle">` +
+        `<span class="${titleClass}"${editableProp(ctx, "title")}>${empty ? "" : title}</span>${icon}</span></${level}>` +
+        panel("", body) +
+        `</div>`
+      );
+    }
+    const open = propString(props.initial) === "open";
+    const id = escapeHtml(`disclosure-${node.key}`);
+    return (
+      `<div class="disclosure${open ? " disclosure--open" : ""}">` +
+      `<${level} class="disclosure__heading">` +
+      `<button type="button" class="disclosure__toggle" aria-expanded="${open}" aria-controls="${id}">` +
+      `<span class="disclosure__title">${title}</span>${icon}</button></${level}>` +
+      panel(` id="${id}"`, content) +
+      `</div>`
+    );
+  },
+  // #endregion disclosure
+
   // テンプレート固有ブロック（そのテンプレートで開いたときだけ描かれる）
   ...templateBlockComponents,
 });
 
 const HEADING_LEVELS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
+const DISCLOSURE_LEVELS = new Set(["h2", "h3", "h4", "h5", "h6"]);
 
 /**
  * グリッドの grid-template-columns。列ごとに、1fr にした列は残りを分ける幅、そうでない列は % の幅にする（どれも 1fr なら等幅）。

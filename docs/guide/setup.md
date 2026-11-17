@@ -413,6 +413,14 @@ document.querySelector("#content")!.innerHTML = await renderer.renderToString(re
 
 `renderToString` は文字列を返すので、サーバで描く（SSR）こともできる。
 
+開閉のような動きのあるブロックは、描いた HTML に動きを付けるスクリプトをサイトが用意する。
+Renderer は HTML の文字列を返すだけなので、描いた要素に直接ではなく、描く場所でイベントを受ける（描き直しても効く）。
+デモのディスクロージャーは、公開モードでは開閉のボタンを描き、`enableDisclosures` がボタンの `aria-expanded` と
+`disclosure--open` を切り替え、`site.css` がそれに合わせて中身の `grid-template-rows` を `0fr` ↔ `1fr` に動かす。
+プレビュー（編集モード）ではクリックがブロックの選択に使われるので、編集モードでは開いた状態で描く。
+
+<<< @/../demo/site/disclosure.ts
+
 ## Editor を開く
 
 管理画面の「編集」のボタンなどから `mountEditor` を呼ぶ。Editor は渡した要素の中に Shadow DOM を作り、
