@@ -90,12 +90,29 @@ export const registry = new Registry([page, button /* , heading, text */]);
 | `color` | `#rrggbb` の色 | 色を選ぶ入力欄と、今の色の値 | なし |
 | `image` | 画像の URL（空文字は画像なし） | サムネイルと「画像を選ぶ…」「外す」（`accept` で選べる種類を変えられる） | なし |
 
-どの `kind` にも、次の 2 つを付けられる。
+どの `kind` にも、次の 3 つを付けられる。
 
 | キー | 意味 |
 | --- | --- |
 | `hint` | インスペクタで入力欄の下に出す説明 |
 | `visibleWhen` | 入力欄を出す条件。キーはほかの props で、`{ in: [値, …] }`（どれかに等しい）・`{ min: 数 }`（数値でそれ以上）を書く。すべて満たすときだけ出す。隠れている間も値は残る |
+| `group` | インスペクタでまとめて出す組の名前（「余白」など）。組でない props の後ろに、組の名前の見出しを付けて並べる |
+
+数値の props には、値が無くてよいこと（`optional: true`）と、そのときに使う値（`inherit`）も書ける。
+
+- `optional: true` … `Registry.createNode` は値を入れない。値が無いときは `inherit`（あれば）か `default` を使う。
+  値を消す（`setProps` の `unset`）と既定に戻る。組の中にあれば、インスペクタに「既定に戻す」が付く。
+- `inherit: "キー"` … 値が無いときに使う、ルートの Node（ページ）の props。全ブロック共通の値に使う。
+  組の中にあれば、インスペクタに「全ブロックをこの〇〇に揃える」が付く（この Node の値をルートの値にし、全 Node の値を消す）。
+  書かなければ `default` が型ごとの既定になる。
+
+```ts
+// デモの余白。値が無ければページの blockMarginBottom を使う
+marginBottom: {
+  kind: "number", label: "下", default: 1.5, min: 0, max: 4, step: 0.25, unit: "rem", slider: true,
+  group: "余白", optional: true, inherit: "blockMarginBottom",
+},
+```
 
 ```ts
 // 列の数が 3 以上のときだけ出す

@@ -600,3 +600,30 @@ describe("色の props", () => {
     expect(checkPropValue(color, 0)).not.toBeNull();
   });
 });
+
+describe("値が無くてよい数値（optional・inherit）", () => {
+  const spaced = defineType({
+    type: "t:spaced",
+    version: 1,
+    groups: ["block"],
+    props: { gap: { kind: "number", label: "余白", default: 1, min: 0, max: 4, optional: true, inherit: "gap" } },
+    slots: {},
+    editor: { label: "余白" },
+  });
+
+  it("createNode は値を入れず、unset で値を消せる", () => {
+    const reg = new Registry([page, spaced]);
+    expect(reg.createNode("t:spaced").props).toEqual({});
+    const s = open([{ ...reg.createNode("t:spaced"), id: "x" }], reg);
+    s.apply({ ops: [{ op: "setProps", id: "x", set: { gap: 2 } }] });
+    expect(s.get("x")!.props.gap).toBe(2);
+    expect(s.apply({ ops: [{ op: "setProps", id: "x", unset: ["gap"] }] }).ok).toBe(true);
+    expect(s.get("x")!.props).toEqual({});
+  });
+
+  it("inherit は optional と一緒でなければ defineType が例外を投げる", () => {
+    expect(() =>
+      defineType({ ...spaced, props: { gap: { kind: "number", label: "余白", default: 1, min: 0, max: 4, inherit: "gap" } } }),
+    ).toThrow("inherit");
+  });
+});

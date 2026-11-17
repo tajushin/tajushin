@@ -11,6 +11,7 @@ import {
   type ImageProp,
   type Json,
   type NumberProp,
+  type Op,
   type PropSpec,
   type PropsPlan,
   type SlotSpec,
@@ -378,6 +379,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     } finally {
       changeFrom = null;
     }
+    if (from === "inspector") for (const refresh of changeRefreshers) refresh();
     // ほかの入力欄の出し分けに使う props なら、インスペクタを作り直す
     const type = session.get(id)?.type;
     if (from === "inspector" && selectedId === id && type !== undefined && visibilityKeys[type]?.has(key)) renderInspector(key);
@@ -534,11 +536,15 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   /** 保存した後に、インスペクタを作り直さずに表示を更新する入力欄（画像の公開パス） */
   let fieldRefreshers: (() => void)[] = [];
 
+  /** インスペクタから値を変えた後に、作り直さずに状態を更新するもの（組の「既定に戻す」の有効・無効） */
+  let changeRefreshers: (() => void)[] = [];
+
   /** インスペクタを作り直す。focusKey を渡すと、その props の入力欄にフォーカスを戻す */
   function renderInspector(focusKey?: string): void {
     inspector.replaceChildren();
     controls = new Map();
     fieldRefreshers = [];
+    changeRefreshers = [];
     const node = selectedId !== null ? session.get(selectedId) : undefined;
     if (!node) {
       inspector.append(
@@ -571,9 +577,14 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const inNumberField = new Set(
       Object.values(def.props).flatMap((spec) => (spec.kind === "number" && spec.toggle ? [spec.toggle.prop] : [])),
     );
+    // 組（group）の props は、組でない props の後ろに、組ごとに見出しを付けてまとめる
+    const groups = new Map<string, [string, PropSpec][]>();
     for (const [key, spec] of Object.entries(def.props)) {
-      if (isPropVisible(spec, node.props) && !inNumberField.has(key)) inspector.append(field(node, key, spec));
+      if (!isPropVisible(spec, node.props) || inNumberField.has(key)) continue;
+      if (spec.group === undefined) inspector.append(field(node, key, spec));
+      else groups.set(spec.group, [...(groups.get(spec.group) ?? []), [key, spec]]);
     }
+    for (const [name, entries] of groups) inspector.append(propGroup(node, name, entries));
     // 中にブロックを置ける Node（マスなど）が空なら、追加のしかたを案内する
     for (const { spec, children } of blocksSlots(node)) {
       if (children.length > 0) continue;
@@ -598,6 +609,79 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       // ブロックそのものの操作（中の文字や項目の操作と見分けるため、見出しを付ける）
       inspector.append(h("section", { class: "actions" }, h("h2", {}, "ブロック操作"), buttons));
     }
+  }
+
+  /**
+   * 組（group）の props の欄と、組の操作のボタン。値の無くてよい数値（optional）があれば「既定に戻す」を、
+   * ルートの値を使う数値（inherit）があれば「全ブロックをこの〇〇に揃える」を付ける（ルートそのものには付けない）
+   */
+  function propGroup(node: TjNode, name: string, entries: [string, PropSpec][]): HTMLElement {
+    const section = h("section", { class: "prop-group" }, h("h2", {}, name));
+    for (const [key, spec] of entries) section.append(field(node, key, spec));
+    const buttons = h("div", { class: "action-buttons" });
+    const optional = entries.flatMap(([key, spec]) => (spec.kind === "number" && spec.optional ? [key] : []));
+    if (optional.length > 0) {
+      /** 値のある（既定でない）props */
+      const overridden = (): string[] => {
+        const current = session.get(node.id);
+        return current ? optional.filter((key) => Object.hasOwn(current.props, key)) : [];
+      };
+      const reset = h("button", { type: "button" }, "既定に戻す");
+      const refresh = (): void => {
+        reset.disabled = overridden().length === 0;
+      };
+      refresh();
+      changeRefreshers.push(refresh);
+      reset.addEventListener("click", () => {
+        report(session.apply({ ops: [{ op: "setProps", id: node.id, unset: overridden() }], meta: { label: `${name}を既定に戻す` } }));
+      });
+      buttons.append(reset);
+    }
+    const inherited = entries.flatMap(([key, spec]) => (spec.kind === "number" && spec.inherit !== undefined ? [{ key, spec }] : []));
+    if (inherited.length > 0 && node !== session.root) {
+      const align = h("button", { type: "button" }, `全ブロックをこの${name}に揃える`);
+      align.addEventListener("click", () => void alignAll(node, name, inherited));
+      buttons.append(align);
+    }
+    if (buttons.childElementCount > 0) section.append(buttons);
+    return section;
+  }
+
+  /**
+   * node の組の値（今使っている値）を、ルートの共通の値（inherit）にし、全 Node の個別の値を消す。確かめてから 1 つの変更で行う
+   */
+  async function alignAll(node: TjNode, name: string, inherited: { key: string; spec: NumberProp }[]): Promise<void> {
+    if (confirming) return;
+    confirming = true;
+    const ok = await confirmDialog({
+      title: `全ブロックの${name}を揃えますか？`,
+      message: `このブロックの${name}を全ブロック共通の値にし、ほかのブロックで個別に変えた${name}を消します（「元に戻す」で戻せます）。`,
+      confirmLabel: "揃える",
+      parent: shadow,
+    });
+    confirming = false;
+    if (!ok) return;
+    const current = session.get(node.id);
+    if (!current) return;
+    const set: { [key: string]: Json } = {};
+    for (const { key, spec } of inherited) set[spec.inherit!] = numberValue(current, key, spec);
+    const keys = inherited.map(({ key }) => key);
+    const ops: Op[] = [{ op: "setProps", id: session.root.id, set }];
+    const walk = (n: TjNode): void => {
+      const unset = keys.filter((key) => n !== session.root && Object.hasOwn(n.props, key));
+      if (unset.length > 0) ops.push({ op: "setProps", id: n.id, unset });
+      for (const children of Object.values(n.slots ?? {})) children.forEach(walk);
+    };
+    walk(session.root);
+    report(session.apply({ ops, meta: { label: `全ブロックの${name}を揃える` } }));
+  }
+
+  /** 数値の props の、今使っている値。値が無ければ、ルートの共通の値（inherit）か既定 */
+  function numberValue(node: TjNode, key: string, spec: NumberProp): number {
+    const current = node.props[key];
+    if (typeof current === "number") return current;
+    const inherited = spec.inherit !== undefined ? session.root.props[spec.inherit] : undefined;
+    return typeof inherited === "number" ? inherited : spec.default;
   }
 
   /** 選んだ Node の祖先（ルートを除く）を並べ、押すとその祖先を選ぶ。祖先が無ければ null */
@@ -717,8 +801,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    * ドラッグ中の値は 1 つずつ undo の履歴にまとめ、手を離したら区切る
    */
   function numberField(node: TjNode, key: string, spec: NumberProp): HTMLElement {
-    const current = node.props[key];
-    const value = typeof current === "number" ? current : spec.default;
+    const value = numberValue(node, key, spec);
     if (spec.select) return numberSelect(node, key, spec, value);
     const control = h("input", {
       type: spec.slider ? "range" : "number",
@@ -730,11 +813,15 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const unit = spec.unit ?? "";
     const output = h("output", {}, `${value}${unit}`);
     controls.set(key, control);
+    // 値の無い数値（optional）は、既定（共通の値・型ごとの既定）を使っていると見出しに添える。動かしたら外す
+    const label = h("span", {}, spec.label);
+    if (spec.optional && typeof node.props[key] !== "number") label.append(h("span", { class: "tag-default" }, "既定"));
     control.addEventListener("input", () => {
       const next = control.valueAsNumber;
       if (!Number.isFinite(next)) return; // 数値の入力欄を空にしている途中
       const clamped = Math.min(spec.max, Math.max(spec.min, next));
       output.textContent = `${clamped}${unit}`;
+      label.querySelector(".tag-default")?.remove();
       setProp(node.id, key, clamped);
     });
     control.addEventListener("change", () => {
@@ -756,10 +843,10 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       show(box.input.checked);
       // 見出し・チェックボックス・入力欄の行の順に縦に並べる（チェックボックスの label を外側の label に入れ子にしない）
       control.setAttribute("aria-label", spec.label);
-      const head = spec.slider ? h("span", {}, spec.label) : h("span", {}, spec.label, " ", output);
-      return h("div", { class: "field" }, head, box.label, row, ...specHint(spec));
+      if (!spec.slider) label.append(" ", output);
+      return h("div", { class: "field" }, label, box.label, row, ...specHint(spec));
     }
-    return h("label", { class: "field" }, h("span", {}, spec.label), row, ...specHint(spec));
+    return h("label", { class: "field" }, label, row, ...specHint(spec));
   }
 
   /** 数値の選択肢（min〜max を step 刻み）。選び直すたびに undo の履歴を区切る */

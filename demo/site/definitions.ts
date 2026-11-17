@@ -4,11 +4,70 @@ import { templateBlocks } from "./template-blocks";
 // サイトが用意する Definition。極小構成なのでページ・見出し・テキスト・ボタン・画像・グリッド（とそのマス）・ディスクロージャー・リスト（説明リストを含む）・区切り線・枠線と、
 // テンプレート固有ブロック（template-blocks.ts）だけ
 
+// #region margins
+/** 余白の上下・左右のスライダーの範囲（rem）。上下は 0.25rem、左右は 0.5rem 刻み */
+const MARGIN_RANGE = {
+  marginTop: { label: "上", min: 0, max: 4, step: 0.25 },
+  marginBottom: { label: "下", min: 0, max: 4, step: 0.25 },
+  marginLeft: { label: "左", min: 0, max: 10, step: 0.5 },
+  marginRight: { label: "右", min: 0, max: 10, step: 0.5 },
+} as const;
+type MarginKey = keyof typeof MARGIN_RANGE;
+
+/** 全ブロック共通の余白（ページの props）の名前。ブロックの余白の props と 1 対 1 */
+const PAGE_MARGIN: Record<MarginKey, string> = {
+  marginTop: "blockMarginTop",
+  marginBottom: "blockMarginBottom",
+  marginLeft: "blockMarginLeft",
+  marginRight: "blockMarginRight",
+};
+
+/** 全ブロック共通の余白の既定（上 0・下 1.5rem・左右 0） */
+const COMMON_MARGIN: Record<MarginKey, number> = { marginTop: 0, marginBottom: 1.5, marginLeft: 0, marginRight: 0 };
+
+/**
+ * ブロックごとの余白の props（上下左右。単位は rem。ブロックの文字の大きさにかかわらず同じ間隔にする）。値が無ければ全ブロック共通の値（ページの props）を使う。
+ * typeDefaults に書いた辺は、共通の値ではなく型ごとの既定を使う（見出しの上など）。左右は狭い画面では 0 にする（site.css）
+ */
+function marginProps(typeDefaults: Partial<Record<MarginKey, number>> = {}) {
+  const props: Record<string, PropSpec> = {};
+  for (const [key, range] of Object.entries(MARGIN_RANGE) as [MarginKey, (typeof MARGIN_RANGE)[MarginKey]][]) {
+    const typeDefault = typeDefaults[key];
+    props[key] = {
+      kind: "number",
+      ...range,
+      unit: "rem",
+      slider: true,
+      group: "余白",
+      optional: true,
+      ...(typeDefault === undefined ? { default: COMMON_MARGIN[key], inherit: PAGE_MARGIN[key] } : { default: typeDefault }),
+    };
+  }
+  return props;
+}
+
+/** ページの props: 全ブロック共通の余白 */
+function pageMarginProps() {
+  const props: Record<string, PropSpec> = {};
+  for (const [key, range] of Object.entries(MARGIN_RANGE) as [MarginKey, (typeof MARGIN_RANGE)[MarginKey]][]) {
+    props[PAGE_MARGIN[key]] = {
+      kind: "number",
+      ...range,
+      default: COMMON_MARGIN[key],
+      unit: "rem",
+      slider: true,
+      group: "全ブロック共通の余白",
+    };
+  }
+  return props;
+}
+// #endregion margins
+
 export const page = defineType({
   type: "demo:page",
   version: 1,
   groups: [],
-  props: {},
+  props: pageMarginProps(),
   slots: {
     main: { kind: "blocks", accept: { groups: ["block"] }, label: "本文" },
   },
@@ -28,6 +87,8 @@ export const heading = defineType({
       options: [1, 2, 3, 4, 5, 6].map((n) => ({ value: `h${n}`, label: `H${n}` })),
       default: "h2",
     },
+    // 見出しの上の余白は、型ごとの既定（1.5rem）。前のブロックとの区切りを付ける
+    ...marginProps({ marginTop: 1.5 }),
   },
   slots: {},
   editor: { label: "見出し" },
@@ -40,6 +101,7 @@ export const text = defineType({
   props: {
     // 段落・改行・太字・斜体・リンクを持てる HTML。プレビューで直接（ProseMirror で）編集する
     text: { kind: "richText", format: "html-block", label: "本文", default: "<p>テキストを入力してください</p>" },
+    ...marginProps(),
   },
   slots: {},
   editor: { label: "テキスト" },
@@ -62,6 +124,7 @@ export const button = defineType({
       ],
       default: "primary",
     },
+    ...marginProps(),
   },
   slots: {},
   editor: { label: "ボタン" },
@@ -91,6 +154,7 @@ export const image = defineType({
     },
     // 改行・太字・斜体・色・背景色を持てる HTML（リンクは無い）。プレビューで直接編集する
     caption: { kind: "richText", format: "html-inline", label: "キャプション", default: "" },
+    ...marginProps(),
   },
   slots: {},
   editor: { label: "画像" },
@@ -162,6 +226,7 @@ export const grid = defineType({
       default: "keep",
       hint: "1 列に並べると、空いたマスは詰めて表示します。",
     },
+    ...marginProps(),
   },
   slots: {
     cells: {
@@ -225,6 +290,7 @@ export const disclosure = defineType({
       default: "closed",
       hint: "編集画面では、中身を編集できるよう常に開いて表示します。",
     },
+    ...marginProps(),
   },
   slots: {
     content: { kind: "blocks", accept: { groups: ["block"] }, max: 1, label: "中身" },
@@ -295,6 +361,7 @@ export const list = defineType({
       hint: "狭い画面（600px 以下）では、用語の下に説明を並べます。",
       visibleWhen: { marker: { in: ["dl"] }, layout: { in: ["side"] } },
     },
+    ...marginProps(),
   },
   slots: {},
   editor: { label: "リスト" },
@@ -364,7 +431,7 @@ const lineTitleProp = {
   hint: "編集中のツールバーで中央・右に揃えると、見出しが線の中央・右に移ります。",
 } as const;
 
-/** 区切り線。上下の余白（margin）を別々に指定できる。見出しを書くと線に重ねて出す */
+/** 区切り線。見出しを書くと線に重ねて出す。上下の余白は、ほかのブロックと同じ余白の設定で指定する */
 export const divider = defineType({
   type: "demo:divider",
   version: 1,
@@ -373,8 +440,7 @@ export const divider = defineType({
     // 改行・太字・斜体・色・背景色を持てる HTML（リンクは無い）。プレビューで直接編集する。空なら出さない
     title: lineTitleProp,
     ...lineProps({ style: "dotted", width: 2 }),
-    marginTop: { kind: "number", label: "上の余白", default: 32, min: 0, max: 120, step: 4, unit: "px", slider: true },
-    marginBottom: { kind: "number", label: "下の余白", default: 32, min: 0, max: 120, step: 4, unit: "px", slider: true },
+    ...marginProps(),
   },
   slots: {},
   editor: { label: "区切り線" },
@@ -395,6 +461,7 @@ export const frame = defineType({
     ...lineProps({ style: "solid", width: 1 }),
     padding: { kind: "number", label: "内側の余白", default: 24, min: 0, max: 80, step: 4, unit: "px", slider: true },
     radius: { kind: "number", label: "角丸", default: 0, min: 0, max: 40, step: 2, unit: "px", slider: true },
+    ...marginProps(),
   },
   slots: {
     content: { kind: "blocks", accept: { groups: ["block"] }, label: "中身" },

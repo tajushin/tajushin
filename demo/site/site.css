@@ -19,7 +19,11 @@ body {
   background: var(--site-bg);
 }
 
+/* 上メニュー。スクロールしても上に残す */
 .site-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -72,17 +76,73 @@ body {
   padding: 40px 24px 64px;
 }
 
-.heading {
-  margin: 1.6em 0 0.6em;
-  line-height: 1.4;
+/*
+ * ブロックの余白（全ブロック共通の設定）。ブロックの一番外側の要素に block クラスが付く。
+ * 値は、ブロックごとの値（--block-margin-*。値のある辺と型ごとの既定の辺だけ Renderer が渡す）か、
+ * ページの共通の値（--page-block-margin-*。ページの要素に付き、中のブロックへ受け継がれる）。
+ * ブロックごとの値は、中のブロック（枠線の中など）へ受け継がない
+ */
+@property --block-margin-top {
+  syntax: "*";
+  inherits: false;
 }
 
-.heading:first-child {
+@property --block-margin-bottom {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --block-margin-left {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --block-margin-right {
+  syntax: "*";
+  inherits: false;
+}
+
+.block {
+  margin: var(--block-margin-top, var(--page-block-margin-top, 0)) var(--block-margin-right, var(--page-block-margin-right, 0))
+    var(--block-margin-bottom, var(--page-block-margin-bottom, 1.5rem)) var(--block-margin-left, var(--page-block-margin-left, 0));
+}
+
+/*
+ * ブロックを並べる入れ物は縦並びの flex にし、上下に並んだブロックの余白を足し算にする（相殺させない）。
+ * 見出しの上の余白が、前のブロックの下の余白に吸収されないように
+ */
+.page,
+.frame,
+.disclosure__body,
+.grid__cell {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ページの先頭のブロックは、上の余白を付けない（ページの上の余白に任せる） */
+.page > .block:first-child {
   margin-top: 0;
+}
+
+/* 狭い画面では、左右の余白を付けない */
+@media (max-width: 600px) {
+  .block {
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+.heading {
+  line-height: 1.4;
 }
 
 .text p {
   margin: 0 0 1em;
+}
+
+/* テキストの最後の段落の下の余白は、ブロックの余白に任せる */
+.text > p:last-child {
+  margin-bottom: 0;
 }
 
 /* 編集時だけ出る、空のテキストの目印（その場で編集を始めると中身が入って消える） */
@@ -103,7 +163,6 @@ body {
 .image {
   width: fit-content;
   max-width: var(--image-width, 100%);
-  margin: 0 0 1.5em;
 }
 
 .image--center {
@@ -147,10 +206,6 @@ body {
 .image__caption--empty:empty::before {
   content: "（キャプションなし）";
   font-style: italic;
-}
-
-.button-block {
-  margin: 0 0 1.5em;
 }
 
 .button {
@@ -271,7 +326,6 @@ body {
   grid-template-columns: var(--grid-columns, minmax(0, 1fr));
   column-gap: var(--grid-column-gap, 24px);
   row-gap: var(--grid-row-gap, 24px);
-  margin: 0 0 1.5em;
 }
 
 /*
@@ -298,10 +352,6 @@ body {
 }
 
 .grid__cell > :last-child {
-  margin-bottom: 0;
-}
-
-.grid__cell .text p:last-child {
   margin-bottom: 0;
 }
 
@@ -336,12 +386,16 @@ body {
  */
 .disclosure {
   --disclosure-duration: 0.3s;
-  margin: 0 0 1.5em;
   border-block: 1px solid var(--site-line);
 }
 
+/* 続けて並べたディスクロージャーは、間の余白と線をまとめる */
+.disclosure:has(+ .disclosure) {
+  margin-bottom: 0;
+}
+
 .disclosure + .disclosure {
-  margin-top: -1.5em;
+  margin-top: 0;
   border-top: 0;
 }
 
@@ -425,8 +479,11 @@ button.disclosure__toggle:focus-visible {
   padding: 0 4px 18px;
 }
 
-.disclosure__body > :last-child,
-.disclosure__body .text p:last-child {
+.disclosure__body > :first-child {
+  margin-top: 0;
+}
+
+.disclosure__body > :last-child {
   margin-bottom: 0;
 }
 
@@ -450,7 +507,6 @@ button.disclosure__toggle:focus-visible {
 
 /* リスト。項目の間を少し空ける */
 .list {
-  margin: 0 0 1.5em;
   padding-left: 1.5em;
 }
 
@@ -527,23 +583,36 @@ button.disclosure__toggle:focus-visible {
  * サイトはこのクラスに装飾を足したり、変数を上書きしたりして使う
  */
 .divider {
-  margin: var(--divider-margin-top, 32px) 0 var(--divider-margin-bottom, 32px);
   border: 0;
   border-top: var(--divider-width, 1px) var(--divider-style, solid) var(--divider-color, var(--site-line));
 }
 
-/* 見出しがあるときと編集時は、上下の余白を包む要素の padding にする（編集時は余白をクリックしても選べるように） */
+/* 見出しがあるときと編集時は、線と見出しを包む（--divider-pad は線の上下の余白。公開時は 0） */
 .divider-box {
+  --divider-pad: 0px;
   position: relative;
-  padding: var(--divider-margin-top, 32px) 0 var(--divider-margin-bottom, 32px);
+  padding: var(--divider-pad) 0;
 }
 
 .divider-box > .divider {
   margin: 0;
 }
 
+/*
+ * 編集時は、線の上下に掴める余白を付け、その分だけ外側の余白を減らす（線をクリックしやすくし、見た目の位置は変えない）。
+ * 外側の余白は、ブロックごとの値か共通の値から差し引く
+ */
+.divider-box--edit {
+  --divider-pad: 8px;
+  margin-top: calc(var(--block-margin-top, var(--page-block-margin-top, 0px)) - var(--divider-pad));
+  margin-bottom: calc(var(--block-margin-bottom, var(--page-block-margin-bottom, 1.5rem)) - var(--divider-pad));
+}
+
+.page > .divider-box--edit:first-child {
+  margin-top: calc(0px - var(--divider-pad));
+}
+
 .frame {
-  margin: 0 0 1.5em;
   padding: var(--frame-padding, 24px);
   border: var(--frame-width, 1px) var(--frame-style, solid) var(--frame-color, var(--site-line));
   border-radius: var(--frame-radius, 0);
@@ -555,17 +624,12 @@ button.disclosure__toggle:focus-visible {
   margin-top: 0;
 }
 
-.frame > :last-child,
-.frame .text p:last-child {
+.frame > :last-child {
   margin-bottom: 0;
 }
 
 .frame {
   position: relative;
-}
-
-.frame--titled {
-  margin-top: 0.8em;
 }
 
 /*
@@ -604,7 +668,7 @@ button.disclosure__toggle:focus-visible {
 
 /* 区切り線の見出しは、上の余白の下の、線の太さの中心に置く */
 .divider__title {
-  --line-title-top: calc(var(--divider-margin-top, 32px) + var(--divider-width, 1px) / 2);
+  --line-title-top: calc(var(--divider-pad, 0px) + var(--divider-width, 1px) / 2);
   background: var(--divider-title-background, var(--site-bg));
 }
 

@@ -422,3 +422,29 @@ input[type="range"]:focus {
   font-weight: 400;
   color: #59636e;
 }
+
+/* 組（group）にまとめた props。見出しの下に欄と、組の操作のボタンを並べる */
+.prop-group {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #d0d7de;
+}
+
+.prop-group h2 {
+  margin-bottom: 10px;
+}
+
+.prop-group .action-buttons {
+  margin-top: 4px;
+}
+
+/* 値の無い数値が、既定（共通の値・型ごとの既定）を使っている印 */
+.tag-default {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #eaeef2;
+  color: #59636e;
+  font-size: 11px;
+  font-weight: 600;
+}

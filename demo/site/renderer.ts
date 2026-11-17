@@ -10,17 +10,79 @@ import {
   type RenderContext,
   propString,
   safeImageUrl,
+  type HtmlComponent,
   safeUrl,
   sanitizeHtml,
 } from "tajushin/renderer";
-import { disclosure, divider, frame, grid, image, list } from "./definitions";
+import { button, disclosure, divider, frame, grid, heading, image, list, page, text } from "./definitions";
 import { templateBlockComponents } from "./template-blocks";
 
 // サイトが用意する Renderer。公開画面とプレビューで同じものを使う。
 // このファイルを保存すると、HMR で公開画面とプレビューの両方が描き直される
 
-export const renderer = createHtmlRenderer({
-  "demo:page": ({ slots }) => `<div class="page">${slots.main ?? ""}</div>`,
+// ── 余白（全ブロック共通の設定） ──
+
+/** 余白の props と、CSS の変数の辺の名前 */
+const MARGIN_SIDES = [
+  ["marginTop", "top"],
+  ["marginBottom", "bottom"],
+  ["marginLeft", "left"],
+  ["marginRight", "right"],
+] as const;
+/** ブロックの余白の props → ページの共通の余白の props */
+const PAGE_KEYS = {
+  marginTop: "blockMarginTop",
+  marginBottom: "blockMarginBottom",
+  marginLeft: "blockMarginLeft",
+  marginRight: "blockMarginRight",
+} as const;
+/** 余白の設定を持つブロックの型 */
+const BLOCK_DEFINITIONS = [heading, text, button, image, grid, disclosure, list, divider, frame];
+
+/**
+ * 余白の設定を持つブロックの描き方を包み、描いた HTML の一番外側の要素に block クラスと余白の変数（--block-margin-*）を足す。
+ * 変数を渡すのは、値のある辺と、型ごとの既定のある辺（見出しの上など）だけ。ほかの辺は site.css が共通の余白を使う
+ */
+function withBlockMargins(components: Record<string, HtmlComponent>): Record<string, HtmlComponent> {
+  const wrapped = { ...components };
+  for (const def of BLOCK_DEFINITIONS) {
+    const component = components[def.type];
+    if (!component) continue;
+    const specs: Readonly<Record<string, PropSpec>> = def.props;
+    wrapped[def.type] = async (args) => addBlockAttributes(await component(args), marginVars(specs, args.props));
+  }
+  return wrapped;
+}
+
+function marginVars(specs: Readonly<Record<string, PropSpec>>, props: ResolvedProps): string[] {
+  return MARGIN_SIDES.flatMap(([key, side]) => {
+    const spec = specs[key];
+    if (spec?.kind !== "number") return [];
+    const value = props[key];
+    if (value !== undefined && checkPropValue(spec, value) === null) return [`--block-margin-${side}: ${value}rem`];
+    return spec.inherit === undefined ? [`--block-margin-${side}: ${spec.default}rem`] : [];
+  });
+}
+
+/** HTML の先頭の要素に block クラスを足し、style に vars を足す（描いた要素が無ければそのまま） */
+function addBlockAttributes(html: string, vars: string[]): string {
+  return html.replace(/^<([a-zA-Z][\w-]*)([^>]*)>/, (_tag, name: string, attrs: string) => {
+    let out = /\sclass="/.test(attrs) ? attrs.replace(/\sclass="/, ' class="block ') : `${attrs} class="block"`;
+    if (vars.length > 0) {
+      const added = vars.join("; ");
+      out = /\sstyle="/.test(out) ? out.replace(/\sstyle="([^"]*)"/, (_s, style: string) => ` style="${style}; ${added}"`) : `${out} style="${added}"`;
+    }
+    return `<${name}${out}>`;
+  });
+}
+
+
+export const renderer = createHtmlRenderer(withBlockMargins({
+  // 全ブロック共通の余白を、CSS の変数（--page-block-margin-*）で渡す。各ブロックの余白の既定になる
+  "demo:page": ({ props, slots }) => {
+    const vars = MARGIN_SIDES.map(([key, side]) => `--page-block-margin-${side}: ${valid(page.props[PAGE_KEYS[key]]!, props[PAGE_KEYS[key]])}rem`);
+    return `<div class="page" style="${vars.join("; ")}">${slots.main ?? ""}</div>`;
+  },
 
   "demo:heading": ({ props, ctx }) => {
     const level = HEADING_LEVELS.has(propString(props.level)) ? propString(props.level) : "h2";
@@ -156,17 +218,14 @@ export const renderer = createHtmlRenderer({
 
   // #region lines
   "demo:divider": ({ node, props, ctx }) => {
-    const vars = [
-      ...lineVars("divider", divider.props, props),
-      `--divider-margin-top: ${valid(divider.props.marginTop, props.marginTop)}px`,
-      `--divider-margin-bottom: ${valid(divider.props.marginBottom, props.marginBottom)}px`,
-    ].join("; ");
+    const vars = lineVars("divider", divider.props, props).join("; ");
     const title = lineTitle("divider", node.key, props, ctx);
     if (ctx.mode === "publish" && !title.html) return `<hr class="divider" style="${vars}">`;
-    // 見出しがあるときと編集時は、上下の余白を包む要素の padding にして、その中に線と見出しを置く
-    // （編集時は余白をクリックしても選べる。見た目の高さは同じ）
+    // 見出しがあるときと編集時は、線と見出しを包む。編集時は線の上下に掴める余白を付ける（余白の分だけ外側の余白を減らし、
+    // 見た目の位置は変えない）
     const named = title.id ? ` aria-labelledby="${title.id}"` : "";
-    return `<div class="divider-box" style="${vars}"><hr class="divider"${named}>${title.html}</div>`;
+    const edit = ctx.mode === "edit" ? " divider-box--edit" : "";
+    return `<div class="divider-box${edit}" style="${vars}"><hr class="divider"${named}>${title.html}</div>`;
   },
 
   "demo:frame": ({ node, props, slots, ctx }) => {
@@ -187,7 +246,7 @@ export const renderer = createHtmlRenderer({
 
   // テンプレート固有ブロック（そのテンプレートで開いたときだけ描かれる）
   ...templateBlockComponents,
-});
+}));
 
 const HEADING_LEVELS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
 

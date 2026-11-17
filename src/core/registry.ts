@@ -39,7 +39,10 @@ export class Registry {
     const def = this.#defs.get(type);
     if (!def) throw new Error(`未登録の型です: ${type}`);
     const initial: { [key: string]: Json } = {};
-    for (const [key, spec] of Object.entries(def.props)) initial[key] = spec.default;
+    for (const [key, spec] of Object.entries(def.props)) {
+      // 値が無くてよい props は入れない（値が無いときは既定・ルートの値を使う）
+      if (!(spec.kind === "number" && spec.optional)) initial[key] = spec.default;
+    }
     const merged = { ...initial, ...props };
     const slots: { [slot: string]: Node[] } = {};
     for (const [name, spec] of Object.entries(def.slots)) {

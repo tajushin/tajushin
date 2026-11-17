@@ -18,6 +18,11 @@ interface PropBase {
    * 値の持ち方は変えない（隠れている間も値は残り、検査もされる）
    */
   visibleWhen?: Readonly<Record<string, PropCondition>>;
+  /**
+   * インスペクタでまとめて出す組の名前（「余白」など）。同じ組の props は、組の名前の見出しの下に、組でない props の後ろに並べる。
+   * 組の中に値の無い props（optional）があれば「既定に戻す」を、inherit があれば「全ブロックに揃える」のボタンを付ける
+   */
+  group?: string;
 }
 
 export interface StringProp extends PropBase {
@@ -60,6 +65,16 @@ export interface NumberProp extends PropBase {
    * 入力欄と違い、打っている途中の値（"10" を打つ途中の "1"）が入らない
    */
   select?: boolean;
+  /**
+   * 値が無くてよい。Registry.createNode は値を入れず、値が無いときは inherit（あれば）か default を使う。
+   * 値を消す（setProps の unset）と、既定に戻る
+   */
+  optional?: boolean;
+  /**
+   * 値が無いときに使う、ルートの Node（ページ）の props のキー（全ブロック共通の余白など）。optional と一緒に書く。
+   * 無いときは default を使う（型ごとの既定）
+   */
+  inherit?: string;
   /**
    * この数値を使わない状態に切り替える真偽値の props（列の幅を 1fr にする、など）。select でない入力欄で使える。
    * インスペクタは見出しの下にチェックボックス（label）を置き、チェック中は数値の入力欄だけを無効にして、
@@ -200,6 +215,9 @@ export function defineType<const D extends Definition>(def: D): D {
     }
     const error = checkPropValue(spec, spec.default);
     if (error) throw new Error(`${def.type}.${key}: 既定値が不正です（${error}）`);
+    if (spec.kind === "number" && spec.inherit !== undefined && !spec.optional) {
+      throw new Error(`${def.type}.${key}: inherit は optional と一緒に書いてください`);
+    }
     if (spec.kind === "number" && spec.toggle) {
       const target = def.props[spec.toggle.prop];
       if (spec.select || spec.toggle.prop === key || target?.kind !== "boolean") {
