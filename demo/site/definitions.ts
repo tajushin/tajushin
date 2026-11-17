@@ -12,10 +12,10 @@ const MARGIN_RANGE = {
   marginLeft: { label: "左", min: 0, max: 10, step: 0.5 },
   marginRight: { label: "右", min: 0, max: 10, step: 0.5 },
 } as const;
-type MarginKey = keyof typeof MARGIN_RANGE;
+export type MarginKey = keyof typeof MARGIN_RANGE;
 
-/** 全ブロック共通の余白（ページの props）の名前。ブロックの余白の props と 1 対 1 */
-const PAGE_MARGIN: Record<MarginKey, string> = {
+/** 全ブロック共通の余白（ページの props）の名前。ブロックの余白の props と 1 対 1。Renderer もこれで引く */
+export const PAGE_MARGIN: Record<MarginKey, string> = {
   marginTop: "blockMarginTop",
   marginBottom: "blockMarginBottom",
   marginLeft: "blockMarginLeft",

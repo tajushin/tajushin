@@ -14,7 +14,7 @@ import {
   safeUrl,
   sanitizeHtml,
 } from "tajushin/renderer";
-import { button, disclosure, divider, frame, grid, heading, image, list, page, text } from "./definitions";
+import { PAGE_MARGIN, button, disclosure, divider, frame, grid, heading, image, list, page, text, type MarginKey } from "./definitions";
 import { templateBlockComponents } from "./template-blocks";
 
 // サイトが用意する Renderer。公開画面とプレビューで同じものを使う。
@@ -23,19 +23,12 @@ import { templateBlockComponents } from "./template-blocks";
 // ── 余白（全ブロック共通の設定） ──
 
 /** 余白の props と、CSS の変数の辺の名前 */
-const MARGIN_SIDES = [
+const MARGIN_SIDES: readonly (readonly [MarginKey, string])[] = [
   ["marginTop", "top"],
   ["marginBottom", "bottom"],
   ["marginLeft", "left"],
   ["marginRight", "right"],
-] as const;
-/** ブロックの余白の props → ページの共通の余白の props */
-const PAGE_KEYS = {
-  marginTop: "blockMarginTop",
-  marginBottom: "blockMarginBottom",
-  marginLeft: "blockMarginLeft",
-  marginRight: "blockMarginRight",
-} as const;
+];
 /** 余白の設定を持つブロックの型 */
 const BLOCK_DEFINITIONS = [heading, text, button, image, grid, disclosure, list, divider, frame];
 
@@ -80,7 +73,8 @@ function addBlockAttributes(html: string, vars: string[]): string {
 export const renderer = createHtmlRenderer(withBlockMargins({
   // 全ブロック共通の余白を、CSS の変数（--page-block-margin-*）で渡す。各ブロックの余白の既定になる
   "demo:page": ({ props, slots }) => {
-    const vars = MARGIN_SIDES.map(([key, side]) => `--page-block-margin-${side}: ${valid(page.props[PAGE_KEYS[key]]!, props[PAGE_KEYS[key]])}rem`);
+    // ページの共通の余白の props は、Definition と同じ名前の表（PAGE_MARGIN）で引く
+    const vars = MARGIN_SIDES.map(([key, side]) => `--page-block-margin-${side}: ${valid(page.props[PAGE_MARGIN[key]]!, props[PAGE_MARGIN[key]])}rem`);
     return `<div class="page" style="${vars.join("; ")}">${slots.main ?? ""}</div>`;
   },
 

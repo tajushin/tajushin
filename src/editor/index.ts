@@ -23,7 +23,7 @@ import { blockIcon } from "../preview/icons";
 import { PROTOCOL, isProtocolMessage, type FromPreview, type ToPreview } from "../preview/protocol";
 import type { AssetDriver, StorageAdapter } from "../storage/index";
 import { DEFAULT_IMAGE_ACCEPT, PendingAssets } from "./assets";
-import { confirmDialog } from "./dialog";
+import { confirmDialog, type ConfirmDialogOptions } from "./dialog";
 import editorCss from "./editor.css?inline";
 import { resolvePreviewSource, type PreviewSource } from "./template";
 
@@ -396,8 +396,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       ...(plan.confirm !== undefined ? [plan.confirm] : []),
     ];
     if (warnings.length > 0) {
-      confirming = true;
-      const ok = await confirmDialog({
+      const ok = await ask({
         title: lost > 0 ? "ブロックが消えます" : "内容が消えます",
         message: `${warnings.join("")}（「元に戻す」で戻せます）`,
         confirmLabel: "消して変える",
@@ -405,7 +404,6 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         danger: true,
         parent: shadow,
       });
-      confirming = false;
       if (!ok) {
         if (selectedId === id) renderInspector(key);
         return;
@@ -483,6 +481,16 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   /** 確認のダイアログを出している間は、ほかの操作（キー操作・もう一度閉じる）を受け付けない */
   let confirming = false;
 
+  /** 確認のダイアログを出し、答えを返す。出している間は confirming にし、ダイアログが失敗しても必ず戻す */
+  async function ask(options: ConfirmDialogOptions): Promise<boolean> {
+    confirming = true;
+    try {
+      return await confirmDialog(options);
+    } finally {
+      confirming = false;
+    }
+  }
+
   async function close(): Promise<boolean> {
     if (confirming) return false;
     if (saving) {
@@ -490,8 +498,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       return false;
     }
     if (session.dirty) {
-      confirming = true;
-      const discard = await confirmDialog({
+      const discard = await ask({
         title: "保存していない変更があります",
         message: "閉じると、保存していない変更は失われます。",
         confirmLabel: "破棄して閉じる",
@@ -499,7 +506,6 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         danger: true,
         parent: shadow, // Editor の中に置く（Editor を外したら一緒に消える）
       });
-      confirming = false;
       if (!discard) return false;
     }
     destroy();
@@ -652,14 +658,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    */
   async function alignAll(node: TjNode, name: string, inherited: { key: string; spec: NumberProp }[]): Promise<void> {
     if (confirming) return;
-    confirming = true;
-    const ok = await confirmDialog({
+    const ok = await ask({
       title: `全ブロックの${name}を揃えますか？`,
       message: `このブロックの${name}を全ブロック共通の値にし、ほかのブロックで個別に変えた${name}を消します（「元に戻す」で戻せます）。`,
       confirmLabel: "揃える",
       parent: shadow,
     });
-    confirming = false;
     if (!ok) return;
     const current = session.get(node.id);
     if (!current) return;
@@ -854,7 +858,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const step = spec.step ?? 1;
     const unit = spec.unit ?? "";
     const options: HTMLOptionElement[] = [];
-    for (let n = spec.min; n <= spec.max; n += step) options.push(h("option", { value: String(n) }, `${n}${unit}`));
+    // 刻みが小数でも誤差をためないよう、何個目かから値を求める（小数第 10 位で丸める）
+    const count = Math.floor((spec.max - spec.min) / step + 1e-9);
+    for (let i = 0; i <= count; i++) {
+      const n = Number((spec.min + i * step).toFixed(10));
+      options.push(h("option", { value: String(n) }, `${n}${unit}`));
+    }
     const control = h("select", {}, ...options);
     control.value = String(value);
     controls.set(key, control);
