@@ -1,0 +1,40 @@
+/*
+ * 区切り線。線の種類・太さ・色は、描き方が style の変数（--tajushin-divider-*）で渡す。
+ * サイトはこのクラスに装飾を足したり、変数を上書きしたりして使う
+ */
+.tajushin-divider {
+  border: 0;
+  border-top: var(--tajushin-divider-width, 1px) var(--tajushin-divider-style, solid)
+    var(--tajushin-divider-color, var(--tajushin-color-line));
+}
+
+/* 見出しがあるときと編集時は、線と見出しを包む（--tajushin-divider-pad は線の上下の余白。公開時は 0） */
+.tajushin-divider-box {
+  --tajushin-divider-pad: 0px;
+  position: relative;
+  padding: var(--tajushin-divider-pad) 0;
+}
+
+.tajushin-divider-box > .tajushin-divider {
+  margin: 0;
+}
+
+/*
+ * 編集時は、線の上下に掴める余白を付け、その分だけ外側の余白を減らす（線をクリックしやすくし、見た目の位置は変えない）。
+ * 外側の余白は、ブロックごとの値か共通の値から差し引く
+ */
+.tajushin-divider-box--edit {
+  --tajushin-divider-pad: 8px;
+  margin-top: calc(var(--tajushin-margin-top, var(--tajushin-common-margin-top, 0px)) - var(--tajushin-divider-pad));
+  margin-bottom: calc(var(--tajushin-margin-bottom, var(--tajushin-common-margin-bottom, 1.5rem)) - var(--tajushin-divider-pad));
+}
+
+.tajushin-slot > .tajushin-divider-box--edit:first-child {
+  margin-top: calc(0px - var(--tajushin-divider-pad));
+}
+
+/* 区切り線の見出しは、上の余白の下の、線の太さの中心に置く */
+.tajushin-divider__title {
+  --tajushin-line-title-top: calc(var(--tajushin-divider-pad, 0px) + var(--tajushin-divider-width, 1px) / 2);
+  background: var(--tajushin-divider-title-background, var(--tajushin-color-background));
+}

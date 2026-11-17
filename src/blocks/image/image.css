@@ -1,0 +1,43 @@
+/* 画像。figure は画像の元の幅に合わせ、横幅（--tajushin-image-width）を上限にする（元の画像より大きくしない） */
+.tajushin-image {
+  width: fit-content;
+  max-width: var(--tajushin-image-width, 100%);
+}
+
+.tajushin-image--center {
+  margin-inline: auto;
+}
+
+.tajushin-image--right {
+  margin-left: auto;
+}
+
+.tajushin-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.tajushin-image__caption {
+  /* キャプションの長さで figure を広げない（画像の幅で折り返す） */
+  contain: inline-size;
+  margin-top: 0.5em;
+  color: var(--tajushin-color-muted);
+  font-size: 0.875em;
+}
+
+/* 画像が無いとき（編集時）は、横幅いっぱいの枠を出す */
+.tajushin-image--empty {
+  width: var(--tajushin-image-width, 100%);
+}
+
+/* 編集時だけ出る、画像の無いときの枠 */
+.tajushin-image__empty {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  border: 2px dashed var(--tajushin-color-line);
+  border-radius: 8px;
+  color: var(--tajushin-color-muted);
+}

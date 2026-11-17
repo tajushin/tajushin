@@ -4,6 +4,7 @@ import {
   Session,
   checkPropValue,
   defineType,
+  extendType,
   isPropVisible,
   resolve,
   type Json,
@@ -494,6 +495,10 @@ describe("グリッド（fill と maxNesting）", () => {
       defineType({ ...grid, slots: { cells: { ...grid.slots.cells, kind: "blocks" } } }),
     ).toThrow("fill");
   });
+
+  it("fill の子の型が登録されていなければ、Registry が例外を投げる", () => {
+    expect(() => new Registry([page, text, grid])).toThrow("t:cell");
+  });
 });
 
 describe("visibleWhen", () => {
@@ -625,5 +630,33 @@ describe("値が無くてよい数値（optional・inherit）", () => {
     expect(() =>
       defineType({ ...spaced, props: { gap: { kind: "number", label: "余白", default: 1, min: 0, max: 4, inherit: "gap" } } }),
     ).toThrow("inherit");
+  });
+});
+
+describe("extendType（既存の型を元に型を作る）", () => {
+  it("props・slots・editor を足して置き換え、書かなかったものは元のものを使う", () => {
+    const tagged = extendType(text, {
+      type: "t:tagged",
+      props: { tag: { kind: "string", label: "タグ", default: "" }, text: { kind: "string", label: "本文", default: "x" } },
+      editor: { label: "タグ付き" },
+    });
+    expect(tagged.type).toBe("t:tagged");
+    expect(tagged.version).toBe(1);
+    expect(tagged.groups).toEqual(["block"]);
+    expect(Object.keys(tagged.props)).toEqual(["text", "tone", "tag"]);
+    expect(tagged.props.text.default).toBe("x");
+    expect(tagged.editor.label).toBe("タグ付き");
+    // 元の型は変わらない
+    expect(text.props.text.default).toBe("");
+    const reg = new Registry([page, text, tagged]);
+    expect(reg.createNode("t:tagged").props).toEqual({ text: "x", tone: "a", tag: "" });
+  });
+
+  it("同じ型名なら元の版を引き継ぐ。defineType と同じく検査する", () => {
+    const base = { ...text, version: 3 };
+    expect(extendType(base, { type: base.type }).version).toBe(3);
+    expect(extendType(base, { type: "t:other" }).version).toBe(1);
+    expect(() => extendType(text, { type: "bad" })).toThrow("名前空間");
+    expect(() => extendType(text, { type: "t:x", props: { tone: { ...text.props.tone, default: "z" } } })).toThrow("既定値");
   });
 });

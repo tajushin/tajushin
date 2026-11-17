@@ -1,0 +1,15 @@
+/*
+ * 基本ブロックセットの CSS（tajushin/blocks/blocks.css）。サイトの CSS より先に読み込む（サイトの CSS で上書きできるように）。
+ * クラスと CSS の変数は tajushin- で始まる。色は shared/base.css の --tajushin-color-* で変えられる
+ */
+@import "./shared/base.css";
+@import "./heading/heading.css";
+@import "./text/text.css";
+@import "./list/list.css";
+@import "./image/image.css";
+@import "./button/button.css";
+@import "./shared/line-title.css";
+@import "./divider/divider.css";
+@import "./frame/frame.css";
+@import "./disclosure/disclosure.css";
+@import "./grid/grid.css";

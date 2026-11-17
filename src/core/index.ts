@@ -14,9 +14,11 @@ export type {
   SlotFill,
   SlotSpec,
   StringProp,
+  TypeExtension,
+  ExtendedType,
   UrlProp,
 } from "./definition";
-export { checkPropValue, defineType, isPropVisible } from "./definition";
+export { checkPropValue, defineType, extendType, isPropVisible } from "./definition";
 export { Registry } from "./registry";
 export { newId } from "./id";
 export type { ApplyResult, ChangeEvent, InsertRefusal, Location, Op, PropsPlan, Transaction, TransactionMeta } from "./session";

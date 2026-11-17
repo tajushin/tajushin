@@ -1,0 +1,65 @@
+/* リスト。項目の間を少し空ける */
+.tajushin-list {
+  padding-left: 1.5em;
+}
+
+.tajushin-list li + li {
+  margin-top: 0.25em;
+}
+
+/* 説明リスト。組（div）ごとに、用語（dt）と説明（dd）を並べる */
+.tajushin-list--dl {
+  padding-left: 0;
+}
+
+.tajushin-list--dl > div + div {
+  margin-top: 0.75em;
+}
+
+.tajushin-list--dl dt {
+  font-weight: 700;
+}
+
+.tajushin-list--dl dd {
+  margin: 0;
+}
+
+.tajushin-list--dl dd + dd {
+  margin-top: 0.25em;
+}
+
+/* 用語の下に説明（説明を字下げする） */
+.tajushin-list--stacked dd {
+  padding-left: 1.5em;
+}
+
+/* 用語の横に説明。組を 2 列のグリッドにし、用語を左の列の 1 行目、説明を右の列に順に並べる */
+.tajushin-list--side > div {
+  display: grid;
+  grid-template-columns: var(--tajushin-term-width, 30%) minmax(0, 1fr);
+  column-gap: 1em;
+}
+
+.tajushin-list--side dt {
+  grid-column: 1;
+}
+
+.tajushin-list--side dd {
+  grid-column: 2;
+}
+
+.tajushin-list--side dd + dd {
+  margin-top: 0;
+  padding-top: 0.25em;
+}
+
+/* 狭い画面では、用語の下に説明を並べる */
+@media (max-width: 600px) {
+  .tajushin-list--side > div {
+    display: block;
+  }
+
+  .tajushin-list--side dd {
+    padding-left: 1.5em;
+  }
+}

@@ -20,7 +20,7 @@ interface PropBase {
   visibleWhen?: Readonly<Record<string, PropCondition>>;
   /**
    * インスペクタでまとめて出す組の名前（「余白」など）。同じ組の props は、組の名前の見出しの下に、組でない props の後ろに並べる。
-   * 組の中に値の無い props（optional）があれば「既定に戻す」を、inherit があれば「全ブロックに揃える」のボタンを付ける
+   * 組の中に値の無い props（optional）があれば「既定に戻す」を、inherit（ルートの型が持つもの）があれば「全ブロックに揃える」のボタンを付ける
    */
   group?: string;
 }
@@ -72,7 +72,7 @@ export interface NumberProp extends PropBase {
   optional?: boolean;
   /**
    * 値が無いときに使う、ルートの Node（ページ）の props のキー（全ブロック共通の余白など）。optional と一緒に書く。
-   * 無いときは default を使う（型ごとの既定）
+   * 無いときは default を使う（型ごとの既定）。ルートの型がその props を持たないときも default を使う
    */
   inherit?: string;
   /**
@@ -236,6 +236,44 @@ export function defineType<const D extends Definition>(def: D): D {
     }
   }
   return def;
+}
+
+/**
+ * 既存の型を元に、型を作る（extendType）ときに変えるもの。type は必須。
+ * props・slots は元のものに足す（同じキーなら置き換える）。元の props・slots は消せない。
+ * version を省くと、別の型名なら 1（新しい型の版の始まり）、同じ型名なら元の版にする
+ */
+export interface TypeExtension extends Partial<Omit<Definition, "type" | "props" | "slots" | "editor">> {
+  type: TypeName;
+  props?: Readonly<Record<string, PropSpec>>;
+  slots?: Readonly<Record<string, SlotSpec>>;
+  editor?: Partial<Definition["editor"]>;
+}
+
+/** extendType の結果の型。props は元の props に、足した props を重ねたもの。version は型名で変わるので number */
+export type ExtendedType<B extends Definition, E extends TypeExtension> = Omit<B, keyof E | "props" | "slots" | "editor" | "version"> &
+  Omit<E, "props" | "slots" | "editor" | "version"> & {
+    version: number;
+    props: E["props"] extends Readonly<Record<string, PropSpec>> ? Omit<B["props"], keyof E["props"]> & E["props"] : B["props"];
+    slots: E["slots"] extends Readonly<Record<string, SlotSpec>> ? Omit<B["slots"], keyof E["slots"]> & E["slots"] : B["slots"];
+    editor: Definition["editor"];
+  };
+
+/**
+ * base を元に型を作る（基本ブロックの派生など）。adjust・maxNesting などの、ext に書かなかったものは base のものを使う。
+ * 結果は defineType と同じく検査する
+ */
+export function extendType<const B extends Definition, const E extends TypeExtension>(base: B, ext: E): ExtendedType<B, E> {
+  const { props, slots, editor, ...rest } = ext;
+  const def: Definition = {
+    ...base,
+    version: ext.type === base.type ? base.version : 1,
+    ...rest,
+    props: { ...base.props, ...props },
+    slots: { ...base.slots, ...slots },
+    editor: { ...base.editor, ...editor },
+  };
+  return defineType(def) as ExtendedType<B, E>;
 }
 
 /** インスペクタにその props の入力欄を出すか（visibleWhen をすべて満たすか） */

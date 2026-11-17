@@ -15,6 +15,7 @@ export default defineConfig({
     nav: [
       { text: "デモの使い方", link: "/guide/demo" },
       { text: "組み込み方", link: "/guide/setup" },
+      { text: "基本ブロックセット", link: "/guide/blocks" },
       { text: "プレビュー", link: "/preview/" },
     ],
     sidebar: [
@@ -23,6 +24,7 @@ export default defineConfig({
         items: [
           { text: "デモの使い方", link: "/guide/demo" },
           { text: "組み込みの流れ", link: "/guide/setup" },
+          { text: "基本ブロックセット", link: "/guide/blocks" },
         ],
       },
       {

@@ -1,0 +1,30 @@
+/*
+ * 線に重ねる見出し（区切り線・枠線で共通）。入れ物（tajushin-line-title）の背景色で線を切る（fieldset の legend のような見た目）。
+ * 縦の位置は --tajushin-line-title-top（線の太さの中心）で、各ブロックが決める。
+ * 横の位置（左・中央・右）は、見出しの文字の最初の行の揃え（html-inline の行の span の text-align）で決める。
+ * 左右は、枠線も区切り線も線の端から 1em 内側（--tajushin-line-title-inset は、置く要素の内側の端からの距離）
+ */
+.tajushin-line-title {
+  position: absolute;
+  top: var(--tajushin-line-title-top, 0);
+  left: var(--tajushin-line-title-inset, 1em);
+  max-width: calc(100% - 2 * var(--tajushin-line-title-inset, 1em));
+  padding: 0 0.5em;
+  font-weight: 700;
+  line-height: 1.4;
+  transform: translateY(-50%);
+}
+
+.tajushin-line-title:has(> .tajushin-line-title__text > [style*="text-align: center"]:first-child) {
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.tajushin-line-title:has(> .tajushin-line-title__text > [style*="text-align: right"]:first-child) {
+  left: auto;
+  right: var(--tajushin-line-title-inset, 1em);
+}
+
+.tajushin-line-title__text {
+  display: block;
+}

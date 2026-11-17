@@ -6,8 +6,17 @@ import type { Json, Node, TypeName } from "./types";
 export class Registry {
   readonly #defs = new Map<TypeName, Definition>();
 
+  /** 渡した型をまとめて登録し、型どうしの参照（fill の子の型）が揃っているかを確かめる */
   constructor(defs: readonly Definition[] = []) {
     for (const def of defs) this.register(def);
+    for (const def of defs) {
+      for (const [name, slot] of Object.entries(def.slots)) {
+        // fill の子は Registry.createNode が作るので、登録されていないと型を作れない（グリッドだけ残してマスを外したなど）
+        if (slot.fill && !this.#defs.has(slot.fill.type)) {
+          throw new Error(`${def.type}.${name}: fill の子の型が登録されていません: ${slot.fill.type}`);
+        }
+      }
+    }
   }
 
   register(def: Definition): void {

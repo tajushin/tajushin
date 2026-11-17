@@ -1,8 +1,8 @@
 import { defineConfig } from "vitest/config";
-import { tajushinAlias } from "./vite.config.ts";
+import { tajushinAliases } from "./vite.config.ts";
 
 export default defineConfig({
-  resolve: { alias: [tajushinAlias] },
+  resolve: { alias: tajushinAliases },
   test: {
     include: ["src/**/*.test.ts"],
     environment: "node",

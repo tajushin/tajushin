@@ -22,12 +22,14 @@ tajushin は、ページの内容を **Node の木**（JSON）として保存し
 Editor とプレビューは postMessage だけでやり取りする。プレビューの中身（サイトのページかテンプレートか）は
 `mountEditor` の `preview` で選ぶ（[プレビューの 4 つの方式](/preview/)）。
 
-サイトが用意するものは次の 5 つ。
+サイトが用意するものは次のとおり。ブロックは tajushin の[基本ブロックセット](/guide/blocks)を使えるので、
+Definition と Renderer でサイトが書くのは、ページ（ルート）の型と、サイトのカスタムブロックだけでよい。
 
 | 用意するもの | 使うモジュール | デモのファイル |
 | --- | --- | --- |
-| [Definition](#definition-を書く)（ブロックの型） | `tajushin/core` | `demo/site/definitions.ts` |
-| [Renderer](#renderer-を書く)（型ごとの描き方） | `tajushin/renderer` | `demo/site/renderer.ts` |
+| [Definition](#definition-を書く)（ブロックの型） | `tajushin/core`・`tajushin/blocks` | `demo/site/definitions.ts` |
+| [Renderer](#renderer-を書く)（型ごとの描き方） | `tajushin/renderer`・`tajushin/blocks/html` | `demo/site/renderer.ts` |
+| ブロックの CSS | `tajushin/blocks/blocks.css` | `demo/site/site.css` |
 | [Storage](#storage-を用意する)（保存先） | `tajushin/storage` | `demo/site/main.ts` |
 | [画像の保存先](#画像を扱う)（画像を使うときだけ） | `tajushin/storage` | `demo/site/media.ts` |
 | [Editor を開く処理](#editor-を開く) | `tajushin/editor` | `demo/site/main.ts` |
@@ -35,47 +37,53 @@ Editor とプレビューは postMessage だけでやり取りする。プレビ
 
 ## Definition を書く
 
-ブロックの型ごとに、props（値）と slots（子の置き場所）を `defineType` で定義し、`Registry` に登録する。
+型ごとに、props（値）と slots（子の置き場所）を `defineType` で定義し、`Registry` に登録する。
+基本ブロックセットを使うなら、サイトが書くのはページ（ルート）の型と、カスタムブロックの型だけ。
 
 ```ts
 import { Registry, defineType } from "tajushin/core";
+import { basicBlocks, commonMarginProps, marginProps } from "tajushin/blocks";
 
-// ページ。本文の slot に "block" グループの型を置ける
+// ページ。全ブロック共通の余白を持ち、本文の slot に "block" グループの型を置ける
 export const page = defineType({
-  type: "demo:page", // "名前空間:名前"。"core:" は本体が予約
+  type: "demo:page", // "名前空間:名前"。"core:" は本体が予約、"tajushin:" は基本ブロックセットが使う
   version: 1,
   groups: [],
-  props: {},
+  props: commonMarginProps(),
   slots: {
     main: { kind: "blocks", accept: { groups: ["block"] }, label: "本文" },
   },
   editor: { label: "ページ" },
 });
 
-// ボタン
-export const button = defineType({
-  type: "demo:button",
+// カスタムブロック（引用）
+export const quote = defineType({
+  type: "demo:quote",
   version: 1,
-  groups: ["block"], // パレットに出し、page の main に置ける
+  groups: ["block"], // パレットに出し、page の main や基本ブロックの入れ物に置ける
   props: {
-    label: { kind: "string", label: "ラベル", default: "ボタン", inline: true },
-    href: { kind: "url", label: "リンク先", default: "#" },
-    variant: {
+    text: { kind: "richText", format: "html-block", label: "引用", default: "<p>引用</p>" },
+    cite: { kind: "string", label: "出典", default: "", inline: true },
+    kind: {
       kind: "enum",
       label: "見た目",
       options: [
-        { value: "primary", label: "メイン" },
-        { value: "secondary", label: "サブ" },
+        { value: "plain", label: "線だけ" },
+        { value: "box", label: "囲む" },
       ],
-      default: "primary",
+      default: "plain",
     },
+    ...marginProps(), // 基本ブロックと同じ余白の設定（上下左右）
   },
   slots: {},
-  editor: { label: "ボタン" },
+  editor: { label: "引用" },
 });
 
-export const registry = new Registry([page, button /* , heading, text */]);
+// 配列の順がパレットの順になる
+export const registry = new Registry([page, ...basicBlocks, quote]);
 ```
+
+基本ブロックを元にした型（派生のブロック）は `extendType` で作る（[派生のブロックを作る](/guide/blocks#派生のブロックを作る)）。
 
 ### props の種類
 
@@ -107,7 +115,7 @@ export const registry = new Registry([page, button /* , heading, text */]);
   書かなければ `default` が型ごとの既定になる。
 
 ```ts
-// デモの余白。値が無ければページの blockMarginBottom を使う
+// 基本ブロックセットの余白（marginProps()）。値が無ければページの blockMarginBottom を使う
 marginBottom: {
   kind: "number", label: "下", default: 1.5, min: 0, max: 4, step: 0.25, unit: "rem", slider: true,
   group: "余白", optional: true, inherit: "blockMarginBottom",
@@ -183,17 +191,17 @@ Definition に `template: "テンプレートの名前"` を付けると、[テ�
 | `"blocks"` | `accept` に合うブロック。`max` で数を限る | 追加・削除・並べ替え |
 | `"parts"` | 親が決めた Node（グリッドのマスなど） | 追加・削除・並べ替えはしない。選んで中に置くことはできる |
 
-デモのグリッド（`demo:grid`）は、マス（`demo:grid-cell`）を `parts` の slot に持ち、マスがブロックを 1 つ（`max: 1`）持つ。
+基本ブロックセットのグリッド（`tajushin:grid`）は、マス（`tajushin:grid-cell`）を `parts` の slot に持ち、マスがブロックを 1 つ（`max: 1`）持つ。
 マスの数は `fill` で props から決める。
 
 ```ts
 slots: {
   cells: {
     kind: "parts",
-    accept: { types: ["demo:grid-cell"] },
+    accept: { types: ["tajushin:grid-cell"] },
     max: 40,
     fill: {
-      type: "demo:grid-cell",
+      type: "tajushin:grid-cell",
       // props に合うマスの数
       count: (props) => props.columns * props.rows,
       // props を変えたとき、index 番目のマスを何番目に置くか（null なら消す）。行と列の位置を保つ
@@ -211,13 +219,14 @@ slots: {
 - props を変えると、Editor は `Session.planProps` で、props の変更とマスの足し引き・並べ替えを 1 つの Transaction にする
   （「元に戻す」1 回で戻る）。消えるマスにブロックが入っていれば、適用する前に確かめる。
 - `place` を省くと同じ位置に置く（数が減ったら後ろから消える）。
+- `fill.type` の型が Registry に登録されていないと、`Registry` が例外を投げる（マスを作れないため）。
 
 同じ型の入れ子の深さは、Definition の `maxNesting` で限る。自分を含めて、祖先にその型がいくつまであってよいかを書く
 （`1` なら自分の中に自分を置けない、`2` なら 1 段だけ置ける）。追加・移動のときに Core が検査し、
 グリッドを含むグリッドを別のグリッドへ移すような、部分木の中の入れ子も数える。
 
-::: details デモのグリッドの Definition
-<<< @/../demo/site/definitions.ts#grid
+::: details 基本ブロックセットのグリッドの Definition
+<<< @/../src/blocks/grid/definition.ts
 :::
 
 ### ほかの props も合わせて変える（adjust）
@@ -228,7 +237,7 @@ props を変えるときに、ほかの props も一緒に変えたいなら、D
 Editor は `confirm` があれば確認のダイアログを出してから適用する。
 
 ```ts
-// デモのリスト。種類を説明（dl）にしたら項目を用語へ、説明から変えたら用語を項目へ写す
+// 基本ブロックセットのリスト。種類を説明（dl）にしたら項目を用語へ、説明から変えたら用語を項目へ写す
 adjust(prev, next) {
   const wasDl = prev.marker === "dl";
   const isDl = next.marker === "dl";
@@ -250,45 +259,44 @@ adjust(prev, next) {
 ## Renderer を書く
 
 型名ごとに、Node を HTML 文字列に描く関数を書き、`createHtmlRenderer` に渡す。
-公開ページとプレビューで同じ Renderer を使う。
+公開ページとプレビューで同じ Renderer を使う。基本ブロックセットの描き方は `basicBlockComponents` にまとまっている。
 
 ```ts
-import {
-  HTML_BLOCK,
-  createHtmlRenderer,
-  editableProp,
-  escapeHtml,
-  propString,
-  safeUrl,
-  sanitizeHtml,
-} from "tajushin/renderer";
+import { basicBlockComponents, blockComponent, commonMarginStyle } from "tajushin/blocks/html";
+import { HTML_BLOCK, createHtmlRenderer, editableProp, html, propString, rawHtml, sanitizeHtml } from "tajushin/renderer";
+import { page, quote } from "./definitions";
 
 export const renderer = createHtmlRenderer({
-  // slots には、子を描いた結果の HTML が slot 名ごとに入る
-  "demo:page": ({ slots }) => `<div class="page">${slots.main ?? ""}</div>`,
+  // slots には、子を描いた結果の HTML が slot 名ごとに入る。
+  // ページは、ブロックを並べる要素に tajushin-slot を付け、全ブロック共通の余白を CSS の変数で渡す
+  "demo:page": ({ props, slots }) =>
+    html`<div class="tajushin-slot" style="${commonMarginStyle(props, page)}">${slots.main ?? ""}</div>`,
 
-  "demo:text": ({ props, ctx }) => {
-    // 保存された HTML は、許したタグだけに絞ってから出す
-    const html = sanitizeHtml(propString(props.text), HTML_BLOCK);
-    if (ctx.mode === "publish") return `<div class="text">${html}</div>`;
+  ...basicBlockComponents,
+
+  // カスタムブロック。blockComponent で作ると、基本ブロックと同じ余白・区画が付く（余白は marginProps() を持つときだけ）
+  "demo:quote": blockComponent(quote, ({ props, ctx }) => {
+    // 保存された HTML は、許したタグだけに絞ってから出す（rawHtml で、エスケープしない HTML として差し込む）
+    const text = rawHtml(sanitizeHtml(propString(props.text), HTML_BLOCK));
+    const kind = propString(props.kind) === "box" ? "box" : "plain";
     // 編集時は、その場で編集する要素に editableProp() を付ける。中身は値だけにする
-    return `<div class="text"${editableProp(ctx, "text")}>${html}</div>`;
-  },
-
-  "demo:button": ({ props, ctx }) => {
-    const variant = propString(props.variant) === "secondary" ? "secondary" : "primary";
-    const href = escapeHtml(safeUrl(propString(props.href, "#")));
-    const label = escapeHtml(propString(props.label));
-    return `<p><a class="button button--${variant}" href="${href}"${editableProp(ctx, "label")}>${label}</a></p>`;
-  },
+    return html`<figure class="quote quote--${kind}">
+      <blockquote${rawHtml(editableProp(ctx, "text"))}>${text}</blockquote>
+      <figcaption${rawHtml(editableProp(ctx, "cite"))}>${propString(props.cite)}</figcaption>
+    </figure>`;
+  }),
 });
 ```
 
+`` html`…` `` は、差し込んだ値をエスケープして HTML を組み立てる（結果は `SafeHtml`）。`` html`…` `` の結果と `rawHtml()` で包んだ
+文字列は、エスケープせずに差し込む。子を描いた結果（`slots`）も `SafeHtml` なので、そのまま差し込める。
+描く関数は文字列か `SafeHtml` を返す。
+
 守ること:
 
-- **props の値のエスケープは描く関数の責任。** 文字列は `escapeHtml`、URL は `safeUrl` を通してから `escapeHtml`、
-  画像の URL（`img` の `src`）は `safeImageUrl` を通してから `escapeHtml`、
-  リッチテキストは `sanitizeHtml(値, HTML_BLOCK)`（`html-inline` なら `HTML_INLINE`）を通す。
+- **props の値のエスケープは描く関数の責任。** 文字列は `` html`…` `` に差し込む（か `escapeHtml` に通す）。
+  URL は `safeUrl`、画像の URL（`img` の `src`）は `safeImageUrl` を通してから差し込む。
+  リッチテキストは `sanitizeHtml(値, HTML_BLOCK)`（`html-inline` なら `HTML_INLINE`）を通してから `rawHtml()` で差し込む。
 - **その場で編集する要素には `editableProp(ctx, キー)` を付け、中身をその props の値だけにする。**
   編集 UI が中身を差し替えて編集するため、ほかの要素を混ぜない。`editableProp` は公開モードでは何も出さない。
 - `ctx.mode` は `"publish"`（公開）か `"edit"`（プレビュー）。編集モードでは、本体が各 Node の前後に
@@ -414,12 +422,12 @@ export function createAssetDriver(naming: AssetNaming): AssetDriver {
 }
 ```
 
-デモの画像のブロックの Definition と描き方は次のとおり。編集中の仮の URL（`blob:`）も描けるよう、
+基本ブロックセットの画像のブロックの Definition と描き方は次のとおり。編集中の仮の URL（`blob:`）も描けるよう、
 `src` は `safeUrl` ではなく `safeImageUrl` に通す。
 
-<<< @/../demo/site/definitions.ts#image
+<<< @/../src/blocks/image/definition.ts
 
-<<< @/../demo/site/renderer.ts#image
+<<< @/../src/blocks/image/html.ts
 
 ::: warning SVG を受けるとき
 `accept` の既定は PNG・JPEG・GIF・WebP・AVIF で、SVG は入っていない。SVG はスクリプトを持てるので、受けるなら
@@ -437,7 +445,7 @@ async function loadRoot(): Promise<RootSnapshot> {
   const saved = await storage.load("home");
   if (saved) return saved;
   const page = registry.createNode("demo:page"); // 既定値で Node を作る
-  page.slots!.main!.push(registry.createNode("demo:heading", { text: "ようこそ", level: "h1" }));
+  page.slots!.main!.push(registry.createNode("tajushin:heading", { text: "ようこそ", level: "h1" }));
   await storage.save({ format: "tajushin/1", id: "home", kind: "page", revision: 0, node: page }, 0);
   return (await storage.load("home"))!;
 }
@@ -461,13 +469,20 @@ document.querySelector("#content")!.innerHTML = await renderer.renderToString(re
 
 `renderToString` は文字列を返すので、サーバで描く（SSR）こともできる。
 
-開閉のような動きのあるブロックは、描いた HTML に動きを付けるスクリプトをサイトが用意する。
+開閉のような動きのあるブロックは、描いた HTML に動きを付けるスクリプトを公開ページで動かす。
 Renderer は HTML の文字列を返すだけなので、描いた要素に直接ではなく、描く場所でイベントを受ける（描き直しても効く）。
-デモのディスクロージャーは、公開モードでは開閉のボタンを描き、`enableDisclosures` がボタンの `aria-expanded` と
-`disclosure--open` を切り替え、`site.css` がそれに合わせて中身の `grid-template-rows` を `0fr` ↔ `1fr` に動かす。
-プレビュー（編集モード）ではクリックがブロックの選択に使われるので、編集モードでは開いた状態で描く。
+基本ブロックセットの動き（ディスクロージャーの開閉）は、`tajushin/blocks/client` の `enableBlocks` で付ける。
+ディスクロージャーは、公開モードでは開閉のボタンを描き、`enableBlocks` がボタンの `aria-expanded` と
+`tajushin-disclosure--open` を切り替え、`blocks.css` がそれに合わせて中身の `grid-template-rows` を `0fr` ↔ `1fr` に動かす。
+プレビュー（編集モード）ではクリックがブロックの選択に使われるので、編集モードでは開いた状態で描き、`enableBlocks` も呼ばない。
 
-<<< @/../demo/site/disclosure.ts
+```ts
+import { enableBlocks } from "tajushin/blocks/client";
+
+const content = document.querySelector<HTMLElement>("#content")!;
+content.innerHTML = await renderer.renderToString(resolve(root.node, { registry }), { mode: "publish" });
+enableBlocks(content);
+```
 
 ## Editor を開く
 

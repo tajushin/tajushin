@@ -5,11 +5,11 @@ import { templateBlocks } from "./template-blocks";
 export function createSeed(registry: Registry, id: RootId): RootSnapshot {
   const page = registry.createNode("demo:page");
   page.slots!.main!.push(
-    registry.createNode("demo:heading", {
+    registry.createNode("tajushin:heading", {
       text: 'tajushin で<span style="color: #c2410c">ページを編集</span>する',
       level: "h1",
     }),
-    registry.createNode("demo:text", {
+    registry.createNode("tajushin:text", {
       text:
         "<p>tajushin のデモページです。<br>右上の「編集」から、このページの内容を変更できます。</p>" +
         "<p>編集画面でテキストを選び、もう一度クリックすると、その場で書き換えたり" +
@@ -19,28 +19,28 @@ export function createSeed(registry: Registry, id: RootId): RootSnapshot {
         '<span style="background-image: linear-gradient(transparent 50%, #fff176 50%)">背景色</span>・' +
         "リンクを付けたりできます。</p>",
     }),
-    registry.createNode("demo:heading", { text: "見出しとボタンも直接編集できます", level: "h2" }),
-    registry.createNode("demo:text", {
+    registry.createNode("tajushin:heading", { text: "見出しとボタンも直接編集できます", level: "h2" }),
+    registry.createNode("tajushin:text", {
       text: "<p>見出しは太字・斜体・色・背景色を、ボタンのラベルは装飾の無い文字を、その場で書き換えられます。</p>",
     }),
-    registry.createNode("demo:button", { label: "詳しく見る", href: "#" }),
-    registry.createNode("demo:heading", { text: "グリッドで並べられます", level: "h2" }),
+    registry.createNode("tajushin:button", { label: "詳しく見る", href: "#" }),
+    registry.createNode("tajushin:heading", { text: "グリッドで並べられます", level: "h2" }),
     gridOf(registry, [
-      registry.createNode("demo:text", {
+      registry.createNode("tajushin:text", {
         text: "<p>グリッドは横 4 列・縦 10 行まで。マスごとにブロックを 1 つ置けます。</p>",
       }),
-      registry.createNode("demo:text", {
+      registry.createNode("tajushin:text", {
         text: "<p>列の幅は等幅か、列ごとに 1fr・% で指定できます。横と縦の間隔も別々に変えられます。</p>",
       }),
     ]),
-    registry.createNode("demo:heading", { text: "リストの項目もその場で編集できます", level: "h2" }),
-    registry.createNode("demo:list", {
+    registry.createNode("tajushin:heading", { text: "リストの項目もその場で編集できます", level: "h2" }),
+    registry.createNode("tajushin:list", {
       items:
         "<li>Enter で項目を足す</li><li>項目の先頭で Backspace を押すと、前の項目とつながる</li>" +
         "<li>Alt+↑・Alt+↓ で項目を並べ替える</li>" +
         "<li>種類を「説明」にすると、“用語＋説明” の説明リストも作成できます</li>",
     }),
-    registry.createNode("demo:list", {
+    registry.createNode("tajushin:list", {
       marker: "dl",
       items: "",
       layout: "side",
@@ -48,24 +48,29 @@ export function createSeed(registry: Registry, id: RootId): RootSnapshot {
         "<div><dt>箇条書き・番号付き</dt><dd>項目を並べる。Enter で項目を足す</dd></div>" +
         "<div><dt>説明</dt><dd>用語と説明の組を並べる</dd><dd>説明は 1 つの用語にいくつでも付けられる</dd></div>",
     }),
-    registry.createNode("demo:divider"),
-    frameOf(registry, [
-      registry.createNode("demo:text", {
+    registry.createNode("tajushin:divider"),
+    frameOf(registry, "tajushin:frame", "枠線", [
+      registry.createNode("tajushin:text", {
         text: "<p>枠線の中にはブロックをいくつでも置けます。区切り線と枠線は、線の種類・太さ・色と余白を指定できます。</p>",
       }),
     ]),
-    registry.createNode("demo:heading", { text: "ディスクロージャーで開け閉めできます", level: "h2" }),
+    frameOf(registry, "demo:callout", "お知らせ枠", [
+      registry.createNode("tajushin:text", {
+        text: "<p>基本ブロックの枠線を元に、サイトが作ったブロックです。種類（お知らせ・注意）の設定を足し、背景色と見出しの前の印を付けています。</p>",
+      }),
+    ]),
+    registry.createNode("tajushin:heading", { text: "ディスクロージャーで開け閉めできます", level: "h2" }),
     disclosureOf(
       registry,
       "ディスクロージャーとは？",
-      registry.createNode("demo:text", {
+      registry.createNode("tajushin:text", {
         text: "<p>見出しのボタンで中身を開け閉めするブロックです。中身にはブロックを 1 つ置けます（グリッドを置けば複数並べられます）。</p>",
       }),
     ),
     disclosureOf(
       registry,
       "公開ページでの初めの状態は？",
-      registry.createNode("demo:text", {
+      registry.createNode("tajushin:text", {
         text: "<p>閉じているか開いているかを選べます。編集画面では、中身を編集できるよう常に開いて表示します。</p>",
       }),
     ),
@@ -77,7 +82,7 @@ export function createSeed(registry: Registry, id: RootId): RootSnapshot {
 
 /** 2 列 1 行のグリッドを作り、マスに左から blocks を入れる */
 function gridOf(registry: Registry, blocks: Node[]): Node {
-  const grid = registry.createNode("demo:grid", { columns: 2, rows: 1 });
+  const grid = registry.createNode("tajushin:grid", { columns: 2, rows: 1 });
   grid.slots!.cells!.forEach((cell, i) => {
     const block = blocks[i];
     if (block) cell.slots!.content = [block];
@@ -85,16 +90,16 @@ function gridOf(registry: Registry, blocks: Node[]): Node {
   return grid;
 }
 
-/** 中身が blocks の枠線を作る */
-function frameOf(registry: Registry, blocks: Node[]): Node {
-  const frame = registry.createNode("demo:frame", { title: "枠線" });
+/** 中身が blocks の枠線（か、その派生）を作る */
+function frameOf(registry: Registry, type: TypeName, title: string, blocks: Node[]): Node {
+  const frame = registry.createNode(type, { title });
   frame.slots!.content = blocks;
   return frame;
 }
 
 /** 見出しが title で、中身が content のディスクロージャーを作る */
 function disclosureOf(registry: Registry, title: string, content: Node): Node {
-  const disclosure = registry.createNode("demo:disclosure", { title });
+  const disclosure = registry.createNode("tajushin:disclosure", { title });
   disclosure.slots!.content = [content];
   return disclosure;
 }

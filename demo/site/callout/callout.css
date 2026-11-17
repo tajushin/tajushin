@@ -1,0 +1,43 @@
+/* お知らせ枠（demo:callout）。枠線（tajushin-frame）に、種類ごとの背景色と、見出しの前の印を足す */
+.demo-callout {
+  background: var(--demo-callout-background);
+}
+
+/*
+ * 線に重ねる見出しの背景は、線より上をページの背景、下を枠の背景にする（見出しの中心が線の中心）。
+ * 中に置いた枠線の見出しへ受け継がないよう、自分の見出しにだけ付ける
+ */
+.demo-callout > .tajushin-line-title {
+  --tajushin-frame-title-background: linear-gradient(var(--tajushin-color-background) 50%, var(--demo-callout-background) 50%);
+}
+
+.demo-callout--info {
+  --demo-callout-tone: #2563eb;
+  --demo-callout-background: #eff6ff;
+}
+
+.demo-callout--warning {
+  --demo-callout-tone: #c2410c;
+  --demo-callout-background: #fff7ed;
+}
+
+/* 見出しの入れ物に、印と文字を横に並べる */
+.demo-callout .tajushin-line-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+}
+
+.demo-callout__mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.3em;
+  height: 1.3em;
+  border-radius: 50%;
+  background: var(--demo-callout-tone);
+  color: #fff;
+  font-size: 0.85em;
+  font-style: normal;
+  line-height: 1;
+}

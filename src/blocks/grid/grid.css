@@ -1,0 +1,56 @@
+/* グリッド。列の幅（--tajushin-grid-columns）と間隔は、描き方が style の変数で渡す */
+.tajushin-grid {
+  display: grid;
+  grid-template-columns: var(--tajushin-grid-columns, minmax(0, 1fr));
+  column-gap: var(--tajushin-grid-column-gap, 24px);
+  row-gap: var(--tajushin-grid-row-gap, 24px);
+}
+
+/*
+ * 編集時だけ、グリッドの上下に掴める余白（--tajushin-grid-edit-padding）を付ける。マスの間隔が 0 でも、この余白をクリックすれば
+ * グリッド自身を選べる。余白は上下だけにして、列の幅は公開時と同じにする（ずれるのは高さだけ）。
+ * 点線は目印で、幅を取らない outline で描く
+ */
+.tajushin-grid--edit {
+  --tajushin-grid-edit-padding: 6px;
+  padding-block: var(--tajushin-grid-edit-padding);
+  outline: 1px dashed var(--tajushin-color-line);
+  outline-offset: -1px;
+  border-radius: 4px;
+}
+
+/* マスの中身より狭くても、列の幅を保つ（長い単語・画像で列が広がらない） */
+.tajushin-grid__cell {
+  min-width: 0;
+}
+
+/* マスの中のブロックの上下の余白は、グリッドの間隔に任せる */
+.tajushin-grid__cell > :first-child {
+  margin-top: 0;
+}
+
+.tajushin-grid__cell > :last-child {
+  margin-bottom: 0;
+}
+
+/* 編集時だけ出る、空いたマスの枠 */
+.tajushin-grid__cell--empty {
+  display: grid;
+  place-items: center;
+  min-height: 72px;
+  border: 2px dashed var(--tajushin-color-line);
+  border-radius: 8px;
+  color: var(--tajushin-color-muted);
+  font-size: 13px;
+}
+
+/* 狭い画面で「1 列に並べる」グリッド。公開時の空いたマスは詰める */
+@media (max-width: 600px) {
+  .tajushin-grid--stack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tajushin-grid--stack > .tajushin-grid__cell:empty {
+    display: none;
+  }
+}

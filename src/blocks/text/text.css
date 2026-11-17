@@ -1,0 +1,8 @@
+.tajushin-text p {
+  margin: 0 0 1em;
+}
+
+/* テキストの最後の段落の下の余白は、ブロックの余白に任せる */
+.tajushin-text > p:last-child {
+  margin-bottom: 0;
+}

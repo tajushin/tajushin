@@ -1,0 +1,84 @@
+/*
+ * 基本ブロックセットの土台: 色の変数・ブロックの余白・ブロックを並べる入れ物。
+ *
+ * 色は次の変数で決まる。サイトは :root などで自分の色を渡す（ここの既定は :where で詳細度 0 にしてある）
+ *   --tajushin-color-muted       薄い文字（キャプション・編集時の目印）
+ *   --tajushin-color-line        線（ディスクロージャーの線・区切り線と枠線の既定・編集時の枠）
+ *   --tajushin-color-accent      強調（ボタン・フォーカスの枠）
+ *   --tajushin-color-on-accent   強調の色の上の文字（メインのボタンの文字）
+ *   --tajushin-color-background  線に重ねる見出しの背景（線を切る。ページの背景と同じ色にする）
+ */
+:where(:root) {
+  --tajushin-color-muted: #6b7280;
+  --tajushin-color-line: #d1d5db;
+  --tajushin-color-accent: #2563eb;
+  --tajushin-color-on-accent: #fff;
+  --tajushin-color-background: #fff;
+}
+
+/*
+ * ブロックの余白（全ブロック共通の設定）。余白の props を持つブロックの一番外側の要素に tajushin-block クラスが付く。
+ * 値は、ブロックごとの値（--tajushin-margin-*。値のある辺と型ごとの既定の辺だけ描き方が渡す）か、
+ * 全ブロック共通の値（--tajushin-common-margin-*。ページの要素に付け、中のブロックへ受け継がれる）。
+ * ページが共通の値を渡さなければ、共通の既定（上 0・下 1.5rem・左右 0。marginProps の既定と同じ）を使う。
+ * 共通の既定は :root に置かず var() の第 2 引数に書く（派生のブロックの既定を、その辺の --tajushin-margin-* の第 2 引数で渡すため）。
+ * ブロックごとの値は、中のブロック（枠線の中など）へ受け継がない
+ */
+
+@property --tajushin-margin-top {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --tajushin-margin-bottom {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --tajushin-margin-left {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --tajushin-margin-right {
+  syntax: "*";
+  inherits: false;
+}
+
+.tajushin-block {
+  margin: var(--tajushin-margin-top, var(--tajushin-common-margin-top, 0px))
+    var(--tajushin-margin-right, var(--tajushin-common-margin-right, 0px))
+    var(--tajushin-margin-bottom, var(--tajushin-common-margin-bottom, 1.5rem))
+    var(--tajushin-margin-left, var(--tajushin-common-margin-left, 0px));
+}
+
+/*
+ * ブロックを並べる入れ物（ページの本文・枠線・ディスクロージャーの中身・グリッドのマス）。縦並びの flex にし、
+ * 上下に並んだブロックの余白を足し算にする（相殺させない）。見出しの上の余白が、前のブロックの下の余白に吸収されないように。
+ * サイトは、ページの本文の要素にこのクラスを付ける
+ */
+.tajushin-slot {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 入れ物の先頭のブロックは、上の余白を付けない（入れ物の上の余白に任せる） */
+.tajushin-slot > .tajushin-block:first-child {
+  margin-top: 0;
+}
+
+/* 編集時だけ出る、空の要素の目印（その場で編集を始めると中身が入って消える）。文言は描き方が data-tajushin-placeholder で渡す */
+[data-tajushin-placeholder]:empty::before {
+  content: attr(data-tajushin-placeholder);
+  color: var(--tajushin-color-muted);
+  font-style: italic;
+  font-weight: normal;
+}
+
+/* 狭い画面では、左右の余白を付けない */
+@media (max-width: 600px) {
+  .tajushin-block {
+    margin-left: 0;
+    margin-right: 0;
+  }
+}

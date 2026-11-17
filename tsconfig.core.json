@@ -1,10 +1,10 @@
 {
-  // Core が DOM・Node.js に依存していないことを検査する（DESIGN_PLAN.md 3 章）
+  // Core と、基本ブロックセットの Definition（tajushin/blocks）が DOM・Node.js に依存していないことを検査する（DESIGN_PLAN.md 3 章）
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "lib": ["ES2023"],
     "types": []
   },
-  "include": ["src/core"],
+  "include": ["src/core", "src/blocks/index.ts"],
   "exclude": ["src/core/**/*.test.ts"]
 }

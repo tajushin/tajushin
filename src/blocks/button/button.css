@@ -1,0 +1,19 @@
+/* ボタン。見た目（variant）ごとに tajushin-button__link--{値} が付く */
+.tajushin-button__link {
+  display: inline-block;
+  padding: 10px 28px;
+  border: 2px solid var(--tajushin-color-accent);
+  border-radius: 6px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.tajushin-button__link--primary {
+  background: var(--tajushin-color-accent);
+  color: var(--tajushin-color-on-accent);
+}
+
+.tajushin-button__link--secondary {
+  background: transparent;
+  color: var(--tajushin-color-accent);
+}

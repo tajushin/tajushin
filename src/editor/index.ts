@@ -619,7 +619,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   /**
    * 組（group）の props の欄と、組の操作のボタン。値の無くてよい数値（optional）があれば「既定に戻す」を、
-   * ルートの値を使う数値（inherit）があれば「全ブロックをこの〇〇に揃える」を付ける（ルートそのものには付けない）
+   * ルートの値を使う数値（inherit）があり、ルートの型がその props を持てば「全ブロックをこの〇〇に揃える」を付ける（ルートそのものには付けない）
    */
   function propGroup(node: TjNode, name: string, entries: [string, PropSpec][]): HTMLElement {
     const section = h("section", { class: "prop-group" }, h("h2", {}, name));
@@ -643,7 +643,11 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       });
       buttons.append(reset);
     }
-    const inherited = entries.flatMap(([key, spec]) => (spec.kind === "number" && spec.inherit !== undefined ? [{ key, spec }] : []));
+    // 共通の値を持つのはルートの props。ルートの型にその props が無ければ（ページが共通の余白を持たないなど）、揃えられない
+    const rootProps = registry.get(session.root.type)?.props ?? {};
+    const inherited = entries.flatMap(([key, spec]) =>
+      spec.kind === "number" && spec.inherit !== undefined && Object.hasOwn(rootProps, spec.inherit) ? [{ key, spec }] : [],
+    );
     if (inherited.length > 0 && node !== session.root) {
       const align = h("button", { type: "button" }, `全ブロックをこの${name}に揃える`);
       align.addEventListener("click", () => void alignAll(node, name, inherited));

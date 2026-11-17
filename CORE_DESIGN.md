@@ -57,7 +57,7 @@ tajushin 本体
 
 ```ts
 type NodeId = string;     // 全体で一意。クライアントで生成する（UUIDv7 など）
-type TypeName = string;   // "acme:heading" のように名前空間つき。"core:" は本体が予約
+type TypeName = string;   // "acme:heading" のように名前空間つき。"core:" は本体が予約、"tajushin:" は基本ブロックセット（4.7）が使う
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 
 interface Node {
@@ -154,6 +154,7 @@ Core に組み込まず Trait として提供する。
 ### 4.4 Registry
 
 - `type` で Definition を引く。同じ `type` の二重登録はエラー。
+- まとめて登録するとき（constructor）、型どうしの参照を確かめる。`fill` の子の型が無ければエラー（子を作れないため）。
 - **未知の型の Node は捨てない。** そのまま保持・保存し、Editor では「不明な型」として表示し、編集はさせない。
   Definition の配布が遅れた環境や、版の違うクライアントが混在しても、データが失われない。
 
@@ -175,6 +176,26 @@ Definition に `template: "<テンプレートの名前>"` を付けた型。テ
 - Editor は表示していない Node を並べ替えで数えない。↑↓ の 1 回で見た目の位置が必ず 1 つ変わる。
 - プレビューでは、覆い・枠の色・名札のアイコンで通常のブロックと見分けられるように描く。
   どれも Overlay の層（Shadow DOM）に重ねて描き、サイトの DOM には触らない。
+
+### 4.7 基本ブロックセットと派生
+
+本体は、そのまま使える Block の Definition と描き方の集まり（基本ブロックセット、`src/blocks/`）を用意する。
+ページ（ルート）の型は含めない（ルートはサイトごとに違う）。
+
+- 1 つの Block を 1 つのフォルダに置く: Definition（`definition.ts`。Core だけに依存）・HTML の描き方（`html.ts`）・
+  CSS・公開ページの動き（`client.ts`）。入口は Definition（`tajushin/blocks`）・描き方（`tajushin/blocks/html`）・
+  動き（`tajushin/blocks/client`）・CSS（`tajushin/blocks/blocks.css`）に分ける。管理画面とサーバは Definition だけを読み、
+  描き方を保存したときの HMR が Definition の再読み込みにならない。
+- セットは「Definition の配列・描き方の表・CSS・動き」の組で、専用の型は作らない。足し引きは配列と表で行う。
+- 派生: `extendType(base, ext)` で Definition を作る（props・slots は足す・置き換えるだけで、消せない）。
+  描き方は各 Block の `〜Component(def, regions)` に、派生の Definition と、上書きする**区画**（名前の付いた描き方の部分）を渡す。
+  区画は元の描き方の HTML（`base`）を受け取り、包む・前後に足すことはできるが中は変えない
+  （その場で編集する要素・子のマーカーを含むため）。値の検査には派生の Definition を使う。
+- 全 Block 共通の設定（余白）は Trait（4.3）に当たる。props は `marginProps()`、全 Block 共通の値はルートの props
+  （`commonMarginProps()`。`inherit` で指す）。ルートの型がその props を持たなければ、型ごとの既定を使う。
+- Definition には描き方の都合を入れない。Vue・React などの Adapter（9.2）を作るときは、同じ Definition と CSS
+  （マークアップとクラス名の約束）を使い、描き方だけをフレームワークごとに用意する。区画の名前は、フレームワークの
+  名前付きスロットなどと揃える。
 
 ## 5. Composition Root
 

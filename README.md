@@ -12,7 +12,9 @@ npm run dev      # http://localhost:5173/
 ```
 
 デモの「既存サイト」が開く。右上の「編集」のボタンで tajushin の編集画面が開き、
-見出し・テキスト・ボタンを追加・選択・編集・並べ替え・削除して保存できる。
+ブロック（見出し・テキスト・リスト・画像・ボタン・区切り線・枠線・ディスクロージャー・グリッドなど）を
+追加・選択・編集・並べ替え・削除して保存できる。ブロックは tajushin が用意する**基本ブロックセット**（`src/blocks/`）で、
+デモのサイトは、それを元にしたカスタムブロック（お知らせ枠）と、テンプレートごとのブロックを足している。
 ボタンはプレビューに何を使うかの違いで、どれでも同じページの内容（Root）を編集する。
 
 | ボタン | プレビュー | `mountEditor` の `preview` |
@@ -42,10 +44,11 @@ npm run dev      # http://localhost:5173/
 
 ### HMR
 
-- `demo/site/renderer.ts`（サイトの Renderer）と `demo/site/site.css` を保存すると、
+- `demo/site/renderer.ts`（サイトの Renderer）と、そこから読み込む描き方（`src/blocks/*/html.ts`・
+  `demo/site/callout/html.ts` など）、CSS（`demo/site/site.css`・`src/blocks/**/*.css` など）を保存すると、
   公開ページと編集画面のプレビューの両方が描き直される。編集中の内容（未保存のものも）は残る。
-- それ以外（`src/` の本体、`demo/site/definitions.ts` など）を保存すると、ページ全体が再読み込みされ、
-  未保存の編集内容は失われる。
+- それ以外（`src/` の本体、Definition の `demo/site/definitions.ts`・`src/blocks/*/definition.ts` など）を保存すると、
+  ページ全体が再読み込みされ、未保存の編集内容は失われる。
 
 ## 構成
 
@@ -57,11 +60,17 @@ src/            tajushin 本体（"tajushin/<名前>" で import する）
   preview/      プレビュー iframe の中で動く Preview Agent と、親とのメッセージ。Part 編集 UI の契約もここ
   richtext/     リッチテキストと文字列を ProseMirror でその場で編集する Part 編集 UI
   storage/      Storage・AssetDriver（画像の保存先）の契約と localStorage 版
+  blocks/       基本ブロックセット。1 ブロック 1 フォルダ（definition.ts・html.ts・CSS・client.ts）
+    index.ts    "tajushin/blocks"        Definition（描き方・DOM に依存しない）
+    html.ts     "tajushin/blocks/html"   HTML の描き方（区画を上書きして派生のブロックを作れる）
+    client.ts   "tajushin/blocks/client" 公開ページの動き（ディスクロージャーの開閉）
+    blocks.css  "tajushin/blocks/blocks.css"
 docs/           使い方のドキュメント（VitePress の default テーマ）
 demo/           「既存サイト」役のデモ
   index.html    サイトのページ。?tajushin=preview を付けるとプレビュー iframe として動く
   templates/    URL で渡すテンプレートのページ
-  site/         サイトが用意するもの（Definition・Renderer・CSS・起動処理）
+  site/         サイトが用意するもの（ページの Definition・Renderer・CSS・起動処理）
+    callout/    基本ブロック（枠線）の派生のブロック「お知らせ枠」
     preview-entry.ts  テンプレートの中で Preview Agent を起動する入口
     template-blocks.ts  テンプレート固有ブロック（テンプレートごとのカード）
     media.ts    画像の保存先（IndexedDB に入れる AssetDriver）
@@ -104,3 +113,16 @@ HTML で渡すテンプレート（`srcdoc`）は常に管理画面と同じオ�
 | `richText`・`format: "html-block"` | 段落のある本文（テキスト） | 太字・斜体・大きさ・色・背景色・リンク・段落ごとの揃え | `sanitizeHtml(値, HTML_BLOCK)` | 段落を分ける |
 | `richText`・`format: "html-inline"` | 段落の無い 1 つの文（見出し） | 太字・斜体・色・背景色・行ごとの揃え | `sanitizeHtml(値, HTML_INLINE)` | 編集を終える（Shift+Enter で改行） |
 | `string`・`inline: true` | 装飾の無い文字（ボタンのラベル） | なし | `escapeHtml(値)` | 編集を終える |
+
+## 今後の予定
+
+- **フレームワークとの連携** … Vue・React・Svelte などのアダプタを用意し、サイトの既存のコンポーネントを
+  ブロックの描き方に使えるようにする。基本ブロックセットは、今は HTML の文字列で描く版だけ。
+
+## 後回しにしているもの
+
+基本ブロックセットのうち、次のものはまだ作っていない。
+
+- 表（テーブル）
+- 埋め込み（動画・地図）
+- HTML を直接書くブロック

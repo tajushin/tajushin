@@ -1,5 +1,6 @@
 import type { Json, ResolvedNode, TypeName } from "../core/index";
 import { escapeHtml } from "./html";
+import { rawHtml, type SafeHtml } from "./template";
 
 export {
   HIGHLIGHT_HEIGHTS,
@@ -23,6 +24,7 @@ export {
   type TextAlign,
   type TextSize,
 } from "./html";
+export { SafeHtml, html, rawHtml, type HtmlValue } from "./template";
 
 // CORE_DESIGN.md 9.2・9.3。Renderer の契約と、HTML 文字列で描く Renderer の Adapter
 
@@ -38,13 +40,13 @@ export interface Renderer {
 export interface HtmlComponentArgs {
   node: ResolvedNode;
   props: ResolvedNode["props"];
-  /** 子を描いた結果の HTML（Slot 名ごと） */
-  slots: { [slot: string]: string };
+  /** 子を描いた結果の HTML（Slot 名ごと）。html`…` にそのまま差し込める（エスケープされない） */
+  slots: { [slot: string]: SafeHtml };
   ctx: RenderContext;
 }
 
-/** 型 1 つを HTML 文字列に描く関数。props の値のエスケープはこの関数の責任 */
-export type HtmlComponent = (args: HtmlComponentArgs) => string | Promise<string>;
+/** 型 1 つを HTML 文字列に描く関数。props の値のエスケープはこの関数の責任（html`…` を使えば自動でエスケープされる） */
+export type HtmlComponent = (args: HtmlComponentArgs) => string | SafeHtml | Promise<string | SafeHtml>;
 
 /** マーカーに入れられるキー。コメントを壊す "--" や ">" を含めない */
 const MARKER_KEY = /^[A-Za-z0-9_.:]+(?:-[A-Za-z0-9_.:]+)*$/;
@@ -68,12 +70,12 @@ function checkKey(key: string): string {
  */
 export function createHtmlRenderer(components: Readonly<Record<TypeName, HtmlComponent>>): Renderer {
   async function render(node: ResolvedNode, ctx: RenderContext): Promise<string> {
-    const slots: { [slot: string]: string } = {};
+    const slots: { [slot: string]: SafeHtml } = {};
     for (const [name, children] of Object.entries(node.slots)) {
-      slots[name] = (await Promise.all(children.map((child) => render(child, ctx)))).join("");
+      slots[name] = rawHtml((await Promise.all(children.map((child) => render(child, ctx)))).join(""));
     }
     const component = components[node.type];
-    const html = component ? await component({ node, props: node.props, slots, ctx }) : unknownNode(node, ctx);
+    const html = component ? String(await component({ node, props: node.props, slots, ctx })) : unknownNode(node, ctx);
     return ctx.mode === "edit" ? markerStart(node.key) + html + markerEnd(node.key) : html;
   }
   return { renderToString: render };
