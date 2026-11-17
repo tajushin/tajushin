@@ -1,6 +1,5 @@
 import {
   Session,
-  isPropEnabled,
   isPropVisible,
   isShown,
   resolve,
@@ -13,6 +12,7 @@ import {
   type NumberProp,
   type PropSpec,
   type PropsPlan,
+  type SlotSpec,
   type Registry,
   type RootId,
   type TypeName,
@@ -86,6 +86,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       const format = spec.kind === "richText" ? spec.format : spec.kind === "string" && spec.inline ? "text" : null;
       if (format !== null) (inline[def.type] ??= {})[key] = format;
     }
+  }
+
+  /** 型ごとの、ほかの props の入力欄の出し分け（visibleWhen）に使う props のキー。変えたらインスペクタを作り直す */
+  const visibilityKeys: Record<TypeName, Set<string>> = {};
+  for (const def of registry.list()) {
+    visibilityKeys[def.type] = new Set(Object.values(def.props).flatMap((spec) => Object.keys(spec.visibleWhen ?? {})));
   }
 
   let selectedId: NodeId | null = null;
@@ -261,56 +267,54 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   function findInsertTarget(type: TypeName): InsertTarget | string {
     const selected = selectedId !== null ? session.get(selectedId) : undefined;
     if (selected) {
-      if (hasEmptyBlocksSlot(selected)) {
-        const inside = insideTarget(selected, type);
-        if (inside) return inside;
-      }
+      const inside = insideTarget(selected, type);
+      if (inside !== null && blocksSlots(selected).some(({ children }) => children.length === 0)) return inside;
       const after = afterTarget(selected.id, type);
       if (after) return after;
-      const inside = insideTarget(selected, type);
-      if (inside) return inside;
-      for (let loc = session.locate(selected.id); loc; loc = session.locate(loc.parent)) {
-        const target = afterTarget(loc.parent, type);
+      if (inside !== null) return inside;
+      for (const ancestor of session.ancestors(selected.id)) {
+        const target = afterTarget(ancestor.id, type);
         if (target) return target;
       }
     }
     return insideTarget(session.root, type) ?? `${labels[type] ?? type} を置ける場所がありません`;
   }
 
-  /** id のブロックの後ろ。id が blocks の Slot に無い（マスなど）か、置けなければ null */
+  /** id のブロックの後ろ。置けなければ（マスなどの Part の後ろ・埋まった Slot も）null */
   function afterTarget(id: NodeId, type: TypeName): InsertTarget | null {
     const loc = session.locate(id);
-    if (!loc || !inBlocksSlot(id)) return null;
-    return session.canInsert(loc.parent, loc.slot, type) === null ? { parent: loc.parent, slot: loc.slot, after: id } : null;
+    if (!loc || session.canInsert(loc.parent, loc.slot, type) !== null) return null;
+    return { parent: loc.parent, slot: loc.slot, after: id };
   }
 
   /**
-   * node の中の、空きのある blocks の Slot の末尾。空きがあるのに置けない（グリッドの中のグリッドの中のグリッドなど）なら、
-   * ほかの場所に黙って置かずに理由を返す
+   * node の中の、置ける blocks の Slot の末尾。空きがあり型も合うのに入れ子の制限で置けない
+   * （グリッドの中のグリッドの中のグリッドなど）なら、ほかの場所に黙って置かずに理由を返す
    */
   function insideTarget(node: TjNode, type: TypeName): InsertTarget | string | null {
-    const def = registry.get(node.type);
-    for (const [slot, spec] of Object.entries(def?.slots ?? {})) {
-      if (spec.kind !== "blocks" || !registry.accepts(spec, type)) continue;
-      const children = node.slots?.[slot] ?? [];
-      if (spec.max !== undefined && children.length >= spec.max) continue; // 埋まっている
-      const reason = session.canInsert(node.id, slot, type);
-      return reason ?? { parent: node.id, slot, after: children.at(-1)?.id ?? null };
+    for (const { slot, children } of blocksSlots(node)) {
+      const refusal = session.canInsert(node.id, slot, type);
+      if (refusal === null) return { parent: node.id, slot, after: children.at(-1)?.id ?? null };
+      if (refusal.code === "nesting") return refusal.message;
     }
     return null;
   }
 
-  /** node が、まだ何も置いていない blocks の Slot を持つか */
-  function hasEmptyBlocksSlot(node: TjNode): boolean {
+  /** node の blocks の Slot と、そこにある子 */
+  function blocksSlots(node: TjNode): { slot: string; spec: SlotSpec; children: readonly TjNode[] }[] {
     const def = registry.get(node.type);
-    return Object.entries(def?.slots ?? {}).some(([slot, spec]) => spec.kind === "blocks" && (node.slots?.[slot]?.length ?? 0) === 0);
+    return Object.entries(def?.slots ?? {}).flatMap(([slot, spec]) =>
+      spec.kind === "blocks" ? [{ slot, spec, children: node.slots?.[slot] ?? [] }] : [],
+    );
   }
 
-  /** id の Node が blocks の Slot にあるか（利用者が並べ替え・削除できるか）。マスなどの Part は false */
-  function inBlocksSlot(id: NodeId): boolean {
+  /**
+   * id の Node が、親の props で数の決まる子（グリッドのマスなど、fill の子）か。
+   * 利用者は削除・並べ替えしない（親の props に合わせて Session.planProps が足し引きする）
+   */
+  function isFillChild(id: NodeId): boolean {
     const loc = session.locate(id);
-    if (!loc) return false;
-    return registry.get(session.get(loc.parent)!.type)?.slots[loc.slot]?.kind === "blocks";
+    return loc !== null && registry.get(session.get(loc.parent)!.type)?.slots[loc.slot]?.fill !== undefined;
   }
 
   /** 同じ Slot の、プレビューに表示している兄弟と、その中での位置 */
@@ -348,8 +352,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   function removeNode(id: NodeId): void {
     const visible = visibleSiblings(id);
     if (!visible) return; // ルートは消さない
-    if (!inBlocksSlot(id)) {
-      // マスなどの Part は、親の props（列・行の数など）に合わせて増減する
+    if (isFillChild(id)) {
+      // マスは、親の props（列・行の数）に合わせて増減する
       setStatus(`${labels[session.get(id)!.type] ?? "この部分"}は削除できません`);
       return;
     }
@@ -362,22 +366,20 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    * 子の数が props で決まる Node（グリッドの列・行の数など）は、子の足し引きも一緒に行う
    */
   function setProp(id: NodeId, key: string, value: Json, from: "inspector" | "preview" = "inspector"): void {
-    const node = session.get(id);
     const plan = session.planProps(id, { [key]: value });
     if (plan.ops.length > 1) {
       void reshape(id, key, value, plan);
       return;
     }
-    const shown = node ? fieldStates(node) : "";
     changeFrom = from;
     try {
       report(session.apply({ ops: plan.ops, meta: { merge: `${from}:${id}:${key}` } }));
     } finally {
       changeFrom = null;
     }
-    // ほかの入力欄を出す・隠す・無効にする変更（列の数・1fr の指定など）なら、インスペクタを作り直す
-    const after = session.get(id);
-    if (from === "inspector" && after && selectedId === id && fieldStates(after) !== shown) renderInspector(key);
+    // ほかの入力欄の出し分けに使う props なら、インスペクタを作り直す
+    const type = session.get(id)?.type;
+    if (from === "inspector" && selectedId === id && type !== undefined && visibilityKeys[type]?.has(key)) renderInspector(key);
   }
 
   /**
@@ -406,26 +408,19 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     }
     session.sealHistory();
     const label = `${registry.get(session.get(id)?.type ?? "")?.props[key]?.label ?? key}を変更`;
-    report(session.apply({ ops: plan.ops, meta: { label } }));
+    // 作り直しは下で 1 回だけ行う（入力欄にフォーカスを戻すため）
+    changeFrom = "inspector";
+    try {
+      report(session.apply({ ops: plan.ops, meta: { label } }));
+    } finally {
+      changeFrom = null;
+    }
     if (selectedId === id) renderInspector(key);
   }
 
   /** node の blocks の Slot にあるブロックの数（中のブロックの中は数えない） */
   function blockCount(node: TjNode): number {
-    const def = registry.get(node.type);
-    return Object.entries(node.slots ?? {}).reduce(
-      (n, [slot, children]) => n + (def?.slots[slot]?.kind === "blocks" ? children.length : 0),
-      0,
-    );
-  }
-
-  /** インスペクタに出す入力欄と、そのうち無効にするもの（出し分けが変わったかを比べるため） */
-  function fieldStates(node: TjNode): string {
-    const def = registry.get(node.type);
-    return Object.entries(def?.props ?? {})
-      .filter(([, spec]) => isPropVisible(spec, node.props))
-      .map(([key, spec]) => (isPropEnabled(spec, node.props) ? key : `!${key}`))
-      .join(" ");
+    return blocksSlots(node).reduce((n, { children }) => n + children.length, 0);
   }
 
   /** プレビューでのその場の編集を反映する。iframe からの値なので、その場で編集できる props かを確かめる */
@@ -572,27 +567,16 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       Object.values(def.props).flatMap((spec) => (spec.kind === "number" && spec.toggle ? [spec.toggle.prop] : [])),
     );
     for (const [key, spec] of Object.entries(def.props)) {
-      if (!isPropVisible(spec, node.props) || inNumberField.has(key)) continue;
-      const element = field(node, key, spec);
-      // 使えない入力欄は、出したまま無効にする（値は残る）
-      if (!isPropEnabled(spec, node.props)) {
-        element.classList.add("disabled");
-        for (const control of element.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>(
-          "input, select, textarea, button",
-        )) {
-          control.disabled = true;
-        }
-      }
-      inspector.append(element);
+      if (isPropVisible(spec, node.props) && !inNumberField.has(key)) inspector.append(field(node, key, spec));
     }
     // 中にブロックを置ける Node（マスなど）が空なら、追加のしかたを案内する
-    for (const [slot, spec] of Object.entries(def.slots)) {
-      if (spec.kind !== "blocks" || (node.slots?.[slot]?.length ?? 0) > 0) continue;
+    for (const { spec, children } of blocksSlots(node)) {
+      if (children.length > 0) continue;
       const where = spec.label ?? "中";
       inspector.append(h("p", { class: "hint note" }, `${where}は空です。左の「ブロックを追加」で選ぶと、ここに入ります。`));
     }
     if (focusKey !== undefined) controls.get(focusKey)?.focus();
-    const visible = inBlocksSlot(node.id) ? visibleSiblings(node.id) : null;
+    const visible = isFillChild(node.id) ? null : visibleSiblings(node.id);
     if (visible) {
       const up = h("button", { type: "button" }, "↑ 上へ");
       const down = h("button", { type: "button" }, "↓ 下へ");
@@ -612,10 +596,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   /** 選んだ Node の祖先（ルートを除く）を並べ、押すとその祖先を選ぶ。祖先が無ければ null */
   function breadcrumb(id: NodeId): HTMLElement | null {
-    const ancestors: TjNode[] = [];
-    for (let loc = session.locate(id); loc; loc = session.locate(loc.parent)) {
-      if (session.locate(loc.parent)) ancestors.unshift(session.get(loc.parent)!);
-    }
+    const ancestors = session.ancestors(id).filter((node) => node !== session.root).reverse();
     if (ancestors.length === 0) return null;
     const nav = h("nav", { class: "breadcrumb", "aria-label": "選んだブロックの位置" });
     for (const ancestor of ancestors) {
@@ -678,22 +659,30 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     return h("label", { class: "field" }, h("span", {}, spec.label), control, ...hint, ...specHint(spec));
   }
 
-  /** 真偽値のチェックボックス。押すたびに undo の履歴を区切る */
   function booleanField(node: TjNode, key: string, spec: BooleanProp): HTMLElement {
+    return h("div", { class: "field" }, checkbox(node, key, spec.label).label, ...specHint(spec));
+  }
+
+  /**
+   * 真偽値の props（key）のチェックボックス。押すたびに undo の履歴を区切る。
+   * onChange は値を変えた後に呼ぶ（数値の toggle が数値の入力欄を無効にするため）
+   */
+  function checkbox(
+    node: TjNode,
+    key: string,
+    text: string,
+    onChange?: (checked: boolean) => void,
+  ): { label: HTMLLabelElement; input: HTMLInputElement } {
     const current = node.props[key];
-    const control = h("input", { type: "checkbox" });
-    control.checked = typeof current === "boolean" ? current : spec.default;
-    controls.set(key, control);
-    control.addEventListener("change", () => {
-      setProp(node.id, key, control.checked);
+    const input = h("input", { type: "checkbox" });
+    input.checked = typeof current === "boolean" ? current : registry.get(node.type)?.props[key]?.default === true;
+    controls.set(key, input);
+    input.addEventListener("change", () => {
+      setProp(node.id, key, input.checked);
       session.sealHistory();
+      onChange?.(input.checked);
     });
-    return h(
-      "div",
-      { class: "field" },
-      h("label", { class: "checkbox" }, control, h("span", {}, spec.label)),
-      ...specHint(spec),
-    );
+    return { label: h("label", { class: "checkbox" }, input, h("span", {}, text)), input };
   }
 
   /** Definition に書いた入力欄の説明 */
@@ -719,7 +708,6 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const unit = spec.unit ?? "";
     const output = h("output", {}, `${value}${unit}`);
     controls.set(key, control);
-    const toggle = spec.toggle ? numberToggle(node, spec, control, output, () => `${control.value}${unit}`) : null;
     control.addEventListener("input", () => {
       const next = control.valueAsNumber;
       if (!Number.isFinite(next)) return; // 数値の入力欄を空にしている途中
@@ -735,43 +723,21 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     });
     // 入力欄の行。スライダーは、今の値（幅をそろえて右詰め）を左に置いて横に並べる。数値の入力欄は単位を後ろに置く
     const row = spec.slider ? h("span", { class: "slider-row" }, output, control) : h("span", { class: "number-input" }, control, unit);
+    const toggle = spec.toggle;
     if (toggle) {
+      // この数値を使わない状態（チェック中）は、数値の入力欄だけを無効にし、値の代わりに toggle.text を出す
+      const show = (off: boolean): void => {
+        control.disabled = off;
+        output.textContent = off ? toggle.text : `${control.value}${unit}`;
+      };
+      const box = checkbox(node, toggle.prop, toggle.label, show);
+      show(box.input.checked);
       // 見出し・チェックボックス・入力欄の行の順に縦に並べる（チェックボックスの label を外側の label に入れ子にしない）
       control.setAttribute("aria-label", spec.label);
       const head = spec.slider ? h("span", {}, spec.label) : h("span", {}, spec.label, " ", output);
-      return h("div", { class: "field" }, head, toggle, row, ...specHint(spec));
+      return h("div", { class: "field" }, head, box.label, row, ...specHint(spec));
     }
     return h("label", { class: "field" }, h("span", {}, spec.label), row, ...specHint(spec));
-  }
-
-  /**
-   * 数値を使わない状態に切り替えるチェックボックス（spec.toggle）。チェック中は数値の入力欄だけを無効にし、
-   * 値の表示（output）に値の代わりに toggle.text を出す
-   */
-  function numberToggle(
-    node: TjNode,
-    spec: NumberProp,
-    control: HTMLInputElement,
-    output: HTMLOutputElement,
-    valueText: () => string,
-  ): HTMLElement {
-    const toggle = spec.toggle!;
-    const current = node.props[toggle.prop];
-    const fallback = registry.get(node.type)?.props[toggle.prop]?.default;
-    const checkbox = h("input", { type: "checkbox" });
-    checkbox.checked = typeof current === "boolean" ? current : fallback === true;
-    controls.set(toggle.prop, checkbox);
-    const show = (): void => {
-      control.disabled = checkbox.checked;
-      output.textContent = checkbox.checked ? toggle.text : valueText();
-    };
-    show();
-    checkbox.addEventListener("change", () => {
-      setProp(node.id, toggle.prop, checkbox.checked);
-      session.sealHistory();
-      show();
-    });
-    return h("label", { class: "checkbox" }, checkbox, h("span", {}, toggle.label));
   }
 
   /** 数値の選択肢（min〜max を step 刻み）。選び直すたびに undo の履歴を区切る */

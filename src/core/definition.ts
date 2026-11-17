@@ -2,7 +2,7 @@ import type { Json, TypeName } from "./types";
 
 // CORE_DESIGN.md 4.1 の叩き台のうち、極小構成で使う部分だけを実装している
 
-/** 入力欄を出す・使える条件の 1 つ。in は値がそのどれかに等しい、min は値が数値でそれ以上（両方書けば両方） */
+/** 入力欄を出す条件の 1 つ。in は値がそのどれかに等しい、min は値が数値でそれ以上（両方書けば両方） */
 export interface PropCondition {
   in?: readonly (string | number | boolean | null)[];
   min?: number;
@@ -18,11 +18,6 @@ interface PropBase {
    * 値の持ち方は変えない（隠れている間も値は残り、検査もされる）
    */
   visibleWhen?: Readonly<Record<string, PropCondition>>;
-  /**
-   * インスペクタで入力欄を使える条件（書き方は visibleWhen と同じ）。満たさないときは、出したまま無効（灰色）にする。
-   * ほかの props で値が使われなくなる入力欄（1fr にした列の幅など）に使う
-   */
-  enabledWhen?: Readonly<Record<string, PropCondition>>;
 }
 
 export interface StringProp extends PropBase {
@@ -196,11 +191,9 @@ export function defineType<const D extends Definition>(def: D): D {
         throw new Error(`${def.type}.${key}: toggle は select でない数値に、真偽値の props を指して書いてください`);
       }
     }
-    for (const name of ["visibleWhen", "enabledWhen"] as const) {
-      for (const other of Object.keys(spec[name] ?? {})) {
-        if (other === key || !Object.hasOwn(def.props, other)) {
-          throw new Error(`${def.type}.${key}: ${name} が指す props がありません: ${other}`);
-        }
+    for (const other of Object.keys(spec.visibleWhen ?? {})) {
+      if (other === key || !Object.hasOwn(def.props, other)) {
+        throw new Error(`${def.type}.${key}: visibleWhen が指す props がありません: ${other}`);
       }
     }
   }
@@ -214,16 +207,7 @@ export function defineType<const D extends Definition>(def: D): D {
 
 /** インスペクタにその props の入力欄を出すか（visibleWhen をすべて満たすか） */
 export function isPropVisible(spec: PropSpec, props: Readonly<Record<string, Json>>): boolean {
-  return meetsAll(spec.visibleWhen, props);
-}
-
-/** インスペクタでその props の入力欄を使えるか（enabledWhen をすべて満たすか） */
-export function isPropEnabled(spec: PropSpec, props: Readonly<Record<string, Json>>): boolean {
-  return meetsAll(spec.enabledWhen, props);
-}
-
-function meetsAll(conditions: Readonly<Record<string, PropCondition>> | undefined, props: Readonly<Record<string, Json>>): boolean {
-  return Object.entries(conditions ?? {}).every(([key, cond]) => {
+  return Object.entries(spec.visibleWhen ?? {}).every(([key, cond]) => {
     const value = props[key];
     if (cond.in && !cond.in.some((v) => v === value)) return false;
     if (cond.min !== undefined && !(typeof value === "number" && value >= cond.min)) return false;

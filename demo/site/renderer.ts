@@ -10,7 +10,7 @@ import {
   safeUrl,
   sanitizeHtml,
 } from "tajushin/renderer";
-import { GRID_MAX_COLUMNS, grid, image } from "./definitions";
+import { disclosure, grid, image } from "./definitions";
 import { templateBlockComponents } from "./template-blocks";
 
 // サイトが用意する Renderer。公開画面とプレビューで同じものを使う。
@@ -87,7 +87,7 @@ export const renderer = createHtmlRenderer({
     const content = slots.content ?? "";
     // 編集時は、空いたマスにも枠を出す（選んでブロックを追加できるように）
     if (ctx.mode === "edit" && (node.slots.content ?? []).length === 0) {
-      return `<div class="grid__cell grid__cell--empty"><span class="grid__placeholder">空きマス</span></div>`;
+      return `<div class="grid__cell grid__cell--empty">空きマス</div>`;
     }
     return `<div class="grid__cell">${content}</div>`;
   },
@@ -95,7 +95,7 @@ export const renderer = createHtmlRenderer({
 
   // #region disclosure
   "demo:disclosure": ({ node, props, slots, ctx }) => {
-    const level = DISCLOSURE_LEVELS.has(propString(props.level)) ? propString(props.level) : "h3";
+    const level = valid(disclosure.props.level, props.level);
     const title = sanitizeHtml(propString(props.title), HTML_INLINE);
     const empty = isEmpty(title);
     const icon = `<span class="disclosure__icon" aria-hidden="true"></span>`;
@@ -116,7 +116,7 @@ export const renderer = createHtmlRenderer({
         `</div>`
       );
     }
-    const open = propString(props.initial) === "open";
+    const open = valid(disclosure.props.initial, props.initial) === "open";
     const id = escapeHtml(`disclosure-${node.key}`);
     return (
       `<div class="disclosure${open ? " disclosure--open" : ""}">` +
@@ -134,7 +134,6 @@ export const renderer = createHtmlRenderer({
 });
 
 const HEADING_LEVELS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
-const DISCLOSURE_LEVELS = new Set(["h2", "h3", "h4", "h5", "h6"]);
 
 /**
  * グリッドの grid-template-columns。列ごとに、1fr にした列は残りを分ける幅、そうでない列は % の幅にする（どれも 1fr なら等幅）。
@@ -142,10 +141,11 @@ const DISCLOSURE_LEVELS = new Set(["h2", "h3", "h4", "h5", "h6"]);
  */
 function gridColumns(props: ResolvedProps, columns: number, columnGap: number): string {
   const tracks: string[] = [];
-  for (let i = 1; i <= Math.min(columns, GRID_MAX_COLUMNS); i++) {
-    const fr = gridProps[`fr${i}`];
-    const percent = gridProps[`percent${i}`];
-    if (!fr || !percent || valid(fr, props[`fr${i}`]) !== false) {
+  // columns は検査した値（1〜4）なので、fr1〜4・percent1〜4 はどれもある
+  for (let i = 1; i <= columns; i++) {
+    const fr = gridProps[`fr${i}`]!;
+    const percent = gridProps[`percent${i}`]!;
+    if (valid(fr, props[`fr${i}`]) !== false) {
       tracks.push("minmax(0, 1fr)");
       continue;
     }
@@ -156,7 +156,7 @@ function gridColumns(props: ResolvedProps, columns: number, columnGap: number): 
 }
 
 type ResolvedProps = Readonly<Record<string, Json>>;
-/** 列ごとの幅の props（width1〜4・percent1〜4）は名前で引く */
+/** 列ごとの幅の props（fr1〜4・percent1〜4）は名前で引く */
 const gridProps: Readonly<Record<string, PropSpec>> = grid.props;
 /** 値が Definition の props の定義（範囲・選択肢）に合えばその値、合わなければ既定値 */
 function valid<S extends PropSpec>(spec: S, value: Json | undefined): Widen<S["default"]> {

@@ -15,10 +15,10 @@ export type {
   StringProp,
   UrlProp,
 } from "./definition";
-export { checkPropValue, defineType, fillCount, isPropEnabled, isPropVisible } from "./definition";
+export { checkPropValue, defineType, isPropVisible } from "./definition";
 export { Registry } from "./registry";
 export { newId } from "./id";
-export type { ApplyResult, ChangeEvent, Location, Op, PropsPlan, Transaction, TransactionMeta } from "./session";
+export type { ApplyResult, ChangeEvent, InsertRefusal, Location, Op, PropsPlan, Transaction, TransactionMeta } from "./session";
 export { Session } from "./session";
 export type { ResolveOptions, ResolvedNode } from "./resolve";
 export { isShown, resolve } from "./resolve";

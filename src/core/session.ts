@@ -1,5 +1,6 @@
 import { checkPropValue, fillCount } from "./definition";
 import type { Registry } from "./registry";
+import type { Definition } from "./definition";
 import type { Json, Node, NodeId, RootId, RootSnapshot, TypeName } from "./types";
 
 // CORE_DESIGN.md 8 章。Root を変える手段は Operation だけ
@@ -39,6 +40,16 @@ export interface PropsPlan {
   dropped: Node[];
 }
 
+/**
+ * Session.canInsert が置けないと答えた理由。code で、探し続けるか（full・not-accepted）、利用者に知らせるか（nesting）を
+ * 呼び出し側が決められる
+ */
+export interface InsertRefusal {
+  /** full: Slot の max に達している。not-accepted: その Slot・型に置けない。nesting: maxNesting を超える */
+  code: "full" | "not-accepted" | "nesting";
+  message: string;
+}
+
 /** Node が親のどこにあるか */
 export interface Location {
   parent: NodeId;
@@ -59,8 +70,15 @@ interface HistoryItem {
   merge?: string;
 }
 
-/** Operation を適用できないときの理由（hard の検査に落ちた） */
-class ApplyError extends Error {}
+/** Operation を適用できないときの理由（hard の検査に落ちた）。code は canInsert が返す理由の種類 */
+class ApplyError extends Error {
+  constructor(
+    message: string,
+    readonly code: InsertRefusal["code"] = "not-accepted",
+  ) {
+    super(message);
+  }
+}
 
 /** テンプレート固有ブロック（を含む部分木）は、利用者の操作では追加・削除できない */
 function templateBlockError(label: string, action: "追加" | "削除"): string {
@@ -140,18 +158,24 @@ export class Session {
     return { parent: entry.parent, slot: entry.slot, index: siblings.indexOf(entry.node), siblings };
   }
 
+  /** id の Node の祖先（親から順にルートまで）。id が無ければ空 */
+  ancestors(id: NodeId): Node[] {
+    const parent = this.#index.get(id)?.parent ?? null;
+    return parent === null ? [] : [...this.#lineage(parent)];
+  }
+
   /**
    * parent の slot に type の Node を 1 つ足せるか。足せるなら null、足せなければ理由を返す（Root は変えない）。
    * Editor が追加する場所を選ぶために使う
    */
-  canInsert(parent: NodeId, slot: string, type: TypeName): string | null {
+  canInsert(parent: NodeId, slot: string, type: TypeName): InsertRefusal | null {
     try {
       const entry = this.#entry(parent);
       this.#checkSlot(entry.node, slot, type, 1);
       this.#checkNesting(parent, { id: "", type, version: 0, props: {} });
       return null;
     } catch (err) {
-      if (err instanceof ApplyError) return err.message;
+      if (err instanceof ApplyError) return { code: err.code, message: err.message };
       throw err;
     }
   }
@@ -168,9 +192,11 @@ export class Session {
     const def = node && this.registry.get(node.type);
     // 適用できない変更（Node が無い・値が不正）なら子に触らない。理由は apply が返す
     if (!node || !def) return { ops, dropped };
-    for (const [key, value] of Object.entries(set)) {
-      const spec = def.props[key];
-      if (!spec || checkPropValue(spec, value) !== null) return { ops, dropped };
+    try {
+      this.#checkProps(def, set);
+    } catch (err) {
+      if (err instanceof ApplyError) return { ops, dropped };
+      throw err;
     }
     const prev = node.props;
     const next = { ...prev, ...set };
@@ -179,18 +205,20 @@ export class Session {
       if (!fill) continue;
       const children = node.slots?.[slot] ?? [];
       const count = fillCount(spec, next);
-      // 新しい位置ごとの子（null は新しく作る）
+      // 新しい位置ごとの子（null は新しく作る）。置き場所の無い子は消す
       const target: (Node | null)[] = Array.from({ length: count }, () => null);
+      // 残る子の今の並び。後で先頭から順に、target の並びになるよう動かす・足す
+      const current: NodeId[] = [];
       children.forEach((child, i) => {
         const j = fill.place ? fill.place(i, prev, next) : i;
-        if (j !== null && Number.isInteger(j) && j >= 0 && j < count && target[j] === null) target[j] = child;
-        else dropped.push(child);
+        if (j !== null && Number.isInteger(j) && j >= 0 && j < count && target[j] === null) {
+          target[j] = child;
+          current.push(child.id);
+        } else {
+          dropped.push(child);
+          ops.push({ op: "remove", id: child.id });
+        }
       });
-      for (const child of children) {
-        if (!target.includes(child)) ops.push({ op: "remove", id: child.id });
-      }
-      // 残る子の今の並び。先頭から順に、target の並びになるよう動かす・足す
-      const current = children.filter((child) => target.includes(child)).map((child) => child.id);
       target.forEach((child, j) => {
         const after = j > 0 ? current[j - 1]! : null;
         if (child === null) {
@@ -360,8 +388,8 @@ export class Session {
     const entry = this.#entry(op.id);
     if (entry.parent === null || entry.slot === null) throw new ApplyError("ルートの Node は移動できません");
     if (op.after === op.id) throw new ApplyError("自分自身の後ろには移動できません");
-    for (let cur: NodeId | null = op.parent; cur !== null; cur = this.#entry(cur).parent) {
-      if (cur === op.id) throw new ApplyError("自分の子孫の中へは移動できません");
+    for (const ancestor of this.#lineage(op.parent)) {
+      if (ancestor.id === op.id) throw new ApplyError("自分の子孫の中へは移動できません");
     }
     const sameSlot = entry.parent === op.parent && entry.slot === op.slot;
     const target = this.#slotFor(this.#entry(op.parent).node, op.slot, entry.node.type, sameSlot ? 0 : 1);
@@ -393,12 +421,7 @@ export class Session {
     if (!def) throw new ApplyError(`未登録の型の Node は編集できません: ${node.type}`);
     const set = op.set ?? {};
     const unset = op.unset ?? [];
-    for (const [key, value] of Object.entries(set)) {
-      const spec = def.props[key];
-      if (!spec) throw new ApplyError(`${def.type} に props "${key}" はありません`);
-      const error = checkPropValue(spec, value);
-      if (error) throw new ApplyError(`${def.type}.${key}: ${error}`);
-    }
+    this.#checkProps(def, set);
     for (const key of unset) {
       if (!def.props[key]) throw new ApplyError(`${def.type} に props "${key}" はありません`);
     }
@@ -432,6 +455,25 @@ export class Session {
     return (parent.slots[slot] ??= []);
   }
 
+  /** props の値が Definition に合うかを検査する（無いキー・型や範囲の合わない値を拒否する） */
+  #checkProps(def: Definition, props: { [key: string]: Json }): void {
+    for (const [key, value] of Object.entries(props)) {
+      const spec = def.props[key];
+      if (!spec) throw new ApplyError(`${def.type} に props "${key}" はありません`);
+      const error = checkPropValue(spec, value);
+      if (error) throw new ApplyError(`${def.type}.${key}: ${error}`);
+    }
+  }
+
+  /** id の Node と、その祖先（ルートまで） */
+  *#lineage(id: NodeId): Generator<Node> {
+    for (let cur: NodeId | null = id; cur !== null; ) {
+      const entry = this.#entry(cur);
+      yield entry.node;
+      cur = entry.parent;
+    }
+  }
+
   /** parent の slot に type を adding 個足せるかを検査する（Root は変えない） */
   #checkSlot(parent: Node, slot: string, type: string, adding: number): void {
     const def = this.registry.get(parent.type);
@@ -443,7 +485,7 @@ export class Session {
     }
     const length = parent.slots?.[slot]?.length ?? 0;
     if (spec.max !== undefined && length + adding > spec.max) {
-      throw new ApplyError(`${def.type} の ${slot} には ${spec.max} 個までしか置けません`);
+      throw new ApplyError(`${def.type} の ${slot} には ${spec.max} 個までしか置けません`, "full");
     }
   }
 
@@ -453,10 +495,7 @@ export class Session {
    */
   #checkNesting(parent: NodeId, node: Node): void {
     const counts = new Map<TypeName, number>();
-    for (let cur: NodeId | null = parent; cur !== null; cur = this.#entry(cur).parent) {
-      const type = this.#entry(cur).node.type;
-      counts.set(type, (counts.get(type) ?? 0) + 1);
-    }
+    for (const ancestor of this.#lineage(parent)) counts.set(ancestor.type, (counts.get(ancestor.type) ?? 0) + 1);
     const walk = (n: Node): void => {
       const count = (counts.get(n.type) ?? 0) + 1;
       const def = this.registry.get(n.type);
@@ -466,6 +505,7 @@ export class Session {
           def.maxNesting === 1
             ? `${label}の中に${label}は置けません`
             : `${label}の中に${label}を重ねられるのは ${def.maxNesting - 1} 段までです`,
+          "nesting",
         );
       }
       counts.set(n.type, count);
@@ -484,12 +524,7 @@ export class Session {
       const def = this.registry.get(n.type);
       if (!def) throw new ApplyError(`未登録の型です: ${n.type}`);
       if (def.template !== undefined) throw new ApplyError(templateBlockError(def.editor.label, "追加"));
-      for (const [key, value] of Object.entries(n.props)) {
-        const spec = def.props[key];
-        if (!spec) throw new ApplyError(`${def.type} に props "${key}" はありません`);
-        const error = checkPropValue(spec, value);
-        if (error) throw new ApplyError(`${def.type}.${key}: ${error}`);
-      }
+      this.#checkProps(def, n.props);
       for (const [slot, children] of Object.entries(n.slots ?? {})) {
         const spec = def.slots[slot];
         if (!spec) throw new ApplyError(`${def.type} に Slot "${slot}" はありません`);

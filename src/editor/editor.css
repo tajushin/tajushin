@@ -339,11 +339,6 @@ button.danger {
   font-weight: 400;
 }
 
-/* ほかの props で値が使われない入力欄（enabledWhen を満たさない） */
-.field.disabled {
-  opacity: 0.45;
-}
-
 /* 数値の入力欄 */
 /* スライダーの行。左に今の値（幅をそろえて右詰め）、右にスライダー */
 .slider-row {
@@ -380,8 +375,8 @@ input[type="range"] {
   font-weight: 400;
 }
 
-/* 入力欄だけを無効にしたとき（数値の toggle）。欄ごと無効（.field.disabled）なら、欄の側で薄くする */
-.field:not(.disabled) input:disabled {
+/* 無効にした入力欄（数値の toggle がチェック中のスライダーなど） */
+input:disabled {
   opacity: 0.45;
 }
 

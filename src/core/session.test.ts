@@ -4,7 +4,6 @@ import {
   Session,
   checkPropValue,
   defineType,
-  isPropEnabled,
   isPropVisible,
   resolve,
   type Json,
@@ -430,9 +429,9 @@ describe("グリッド（fill と maxNesting）", () => {
 
   it("マスに置けるのは 1 つまでで、canInsert が理由を返す", () => {
     const s = openGrid(2, 1, ["a"]);
-    expect(s.canInsert("c0", "content", "test:text")).toMatch("1 個まで");
+    expect(s.canInsert("c0", "content", "test:text")).toEqual({ code: "full", message: expect.stringContaining("1 個まで") });
     expect(s.canInsert("c1", "content", "test:text")).toBeNull();
-    expect(s.canInsert("g", "cells", "test:text")).not.toBeNull();
+    expect(s.canInsert("g", "cells", "test:text")?.code).toBe("not-accepted");
   });
 
   it("列を増やしても行と列の位置を保ち、新しいマスを足す", () => {
@@ -470,7 +469,7 @@ describe("グリッド（fill と maxNesting）", () => {
     expect(s.canInsert("c0", "content", "t:grid")).toBeNull();
     expect(s.apply({ ops: [{ op: "insert", parent: "c0", slot: "content", after: null, node: inner }] }).ok).toBe(true);
     const innerCell = inner.slots!.cells![0]!.id;
-    expect(s.canInsert(innerCell, "content", "t:grid")).toMatch("1 段まで");
+    expect(s.canInsert(innerCell, "content", "t:grid")).toEqual({ code: "nesting", message: expect.stringContaining("1 段まで") });
     expect(s.canInsert(innerCell, "content", "test:text")).toBeNull();
     const third = reg.createNode("t:grid");
     const r = s.apply({ ops: [{ op: "insert", parent: innerCell, slot: "content", after: null, node: third }] });
@@ -521,27 +520,13 @@ describe("visibleWhen", () => {
   });
 });
 
-describe("真偽値の props と enabledWhen", () => {
+describe("真偽値の props と数値の toggle", () => {
   const fr = { kind: "boolean", label: "1fr にする", default: true } as const;
-  const percent = {
-    kind: "number",
-    label: "幅",
-    default: 50,
-    min: 5,
-    max: 100,
-    enabledWhen: { fr: { in: [false] } },
-  } as const;
 
   it("真偽値だけを受ける", () => {
     expect(checkPropValue(fr, false)).toBeNull();
     expect(checkPropValue(fr, "false")).not.toBeNull();
     expect(checkPropValue(fr, 0)).not.toBeNull();
-  });
-
-  it("条件を満たすときだけ使える（visibleWhen とは別に見る）", () => {
-    expect(isPropEnabled(percent, { fr: false })).toBe(true);
-    expect(isPropEnabled(percent, { fr: true })).toBe(false);
-    expect(isPropVisible(percent, { fr: true })).toBe(true);
   });
 
   it("数値の toggle は、真偽値の props を指す", () => {
@@ -552,12 +537,5 @@ describe("真偽値の props と enabledWhen", () => {
     expect(() => def({ width })).toThrow("toggle");
     expect(() => def({ width, fr: { kind: "string", label: "fr", default: "" } })).toThrow("toggle");
     expect(() => def({ width: { ...width, select: true }, fr })).toThrow("toggle");
-  });
-
-  it("無い props を指すと defineType が例外を投げる", () => {
-    expect(() =>
-      defineType({ type: "t:e", version: 1, groups: [], props: { percent }, slots: {}, editor: { label: "e" } }),
-    ).toThrow("enabledWhen");
-    expect(defineType({ type: "t:e", version: 1, groups: [], props: { fr, percent }, slots: {}, editor: { label: "e" } })).toBeTruthy();
   });
 });
