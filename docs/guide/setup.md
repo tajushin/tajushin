@@ -82,11 +82,54 @@ export const registry = new Registry([page, button /* , heading, text */]);
 | `kind` | 値 | インスペクタ | その場での編集 |
 | --- | --- | --- | --- |
 | `string` | 文字列 | 1 行の入力欄（`multiline: true` で複数行） | `inline: true` のとき、装飾の無い文字として |
+| `boolean` | `true` か `false` | チェックボックス（`label` がチェックボックスの文言になる） | なし |
 | `url` | URL の文字列 | 1 行の入力欄（相対 URL も可） | なし |
-| `number` | `min`〜`max` の数値 | 数値の入力欄（`slider: true` でスライダー。`step` で刻み、`unit` で値の後ろに出す単位） | なし |
+| `number` | `min`〜`max` の数値 | 数値の入力欄（`slider: true` で、今の値とスライダーを横に並べる。`select: true` で `min`〜`max` の選択肢。`step` で刻み、`unit` で値の後ろに出す単位） | なし |
 | `enum` | `options` の `value` のどれか | 選択肢 | なし |
 | `richText` | `format` で決まる形式の文字列 | なし（案内だけ） | `format` に合う編集 UI で |
 | `image` | 画像の URL（空文字は画像なし） | サムネイルと「画像を選ぶ…」「外す」（`accept` で選べる種類を変えられる） | なし |
+
+どの `kind` にも、次の 3 つを付けられる。
+
+| キー | 意味 |
+| --- | --- |
+| `hint` | インスペクタで入力欄の下に出す説明 |
+| `visibleWhen` | 入力欄を出す条件。キーはほかの props で、`{ in: [値, …] }`（どれかに等しい）・`{ min: 数 }`（数値でそれ以上）を書く。すべて満たすときだけ出す。隠れている間も値は残る |
+| `enabledWhen` | 入力欄を使える条件。書き方は `visibleWhen` と同じ。満たさないときは、出したまま無効（灰色）にする。値は残る |
+
+```ts
+// 列の数が 3 以上のときだけ出す
+rows3: { kind: "number", label: "3列目の行の高さ", default: 0, min: 0, max: 400, visibleWhen: { columns: { min: 3 } } },
+```
+
+数値の props には、その数値を使わない状態に切り替える真偽値の props を `toggle` で指せる（`select: true` の数値には使えない）。
+インスペクタは、見出しの下にチェックボックス（`toggle.label`）を置き、その下に値と数値の入力欄を置く。
+チェック中は数値の入力欄だけを無効にし、値の代わりに `toggle.text` を出す。指された真偽値の props は単独の入力欄を出さない。
+
+```ts
+// 3 列目の幅。「残りの幅を分ける」にチェックがあれば（fr3 が true なら）1fr、無ければスライダーの %
+percent3: {
+  kind: "number",
+  label: "3列目の幅",
+  default: 50,
+  min: 5,
+  max: 100,
+  unit: "%",
+  slider: true,
+  visibleWhen: { columns: { min: 3 } },
+  toggle: { prop: "fr3", label: "残りの幅を分ける", text: "1fr" },
+},
+fr3: { kind: "boolean", label: "3列目を 1fr にする", default: true, visibleWhen: { columns: { min: 3 } } },
+```
+
+```
+3列目の幅
+[x] 残りの幅を分ける
+   1fr  =========●-------（無効）
+```
+
+`select: true` は、列の数のような範囲の狭い整数に使う。数値の入力欄では、「10」を打つ途中の「1」も値として入るため、
+子の数がその値で決まる Node（[入れ物のブロック](#containers)）では途中の値で子が消えてしまう。
 
 `richText` の `format` には、`tajushin/richtext` が扱う次の 2 つを使える。
 
@@ -102,6 +145,52 @@ export const registry = new Registry([page, button /* , heading, text */]);
 
 Definition に `template: "テンプレートの名前"` を付けると、[テンプレート固有ブロック](/preview/template-blocks)になる
 （利用者は追加・削除できず、そのテンプレートでだけ表示する）。
+
+### 入れ物のブロック（グリッド） {#containers}
+
+子を持つブロックは、slots に置き場所を書く。置き場所には 2 種類ある。
+
+| `kind` | 置けるもの | 利用者の操作 |
+| --- | --- | --- |
+| `"blocks"` | `accept` に合うブロック。`max` で数を限る | 追加・削除・並べ替え |
+| `"parts"` | 親が決めた Node（グリッドのマスなど） | 追加・削除・並べ替えはしない。選んで中に置くことはできる |
+
+デモのグリッド（`demo:grid`）は、マス（`demo:grid-cell`）を `parts` の slot に持ち、マスがブロックを 1 つ（`max: 1`）持つ。
+マスの数は `fill` で props から決める。
+
+```ts
+slots: {
+  cells: {
+    kind: "parts",
+    accept: { types: ["demo:grid-cell"] },
+    max: 40,
+    fill: {
+      type: "demo:grid-cell",
+      // props に合うマスの数
+      count: (props) => props.columns * props.rows,
+      // props を変えたとき、index 番目のマスを何番目に置くか（null なら消す）。行と列の位置を保つ
+      place(index, prev, next) {
+        const row = Math.floor(index / prev.columns);
+        const col = index % prev.columns;
+        return row < next.rows && col < next.columns ? row * next.columns + col : null;
+      },
+    },
+  },
+},
+```
+
+- `Registry.createNode` は、既定の props に合う数のマスを作って入れる。
+- props を変えると、Editor は `Session.planProps` で、props の変更とマスの足し引き・並べ替えを 1 つの Transaction にする
+  （「元に戻す」1 回で戻る）。消えるマスにブロックが入っていれば、適用する前に確かめる。
+- `place` を省くと同じ位置に置く（数が減ったら後ろから消える）。
+
+同じ型の入れ子の深さは、Definition の `maxNesting` で限る。自分を含めて、祖先にその型がいくつまであってよいかを書く
+（`1` なら自分の中に自分を置けない、`2` なら 1 段だけ置ける）。追加・移動のときに Core が検査し、
+グリッドを含むグリッドを別のグリッドへ移すような、部分木の中の入れ子も数える。
+
+::: details デモのグリッドの Definition
+<<< @/../demo/site/definitions.ts#grid
+:::
 
 `default` は props の定義に合っている必要がある（合わないと `defineType` が例外を投げる）。
 パレットには、既定で `groups` に `"block"` を持つ型が出る（`mountEditor` の `paletteGroups` で変えられる）。

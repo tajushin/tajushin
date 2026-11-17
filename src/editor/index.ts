@@ -1,14 +1,18 @@
 import {
   Session,
+  isPropEnabled,
+  isPropVisible,
   isShown,
   resolve,
   type Location as NodeLocation,
   type Node as TjNode,
   type NodeId,
+  type BooleanProp,
   type ImageProp,
   type Json,
   type NumberProp,
   type PropSpec,
+  type PropsPlan,
   type Registry,
   type RootId,
   type TypeName,
@@ -233,9 +237,10 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   }
 
   function addBlock(type: TypeName): void {
+    if (confirming) return;
     const target = findInsertTarget(type);
-    if (!target) {
-      setStatus(`${labels[type] ?? type} を置ける場所がありません`);
+    if (typeof target === "string") {
+      setStatus(target);
       return;
     }
     const node = registry.createNode(type);
@@ -245,31 +250,56 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     if (ok) select(node.id, true);
   }
 
-  /** 選択中のブロックの後ろ → 選択中のブロックの中 → ルートの末尾、の順に置き場所を探す */
-  function findInsertTarget(type: TypeName): { parent: NodeId; slot: string; after: NodeId | null } | null {
+  /**
+   * 置き場所を探す。見つからなければ理由を返す。次の順に探す:
+   * 1. 選択中のブロックの後ろ
+   * 2. 選択中の Node の中の、空きのある置き場所（空いたマスなど）
+   * 3. 祖先のブロックの後ろ（近い順。マスの中のブロックを選んでいたら、そのグリッドの後ろ）
+   * 4. ルートの末尾
+   */
+  function findInsertTarget(type: TypeName): InsertTarget | string {
     const selected = selectedId !== null ? session.get(selectedId) : undefined;
     if (selected) {
-      const loc = session.locate(selected.id);
-      if (loc) {
-        const spec = registry.get(session.get(loc.parent)!.type)?.slots[loc.slot];
-        if (spec?.kind === "blocks" && registry.accepts(spec, type)) {
-          return { parent: loc.parent, slot: loc.slot, after: selected.id };
-        }
-      }
-      const inside = appendTarget(selected, type);
+      const after = afterTarget(selected.id, type);
+      if (after) return after;
+      const inside = insideTarget(selected, type);
       if (inside) return inside;
+      for (let loc = session.locate(selected.id); loc; loc = session.locate(loc.parent)) {
+        const target = afterTarget(loc.parent, type);
+        if (target) return target;
+      }
     }
-    return appendTarget(session.root, type);
+    return insideTarget(session.root, type) ?? `${labels[type] ?? type} を置ける場所がありません`;
   }
 
-  function appendTarget(node: TjNode, type: TypeName): { parent: NodeId; slot: string; after: NodeId | null } | null {
+  /** id のブロックの後ろ。id が blocks の Slot に無い（マスなど）か、置けなければ null */
+  function afterTarget(id: NodeId, type: TypeName): InsertTarget | null {
+    const loc = session.locate(id);
+    if (!loc || !inBlocksSlot(id)) return null;
+    return session.canInsert(loc.parent, loc.slot, type) === null ? { parent: loc.parent, slot: loc.slot, after: id } : null;
+  }
+
+  /**
+   * node の中の、空きのある blocks の Slot の末尾。空きがあるのに置けない（グリッドの中のグリッドの中のグリッドなど）なら、
+   * ほかの場所に黙って置かずに理由を返す
+   */
+  function insideTarget(node: TjNode, type: TypeName): InsertTarget | string | null {
     const def = registry.get(node.type);
     for (const [slot, spec] of Object.entries(def?.slots ?? {})) {
       if (spec.kind !== "blocks" || !registry.accepts(spec, type)) continue;
       const children = node.slots?.[slot] ?? [];
-      return { parent: node.id, slot, after: children.at(-1)?.id ?? null };
+      if (spec.max !== undefined && children.length >= spec.max) continue; // 埋まっている
+      const reason = session.canInsert(node.id, slot, type);
+      return reason ?? { parent: node.id, slot, after: children.at(-1)?.id ?? null };
     }
     return null;
+  }
+
+  /** id の Node が blocks の Slot にあるか（利用者が並べ替え・削除できるか）。マスなどの Part は false */
+  function inBlocksSlot(id: NodeId): boolean {
+    const loc = session.locate(id);
+    if (!loc) return false;
+    return registry.get(session.get(loc.parent)!.type)?.slots[loc.slot]?.kind === "blocks";
   }
 
   /** 同じ Slot の、プレビューに表示している兄弟と、その中での位置 */
@@ -307,18 +337,84 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   function removeNode(id: NodeId): void {
     const visible = visibleSiblings(id);
     if (!visible) return; // ルートは消さない
+    if (!inBlocksSlot(id)) {
+      // マスなどの Part は、親の props（列・行の数など）に合わせて増減する
+      setStatus(`${labels[session.get(id)!.type] ?? "この部分"}は削除できません`);
+      return;
+    }
     const next = visible.siblings[visible.index + 1]?.id ?? visible.siblings[visible.index - 1]?.id ?? null;
     if (report(session.apply({ ops: [{ op: "remove", id }], meta: { label: "削除" } }))) select(next);
   }
 
-  /** props を 1 つ変える。入力中の 1 文字ずつを、出どころと props ごとに undo の 1 つにまとめる */
+  /**
+   * props を 1 つ変える。入力中の 1 文字ずつを、出どころと props ごとに undo の 1 つにまとめる。
+   * 子の数が props で決まる Node（グリッドの列・行の数など）は、子の足し引きも一緒に行う
+   */
   function setProp(id: NodeId, key: string, value: Json, from: "inspector" | "preview" = "inspector"): void {
+    const node = session.get(id);
+    const plan = session.planProps(id, { [key]: value });
+    if (plan.ops.length > 1) {
+      void reshape(id, key, value, plan);
+      return;
+    }
+    const shown = node ? fieldStates(node) : "";
     changeFrom = from;
     try {
-      report(session.apply({ ops: [{ op: "setProps", id, set: { [key]: value } }], meta: { merge: `${from}:${id}:${key}` } }));
+      report(session.apply({ ops: plan.ops, meta: { merge: `${from}:${id}:${key}` } }));
     } finally {
       changeFrom = null;
     }
+    // ほかの入力欄を出す・隠す・無効にする変更（列の数・1fr の指定など）なら、インスペクタを作り直す
+    const after = session.get(id);
+    if (from === "inspector" && after && selectedId === id && fieldStates(after) !== shown) renderInspector(key);
+  }
+
+  /**
+   * 子の足し引きを伴う props の変更。消える子に中身があれば、確かめてから適用する。
+   * やめたら、インスペクタを今の値に戻す
+   */
+  async function reshape(id: NodeId, key: string, value: Json, plan: PropsPlan): Promise<void> {
+    const lost = plan.dropped.reduce((n, child) => n + blockCount(child), 0);
+    if (lost > 0) {
+      confirming = true;
+      const ok = await confirmDialog({
+        title: "ブロックが消えます",
+        message: `はみ出すマスに入っている ${lost} 個のブロックが、中身ごと消えます（「元に戻す」で戻せます）。`,
+        confirmLabel: "消して変える",
+        cancelLabel: "やめる",
+        danger: true,
+        parent: shadow,
+      });
+      confirming = false;
+      if (!ok) {
+        if (selectedId === id) renderInspector(key);
+        return;
+      }
+      // 確かめている間に変わっていてもよいよう、作り直す
+      plan = session.planProps(id, { [key]: value });
+    }
+    session.sealHistory();
+    const label = `${registry.get(session.get(id)?.type ?? "")?.props[key]?.label ?? key}を変更`;
+    report(session.apply({ ops: plan.ops, meta: { label } }));
+    if (selectedId === id) renderInspector(key);
+  }
+
+  /** node の blocks の Slot にあるブロックの数（中のブロックの中は数えない） */
+  function blockCount(node: TjNode): number {
+    const def = registry.get(node.type);
+    return Object.entries(node.slots ?? {}).reduce(
+      (n, [slot, children]) => n + (def?.slots[slot]?.kind === "blocks" ? children.length : 0),
+      0,
+    );
+  }
+
+  /** インスペクタに出す入力欄と、そのうち無効にするもの（出し分けが変わったかを比べるため） */
+  function fieldStates(node: TjNode): string {
+    const def = registry.get(node.type);
+    return Object.entries(def?.props ?? {})
+      .filter(([, spec]) => isPropVisible(spec, node.props))
+      .map(([key, spec]) => (isPropEnabled(spec, node.props) ? key : `!${key}`))
+      .join(" ");
   }
 
   /** プレビューでのその場の編集を反映する。iframe からの値なので、その場で編集できる props かを確かめる */
@@ -427,7 +523,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   /** 保存した後に、インスペクタを作り直さずに表示を更新する入力欄（画像の公開パス） */
   let fieldRefreshers: (() => void)[] = [];
 
-  function renderInspector(): void {
+  /** インスペクタを作り直す。focusKey を渡すと、その props の入力欄にフォーカスを戻す */
+  function renderInspector(focusKey?: string): void {
     inspector.replaceChildren();
     controls = new Map();
     fieldRefreshers = [];
@@ -442,6 +539,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const def = registry.get(node.type);
     const isTemplate = def?.template !== undefined;
     const kind = isTemplate ? "template" : "block";
+    const crumbs = breadcrumb(node.id);
+    if (crumbs) inspector.append(crumbs);
     // アイコンはプレビューの選択枠の名札と同じもの（固定の SVG 文字列）
     const icon = h("span", { class: "icon" });
     icon.innerHTML = blockIcon(kind);
@@ -457,10 +556,32 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         h("p", { class: "hint note" }, "テンプレート固有ブロックです。設定の変更と移動はできますが、追加・削除はできません。"),
       );
     }
+    // 数値の入力欄の中に描く真偽値（toggle）は、単独では出さない
+    const inNumberField = new Set(
+      Object.values(def.props).flatMap((spec) => (spec.kind === "number" && spec.toggle ? [spec.toggle.prop] : [])),
+    );
     for (const [key, spec] of Object.entries(def.props)) {
-      inspector.append(field(node, key, spec));
+      if (!isPropVisible(spec, node.props) || inNumberField.has(key)) continue;
+      const element = field(node, key, spec);
+      // 使えない入力欄は、出したまま無効にする（値は残る）
+      if (!isPropEnabled(spec, node.props)) {
+        element.classList.add("disabled");
+        for (const control of element.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>(
+          "input, select, textarea, button",
+        )) {
+          control.disabled = true;
+        }
+      }
+      inspector.append(element);
     }
-    const visible = visibleSiblings(node.id);
+    // 中にブロックを置ける Node（マスなど）が空なら、追加のしかたを案内する
+    for (const [slot, spec] of Object.entries(def.slots)) {
+      if (spec.kind !== "blocks" || (node.slots?.[slot]?.length ?? 0) > 0) continue;
+      const where = spec.label ?? "中";
+      inspector.append(h("p", { class: "hint note" }, `${where}は空です。左の「ブロックを追加」で選ぶと、ここに入ります。`));
+    }
+    if (focusKey !== undefined) controls.get(focusKey)?.focus();
+    const visible = inBlocksSlot(node.id) ? visibleSiblings(node.id) : null;
     if (visible) {
       const up = h("button", { type: "button" }, "↑ 上へ");
       const down = h("button", { type: "button" }, "↓ 下へ");
@@ -478,12 +599,33 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     }
   }
 
+  /** 選んだ Node の祖先（ルートを除く）を並べ、押すとその祖先を選ぶ。祖先が無ければ null */
+  function breadcrumb(id: NodeId): HTMLElement | null {
+    const ancestors: TjNode[] = [];
+    for (let loc = session.locate(id); loc; loc = session.locate(loc.parent)) {
+      if (session.locate(loc.parent)) ancestors.unshift(session.get(loc.parent)!);
+    }
+    if (ancestors.length === 0) return null;
+    const nav = h("nav", { class: "breadcrumb", "aria-label": "選んだブロックの位置" });
+    for (const ancestor of ancestors) {
+      const button = h("button", { type: "button" }, labels[ancestor.type] ?? ancestor.type);
+      button.addEventListener("click", () => select(ancestor.id, true));
+      nav.append(button, h("span", { "aria-hidden": "true" }, "›"));
+    }
+    nav.append(h("span", { class: "current" }, labels[session.get(id)!.type] ?? session.get(id)!.type));
+    return nav;
+  }
+
   /** プレビューで編集した値を、作り直さずに（入力欄の状態を保って）インスペクタの入力欄に映す */
   function syncInspector(): void {
     const node = selectedId !== null ? session.get(selectedId) : undefined;
     if (!node) return;
     for (const [key, control] of controls) {
       const value = node.props[key];
+      if (typeof value === "boolean" && control instanceof HTMLInputElement) {
+        control.checked = value;
+        continue;
+      }
       const text = typeof value === "number" ? String(value) : value;
       if (typeof text === "string" && control.value !== text) control.value = text;
     }
@@ -491,6 +633,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   function field(node: TjNode, key: string, spec: PropSpec): HTMLElement {
     if (spec.kind === "image") return imageField(node, key, spec);
+    if (spec.kind === "boolean") return booleanField(node, key, spec);
     if (spec.kind === "number") return numberField(node, key, spec);
     if (spec.kind === "richText") {
       return h(
@@ -502,6 +645,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
           { class: "hint" },
           "プレビューで直接編集します。選んだブロックの文字をクリックするか Enter キーで編集を始め、Esc かほかの場所をクリックすると終わります。",
         ),
+        ...specHint(spec),
       );
     }
     const current = node.props[key];
@@ -520,7 +664,30 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     control.addEventListener("input", () => setProp(node.id, key, control.value));
     control.addEventListener("change", () => session.sealHistory());
     const hint = spec.kind === "string" && spec.inline ? [h("p", { class: "hint" }, "プレビューで直接編集することもできます。")] : [];
-    return h("label", { class: "field" }, h("span", {}, spec.label), control, ...hint);
+    return h("label", { class: "field" }, h("span", {}, spec.label), control, ...hint, ...specHint(spec));
+  }
+
+  /** 真偽値のチェックボックス。押すたびに undo の履歴を区切る */
+  function booleanField(node: TjNode, key: string, spec: BooleanProp): HTMLElement {
+    const current = node.props[key];
+    const control = h("input", { type: "checkbox" });
+    control.checked = typeof current === "boolean" ? current : spec.default;
+    controls.set(key, control);
+    control.addEventListener("change", () => {
+      setProp(node.id, key, control.checked);
+      session.sealHistory();
+    });
+    return h(
+      "div",
+      { class: "field" },
+      h("label", { class: "checkbox" }, control, h("span", {}, spec.label)),
+      ...specHint(spec),
+    );
+  }
+
+  /** Definition に書いた入力欄の説明 */
+  function specHint(spec: PropSpec): HTMLElement[] {
+    return spec.hint ? [h("p", { class: "hint" }, spec.hint)] : [];
   }
 
   /**
@@ -530,6 +697,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   function numberField(node: TjNode, key: string, spec: NumberProp): HTMLElement {
     const current = node.props[key];
     const value = typeof current === "number" ? current : spec.default;
+    if (spec.select) return numberSelect(node, key, spec, value);
     const control = h("input", {
       type: spec.slider ? "range" : "number",
       min: String(spec.min),
@@ -540,6 +708,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const unit = spec.unit ?? "";
     const output = h("output", {}, `${value}${unit}`);
     controls.set(key, control);
+    const toggle = spec.toggle ? numberToggle(node, spec, control, output, () => `${control.value}${unit}`) : null;
     control.addEventListener("input", () => {
       const next = control.valueAsNumber;
       if (!Number.isFinite(next)) return; // 数値の入力欄を空にしている途中
@@ -553,10 +722,61 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       const stored = session.get(node.id)?.props[key];
       if (typeof stored === "number") control.value = String(stored);
     });
-    if (!spec.slider) {
-      return h("label", { class: "field" }, h("span", {}, spec.label), h("span", { class: "number-input" }, control, unit));
+    // 入力欄の行。スライダーは、今の値（幅をそろえて右詰め）を左に置いて横に並べる。数値の入力欄は単位を後ろに置く
+    const row = spec.slider ? h("span", { class: "slider-row" }, output, control) : h("span", { class: "number-input" }, control, unit);
+    if (toggle) {
+      // 見出し・チェックボックス・入力欄の行の順に縦に並べる（チェックボックスの label を外側の label に入れ子にしない）
+      control.setAttribute("aria-label", spec.label);
+      const head = spec.slider ? h("span", {}, spec.label) : h("span", {}, spec.label, " ", output);
+      return h("div", { class: "field" }, head, toggle, row, ...specHint(spec));
     }
-    return h("label", { class: "field" }, h("span", { class: "number-label" }, spec.label, output), control);
+    return h("label", { class: "field" }, h("span", {}, spec.label), row, ...specHint(spec));
+  }
+
+  /**
+   * 数値を使わない状態に切り替えるチェックボックス（spec.toggle）。チェック中は数値の入力欄だけを無効にし、
+   * 値の表示（output）に値の代わりに toggle.text を出す
+   */
+  function numberToggle(
+    node: TjNode,
+    spec: NumberProp,
+    control: HTMLInputElement,
+    output: HTMLOutputElement,
+    valueText: () => string,
+  ): HTMLElement {
+    const toggle = spec.toggle!;
+    const current = node.props[toggle.prop];
+    const fallback = registry.get(node.type)?.props[toggle.prop]?.default;
+    const checkbox = h("input", { type: "checkbox" });
+    checkbox.checked = typeof current === "boolean" ? current : fallback === true;
+    controls.set(toggle.prop, checkbox);
+    const show = (): void => {
+      control.disabled = checkbox.checked;
+      output.textContent = checkbox.checked ? toggle.text : valueText();
+    };
+    show();
+    checkbox.addEventListener("change", () => {
+      setProp(node.id, toggle.prop, checkbox.checked);
+      session.sealHistory();
+      show();
+    });
+    return h("label", { class: "checkbox" }, checkbox, h("span", {}, toggle.label));
+  }
+
+  /** 数値の選択肢（min〜max を step 刻み）。選び直すたびに undo の履歴を区切る */
+  function numberSelect(node: TjNode, key: string, spec: NumberProp, value: number): HTMLElement {
+    const step = spec.step ?? 1;
+    const unit = spec.unit ?? "";
+    const options: HTMLOptionElement[] = [];
+    for (let n = spec.min; n <= spec.max; n += step) options.push(h("option", { value: String(n) }, `${n}${unit}`));
+    const control = h("select", {}, ...options);
+    control.value = String(value);
+    controls.set(key, control);
+    control.addEventListener("change", () => {
+      setProp(node.id, key, Number(control.value));
+      session.sealHistory();
+    });
+    return h("label", { class: "field" }, h("span", {}, spec.label), control, ...specHint(spec));
   }
 
   /** 画像の入力欄。選んだファイルはメモリに置き、値には仮の URL を入れる（保存するときに公開する URL に置き換わる） */
@@ -622,6 +842,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       path,
       input,
       ...hints,
+      ...specHint(spec),
     );
   }
 
@@ -722,6 +943,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   updateToolbar();
   renderInspector();
   return { close };
+}
+
+/** ブロックを置く場所（insert の parent・slot・after） */
+interface InsertTarget {
+  parent: NodeId;
+  slot: string;
+  after: NodeId | null;
 }
 
 /** ファイルが accept（"image/png,image/*,.jpg" の形）に合うか */

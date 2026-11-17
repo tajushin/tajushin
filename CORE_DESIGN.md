@@ -88,6 +88,12 @@ Block か Part かは Node の型ではなく、**置かれた Slot の種類**�
 
 同じ Definition でも置かれた場所で Block にも Part にもなれる（例: 画像が単独の Block にも、カードの中の Part にもなる）。
 
+Part Slot の子の数を props で決めたいとき（グリッドのマスなど）は、SlotSpec の `fill` に子の型・数・並べ方を書く。
+`Registry.createNode` が既定の props に合う数の子を作り、`Session.planProps` が props の変更に合わせた
+insert・remove・move を作る（適用はしない。消える子は利用者に確かめられるよう返す）。
+子の数と props の食い違いは不変条件にはしない（取り込んだデータ・同時編集のマージで崩れうるため）。
+Renderer は食い違っていても描けるようにする。
+
 ### 3.3 ID
 
 - `NodeId` は Root を越えて一意にする。複製・貼り付けでは新しい ID を振り直し、
@@ -217,7 +223,7 @@ interface RootSnapshot {
 
 | 種類 | 内容 | 破ったとき |
 |---|---|---|
-| 不変条件（hard） | ID の一意性、Slot が存在する、受け入れる型である、木である、max を超えない、JSON である | その Operation を拒否する |
+| 不変条件（hard） | ID の一意性、Slot が存在する、受け入れる型である、木である、max を超えない、同じ型の入れ子が maxNesting を超えない、JSON である | その Operation を拒否する |
 | 制約（soft） | min、必須の props、値の形式、リンク切れ、Definition 独自の validate | 診断（Diagnostic）として報告する。保存はできる。公開を止めるかは利用者が決める |
 
 soft を拒否にしない理由は 3 つある。

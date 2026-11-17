@@ -1,4 +1,4 @@
-import type { Definition, SlotSpec } from "./definition";
+import { fillCount, type Definition, type SlotSpec } from "./definition";
 import { newId } from "./id";
 import type { Json, Node, TypeName } from "./types";
 
@@ -31,14 +31,20 @@ export class Registry {
     return slot.accept.groups?.some((g) => def.groups.includes(g)) ?? false;
   }
 
-  /** 既定値で Node を作る。props で一部を上書きできる（検査は挿入時に Session が行う） */
+  /**
+   * 既定値で Node を作る。props で一部を上書きできる（検査は挿入時に Session が行う）。
+   * fill のある Slot には、props に合う数の子を作って入れる
+   */
   createNode(type: TypeName, props: { [key: string]: Json } = {}): Node {
     const def = this.#defs.get(type);
     if (!def) throw new Error(`未登録の型です: ${type}`);
     const initial: { [key: string]: Json } = {};
     for (const [key, spec] of Object.entries(def.props)) initial[key] = spec.default;
+    const merged = { ...initial, ...props };
     const slots: { [slot: string]: Node[] } = {};
-    for (const name of Object.keys(def.slots)) slots[name] = [];
-    return { id: newId(), type, version: def.version, props: { ...initial, ...props }, slots };
+    for (const [name, spec] of Object.entries(def.slots)) {
+      slots[name] = spec.fill ? Array.from({ length: fillCount(spec, merged) }, () => this.createNode(spec.fill!.type)) : [];
+    }
+    return { id: newId(), type, version: def.version, props: merged, slots };
   }
 }

@@ -1,6 +1,6 @@
-import { checkPropValue } from "./definition";
+import { checkPropValue, fillCount } from "./definition";
 import type { Registry } from "./registry";
-import type { Json, Node, NodeId, RootId, RootSnapshot } from "./types";
+import type { Json, Node, NodeId, RootId, RootSnapshot, TypeName } from "./types";
 
 // CORE_DESIGN.md 8 章。Root を変える手段は Operation だけ
 
@@ -30,6 +30,13 @@ export interface ChangeEvent {
   /** 変更の影響を受けた Node（部分再描画の手がかり） */
   changed: NodeId[];
   cause: "apply" | "undo" | "redo";
+}
+
+/** props を変える Operation と、それに合わせて fill の子を足し引きする Operation（Session.planProps） */
+export interface PropsPlan {
+  ops: Op[];
+  /** この ops で消える子（fill の子のうち、新しい props で置き場所の無いもの）。中身ごと消える */
+  dropped: Node[];
 }
 
 /** Node が親のどこにあるか */
@@ -131,6 +138,73 @@ export class Session {
     if (!entry || entry.parent === null || entry.slot === null) return null;
     const siblings = this.#entry(entry.parent).node.slots?.[entry.slot] ?? [];
     return { parent: entry.parent, slot: entry.slot, index: siblings.indexOf(entry.node), siblings };
+  }
+
+  /**
+   * parent の slot に type の Node を 1 つ足せるか。足せるなら null、足せなければ理由を返す（Root は変えない）。
+   * Editor が追加する場所を選ぶために使う
+   */
+  canInsert(parent: NodeId, slot: string, type: TypeName): string | null {
+    try {
+      const entry = this.#entry(parent);
+      this.#checkSlot(entry.node, slot, type, 1);
+      this.#checkNesting(parent, { id: "", type, version: 0, props: {} });
+      return null;
+    } catch (err) {
+      if (err instanceof ApplyError) return err.message;
+      throw err;
+    }
+  }
+
+  /**
+   * id の Node の props を set で変える Operation を作る（適用はしない）。
+   * fill のある Slot は、新しい props に合う数になるよう子を足し引きし、fill.place に従って並べ替える。
+   * 消える子は dropped に入るので、中身があれば適用する前に利用者に確かめられる
+   */
+  planProps(id: NodeId, set: { [key: string]: Json }): PropsPlan {
+    const ops: Op[] = [{ op: "setProps", id, set }];
+    const dropped: Node[] = [];
+    const node = this.#index.get(id)?.node;
+    const def = node && this.registry.get(node.type);
+    // 適用できない変更（Node が無い・値が不正）なら子に触らない。理由は apply が返す
+    if (!node || !def) return { ops, dropped };
+    for (const [key, value] of Object.entries(set)) {
+      const spec = def.props[key];
+      if (!spec || checkPropValue(spec, value) !== null) return { ops, dropped };
+    }
+    const prev = node.props;
+    const next = { ...prev, ...set };
+    for (const [slot, spec] of Object.entries(def.slots)) {
+      const fill = spec.fill;
+      if (!fill) continue;
+      const children = node.slots?.[slot] ?? [];
+      const count = fillCount(spec, next);
+      // 新しい位置ごとの子（null は新しく作る）
+      const target: (Node | null)[] = Array.from({ length: count }, () => null);
+      children.forEach((child, i) => {
+        const j = fill.place ? fill.place(i, prev, next) : i;
+        if (j !== null && Number.isInteger(j) && j >= 0 && j < count && target[j] === null) target[j] = child;
+        else dropped.push(child);
+      });
+      for (const child of children) {
+        if (!target.includes(child)) ops.push({ op: "remove", id: child.id });
+      }
+      // 残る子の今の並び。先頭から順に、target の並びになるよう動かす・足す
+      const current = children.filter((child) => target.includes(child)).map((child) => child.id);
+      target.forEach((child, j) => {
+        const after = j > 0 ? current[j - 1]! : null;
+        if (child === null) {
+          const created = this.registry.createNode(fill.type);
+          ops.push({ op: "insert", parent: id, slot, after, node: created });
+          current.splice(j, 0, created.id);
+        } else if (current[j] !== child.id) {
+          ops.push({ op: "move", id: child.id, parent: id, slot, after });
+          current.splice(current.indexOf(child.id), 1);
+          current.splice(j, 0, child.id);
+        }
+      });
+    }
+    return { ops, dropped };
   }
 
   subscribe(listener: (e: ChangeEvent) => void): () => void {
@@ -260,6 +334,7 @@ export class Session {
     const parent = this.#entry(op.parent).node;
     const siblings = this.#slotFor(parent, op.slot, op.node.type, 1);
     this.#validateSubtree(op.node);
+    this.#checkNesting(op.parent, op.node);
     const index = this.#indexAfter(siblings, op.after);
     const node = cloneJson(op.node);
     siblings.splice(index, 0, node);
@@ -290,6 +365,7 @@ export class Session {
     }
     const sameSlot = entry.parent === op.parent && entry.slot === op.slot;
     const target = this.#slotFor(this.#entry(op.parent).node, op.slot, entry.node.type, sameSlot ? 0 : 1);
+    if (!sameSlot) this.#checkNesting(op.parent, entry.node);
     if (op.after !== null && !target.some((n) => n.id === op.after)) {
       throw new ApplyError(`移動先の位置の基準が見つかりません: ${op.after}`);
     }
@@ -351,6 +427,13 @@ export class Session {
 
   /** parent の slot に type を adding 個足せるかを検査し、その Slot の配列を返す */
   #slotFor(parent: Node, slot: string, type: string, adding: number): Node[] {
+    this.#checkSlot(parent, slot, type, adding);
+    parent.slots ??= {};
+    return (parent.slots[slot] ??= []);
+  }
+
+  /** parent の slot に type を adding 個足せるかを検査する（Root は変えない） */
+  #checkSlot(parent: Node, slot: string, type: string, adding: number): void {
     const def = this.registry.get(parent.type);
     if (!def) throw new ApplyError(`未登録の型の Node には子を置けません: ${parent.type}`);
     const spec = def.slots[slot];
@@ -358,12 +441,38 @@ export class Session {
     if (!this.registry.accepts(spec, type)) {
       throw new ApplyError(`${type} は ${def.type} の ${slot} に置けません`);
     }
-    parent.slots ??= {};
-    const siblings = (parent.slots[slot] ??= []);
-    if (spec.max !== undefined && siblings.length + adding > spec.max) {
+    const length = parent.slots?.[slot]?.length ?? 0;
+    if (spec.max !== undefined && length + adding > spec.max) {
       throw new ApplyError(`${def.type} の ${slot} には ${spec.max} 個までしか置けません`);
     }
-    return siblings;
+  }
+
+  /**
+   * node（の部分木）を parent の下に置いたとき、maxNesting を超えて同じ型が重ならないかを検査する。
+   * 祖先にある数と、部分木の中で重なる数を合わせて数える
+   */
+  #checkNesting(parent: NodeId, node: Node): void {
+    const counts = new Map<TypeName, number>();
+    for (let cur: NodeId | null = parent; cur !== null; cur = this.#entry(cur).parent) {
+      const type = this.#entry(cur).node.type;
+      counts.set(type, (counts.get(type) ?? 0) + 1);
+    }
+    const walk = (n: Node): void => {
+      const count = (counts.get(n.type) ?? 0) + 1;
+      const def = this.registry.get(n.type);
+      if (def?.maxNesting !== undefined && count > def.maxNesting) {
+        const label = def.editor.label;
+        throw new ApplyError(
+          def.maxNesting === 1
+            ? `${label}の中に${label}は置けません`
+            : `${label}の中に${label}を重ねられるのは ${def.maxNesting - 1} 段までです`,
+        );
+      }
+      counts.set(n.type, count);
+      for (const children of Object.values(n.slots ?? {})) children.forEach(walk);
+      counts.set(n.type, count - 1);
+    };
+    walk(node);
   }
 
   /** 挿入する部分木の検査: ID の重複、型の登録、props の値、子の置き場所 */

@@ -2,9 +2,31 @@ import type { Json, TypeName } from "./types";
 
 // CORE_DESIGN.md 4.1 の叩き台のうち、極小構成で使う部分だけを実装している
 
-export interface StringProp {
-  kind: "string";
+/** 入力欄を出す・使える条件の 1 つ。in は値がそのどれかに等しい、min は値が数値でそれ以上（両方書けば両方） */
+export interface PropCondition {
+  in?: readonly (string | number | boolean | null)[];
+  min?: number;
+}
+
+/** props の定義に共通するもの */
+interface PropBase {
   label: string;
+  /** インスペクタで入力欄の下に出す説明 */
+  hint?: string;
+  /**
+   * インスペクタに入力欄を出す条件（キーはほかの props。すべて満たすときだけ出す）。
+   * 値の持ち方は変えない（隠れている間も値は残り、検査もされる）
+   */
+  visibleWhen?: Readonly<Record<string, PropCondition>>;
+  /**
+   * インスペクタで入力欄を使える条件（書き方は visibleWhen と同じ）。満たさないときは、出したまま無効（灰色）にする。
+   * ほかの props で値が使われなくなる入力欄（1fr にした列の幅など）に使う
+   */
+  enabledWhen?: Readonly<Record<string, PropCondition>>;
+}
+
+export interface StringProp extends PropBase {
+  kind: "string";
   default: string;
   /** 複数行の入力にする */
   multiline?: boolean;
@@ -15,16 +37,20 @@ export interface StringProp {
   inline?: boolean;
 }
 
-export interface UrlProp {
+/** 真偽値。インスペクタではチェックボックスにする */
+export interface BooleanProp extends PropBase {
+  kind: "boolean";
+  default: boolean;
+}
+
+export interface UrlProp extends PropBase {
   kind: "url";
-  label: string;
   default: string;
 }
 
 /** 数値。min〜max の範囲に限る */
-export interface NumberProp {
+export interface NumberProp extends PropBase {
   kind: "number";
-  label: string;
   default: number;
   min: number;
   max: number;
@@ -34,6 +60,26 @@ export interface NumberProp {
   unit?: string;
   /** インスペクタをスライダーにする（既定は数値の入力欄） */
   slider?: boolean;
+  /**
+   * インスペクタを min〜max を step 刻みにした選択肢にする（列の数など、範囲の狭い整数向け）。
+   * 入力欄と違い、打っている途中の値（"10" を打つ途中の "1"）が入らない
+   */
+  select?: boolean;
+  /**
+   * この数値を使わない状態に切り替える真偽値の props（列の幅を 1fr にする、など）。select でない入力欄で使える。
+   * インスペクタは見出しの下にチェックボックス（label）を置き、チェック中は数値の入力欄だけを無効にして、
+   * 見出しの横に値の代わりに text を出す。prop の側は単独の入力欄を出さない
+   */
+  toggle?: NumberToggle;
+}
+
+export interface NumberToggle {
+  /** 真偽値の props のキー。true のとき、この数値を使わない */
+  prop: string;
+  /** チェックボックスの文言 */
+  label: string;
+  /** チェック中に、値の代わりに出す文字（"1fr" など） */
+  text: string;
 }
 
 export interface EnumOption {
@@ -41,9 +87,8 @@ export interface EnumOption {
   label: string;
 }
 
-export interface EnumProp {
+export interface EnumProp extends PropBase {
   kind: "enum";
-  label: string;
   options: readonly EnumOption[];
   default: string;
 }
@@ -52,9 +97,8 @@ export interface EnumProp {
  * リッチテキスト（CORE_DESIGN.md 4.2）。Core にとっては 1 つの不透明な文字列で、
  * 中身の意味は format（例: "html-block"）ごとに Part 編集 UI と Renderer が決める
  */
-export interface RichTextProp {
+export interface RichTextProp extends PropBase {
   kind: "richText";
-  label: string;
   format: string;
   default: string;
 }
@@ -63,15 +107,14 @@ export interface RichTextProp {
  * 画像。値は公開する URL の文字列（空文字は画像なし）。
  * 編集中に選んだ画像は Editor のメモリに置き、保存するときに AssetDriver で公開する URL に置く
  */
-export interface ImageProp {
+export interface ImageProp extends PropBase {
   kind: "image";
-  label: string;
   default: string;
   /** 選べるファイルの種類（<input type="file"> の accept）。既定は PNG・JPEG・GIF・WebP・AVIF */
   accept?: string;
 }
 
-export type PropSpec = StringProp | UrlProp | NumberProp | EnumProp | RichTextProp | ImageProp;
+export type PropSpec = StringProp | BooleanProp | UrlProp | NumberProp | EnumProp | RichTextProp | ImageProp;
 
 /** 子の置き場所の定義（CORE_DESIGN.md 3.2） */
 export interface SlotSpec {
@@ -81,6 +124,23 @@ export interface SlotSpec {
   accept: { groups?: readonly string[]; types?: readonly TypeName[] };
   max?: number;
   label?: string;
+  /**
+   * parts の Slot の子の数を props から決める（グリッドのマスなど）。子は fill.type の Node で、利用者は足し引きしない。
+   * Registry.createNode が既定の props に合う数だけ作り、Session.planProps が props の変更に合わせて足し引き・並べ替えをする
+   */
+  fill?: SlotFill;
+}
+
+export interface SlotFill {
+  /** 子の型 */
+  type: TypeName;
+  /** props に合う子の数。整数でない・負の値は 0、max を超える値は max として扱う */
+  count(props: Readonly<Record<string, Json>>): number;
+  /**
+   * props を prev から next に変えたとき、index 番目の子を何番目に置くか。置かない（消す）なら null。
+   * 省くと同じ位置に置く（数が減ったら後ろから消える）
+   */
+  place?(index: number, prev: Readonly<Record<string, Json>>, next: Readonly<Record<string, Json>>): number | null;
 }
 
 export interface Definition {
@@ -91,6 +151,11 @@ export interface Definition {
   props: Readonly<Record<string, PropSpec>>;
   slots: Readonly<Record<string, SlotSpec>>;
   editor: { label: string };
+  /**
+   * この型を入れ子にできる数（自分を含めて、祖先にこの型がいくつまであってよいか）。
+   * 1 なら自分の中に自分を置けない。2 なら 1 段だけ置ける。省くと制限しない
+   */
+  maxNesting?: number;
   /**
    * テンプレート固有ブロックにする。値はそのブロックを持つテンプレートの名前。
    * テンプレート固有ブロックは利用者が追加・削除できない（props の設定と移動はできる）。
@@ -116,14 +181,62 @@ export function defineType<const D extends Definition>(def: D): D {
   if (!Number.isInteger(def.version) || def.version < 1) {
     throw new Error(`${def.type}: version は 1 以上の整数にしてください`);
   }
+  if (def.maxNesting !== undefined && !(Number.isInteger(def.maxNesting) && def.maxNesting >= 1)) {
+    throw new Error(`${def.type}: maxNesting は 1 以上の整数にしてください`);
+  }
   for (const [key, spec] of Object.entries(def.props)) {
     if (spec.kind === "number" && !(spec.min <= spec.max && (spec.step ?? 1) > 0)) {
       throw new Error(`${def.type}.${key}: min・max・step が不正です`);
     }
     const error = checkPropValue(spec, spec.default);
     if (error) throw new Error(`${def.type}.${key}: 既定値が不正です（${error}）`);
+    if (spec.kind === "number" && spec.toggle) {
+      const target = def.props[spec.toggle.prop];
+      if (spec.select || spec.toggle.prop === key || target?.kind !== "boolean") {
+        throw new Error(`${def.type}.${key}: toggle は select でない数値に、真偽値の props を指して書いてください`);
+      }
+    }
+    for (const name of ["visibleWhen", "enabledWhen"] as const) {
+      for (const other of Object.keys(spec[name] ?? {})) {
+        if (other === key || !Object.hasOwn(def.props, other)) {
+          throw new Error(`${def.type}.${key}: ${name} が指す props がありません: ${other}`);
+        }
+      }
+    }
+  }
+  for (const [name, slot] of Object.entries(def.slots)) {
+    if (slot.fill && (slot.kind !== "parts" || !slot.accept.types?.includes(slot.fill.type))) {
+      throw new Error(`${def.type}.${name}: fill は parts の Slot に、accept.types に含めた型で指定してください`);
+    }
   }
   return def;
+}
+
+/** インスペクタにその props の入力欄を出すか（visibleWhen をすべて満たすか） */
+export function isPropVisible(spec: PropSpec, props: Readonly<Record<string, Json>>): boolean {
+  return meetsAll(spec.visibleWhen, props);
+}
+
+/** インスペクタでその props の入力欄を使えるか（enabledWhen をすべて満たすか） */
+export function isPropEnabled(spec: PropSpec, props: Readonly<Record<string, Json>>): boolean {
+  return meetsAll(spec.enabledWhen, props);
+}
+
+function meetsAll(conditions: Readonly<Record<string, PropCondition>> | undefined, props: Readonly<Record<string, Json>>): boolean {
+  return Object.entries(conditions ?? {}).every(([key, cond]) => {
+    const value = props[key];
+    if (cond.in && !cond.in.some((v) => v === value)) return false;
+    if (cond.min !== undefined && !(typeof value === "number" && value >= cond.min)) return false;
+    return true;
+  });
+}
+
+/** fill の子の数を、0〜max の整数に収める */
+export function fillCount(slot: SlotSpec, props: Readonly<Record<string, Json>>): number {
+  if (!slot.fill) return 0;
+  const raw = slot.fill.count(props);
+  const count = Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
+  return slot.max !== undefined ? Math.min(count, slot.max) : count;
 }
 
 /** 値が props の定義に合うかを見る。合わなければ理由を返す（hard の検査） */
@@ -134,6 +247,8 @@ export function checkPropValue(spec: PropSpec, value: Json): string | null {
     case "richText":
     case "image":
       return typeof value === "string" ? null : "文字列ではありません";
+    case "boolean":
+      return typeof value === "boolean" ? null : "真偽値ではありません";
     case "number":
       if (typeof value !== "number" || !Number.isFinite(value)) return "数値ではありません";
       return value >= spec.min && value <= spec.max ? null : `${spec.min}〜${spec.max} の範囲にありません`;

@@ -24,10 +24,29 @@ export function createSeed(registry: Registry, id: RootId): RootSnapshot {
       text: "<p>見出しは太字・斜体・色・背景色を、ボタンのラベルは装飾の無い文字を、その場で書き換えられます。</p>",
     }),
     registry.createNode("demo:button", { label: "詳しく見る", href: "#" }),
+    registry.createNode("demo:heading", { text: "グリッドで並べられます", level: "h2" }),
+    gridOf(registry, [
+      registry.createNode("demo:text", {
+        text: "<p>グリッドは横 4 列・縦 10 行まで。マスごとにブロックを 1 つ置けます。</p>",
+      }),
+      registry.createNode("demo:text", {
+        text: "<p>列の幅は等幅か、列ごとに 1fr・% で指定できます。横と縦の間隔も別々に変えられます。</p>",
+      }),
+    ]),
   );
   const snapshot: RootSnapshot = { format: "tajushin/1", id, kind: "page", revision: 0, node: page };
   addTemplateBlocks(registry, snapshot);
   return snapshot;
+}
+
+/** 2 列 1 行のグリッドを作り、マスに左から blocks を入れる */
+function gridOf(registry: Registry, blocks: Node[]): Node {
+  const grid = registry.createNode("demo:grid", { columns: 2, rows: 1 });
+  grid.slots!.cells!.forEach((cell, i) => {
+    const block = blocks[i];
+    if (block) cell.slots!.content = [block];
+  });
+  return grid;
 }
 
 // #region addTemplateBlocks

@@ -10,7 +10,7 @@ import {
   safeUrl,
   sanitizeHtml,
 } from "tajushin/renderer";
-import { image } from "./definitions";
+import { GRID_MAX_COLUMNS, grid, image } from "./definitions";
 import { templateBlockComponents } from "./template-blocks";
 
 // サイトが用意する Renderer。公開画面とプレビューで同じものを使う。
@@ -70,15 +70,64 @@ export const renderer = createHtmlRenderer({
   },
   // #endregion image
 
+  // #region grid
+  "demo:grid": ({ props, slots, ctx }) => {
+    const columns = valid(grid.props.columns, props.columns);
+    const columnGap = valid(grid.props.columnGap, props.columnGap);
+    const rowGap = valid(grid.props.rowGap, props.rowGap);
+    const stack = valid(grid.props.narrow, props.narrow) === "stack";
+    // 列の幅は CSS の変数で渡す（狭い画面で 1 列にするとき、サイトの CSS が上書きできるように）。値はどれも検査した数値から作る
+    const style = `--grid-columns: ${gridColumns(props, columns, columnGap)}; --grid-column-gap: ${columnGap}px; --grid-row-gap: ${rowGap}px`;
+    // 編集時は、グリッドの内側に掴める余白を付ける（間隔が 0 だとマスで埋まり、グリッド自身を選べなくなるため）
+    const classes = ["grid", ...(stack ? ["grid--stack"] : []), ...(ctx.mode === "edit" ? ["grid--edit"] : [])].join(" ");
+    return `<div class="${classes}" style="${style}">${slots.cells ?? ""}</div>`;
+  },
+
+  "demo:grid-cell": ({ node, slots, ctx }) => {
+    const content = slots.content ?? "";
+    // 編集時は、空いたマスにも枠を出す（選んでブロックを追加できるように）
+    if (ctx.mode === "edit" && (node.slots.content ?? []).length === 0) {
+      return `<div class="grid__cell grid__cell--empty"><span class="grid__placeholder">空きマス</span></div>`;
+    }
+    return `<div class="grid__cell">${content}</div>`;
+  },
+  // #endregion grid
+
   // テンプレート固有ブロック（そのテンプレートで開いたときだけ描かれる）
   ...templateBlockComponents,
 });
 
 const HEADING_LEVELS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
-/** 値が Definition の props の定義（範囲・選択肢）に合えばその値、合わなければ既定値 */
-function valid<S extends PropSpec>(spec: S, value: Json | undefined): S["default"] {
-  return value !== undefined && checkPropValue(spec, value) === null ? (value as S["default"]) : spec.default;
+
+/**
+ * グリッドの grid-template-columns。列ごとに、1fr にした列は残りを分ける幅、そうでない列は % の幅にする（どれも 1fr なら等幅）。
+ * % は列の間隔を除いた横幅に対する割合にする（50% と 50% でちょうど収まる）
+ */
+function gridColumns(props: ResolvedProps, columns: number, columnGap: number): string {
+  const tracks: string[] = [];
+  for (let i = 1; i <= Math.min(columns, GRID_MAX_COLUMNS); i++) {
+    const fr = gridProps[`fr${i}`];
+    const percent = gridProps[`percent${i}`];
+    if (!fr || !percent || valid(fr, props[`fr${i}`]) !== false) {
+      tracks.push("minmax(0, 1fr)");
+      continue;
+    }
+    const ratio = Number(valid(percent, props[`percent${i}`])) / 100;
+    tracks.push(`calc((100% - ${(columns - 1) * columnGap}px) * ${ratio})`);
+  }
+  return tracks.join(" ");
 }
+
+type ResolvedProps = Readonly<Record<string, Json>>;
+/** 列ごとの幅の props（width1〜4・percent1〜4）は名前で引く */
+const gridProps: Readonly<Record<string, PropSpec>> = grid.props;
+/** 値が Definition の props の定義（範囲・選択肢）に合えばその値、合わなければ既定値 */
+function valid<S extends PropSpec>(spec: S, value: Json | undefined): Widen<S["default"]> {
+  return (value !== undefined && checkPropValue(spec, value) === null ? value : spec.default) as Widen<S["default"]>;
+}
+
+/** 既定値のリテラル型（"left"・100 など）を、値の型（string・number）に広げる */
+type Widen<T> = T extends number ? number : T extends string ? string : T;
 
 /** 文字も改行も無い HTML か */
 function isEmpty(html: string): boolean {

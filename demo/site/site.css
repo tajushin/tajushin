@@ -264,3 +264,65 @@ body {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* グリッド。列の幅（--grid-columns）と間隔は、Renderer が style の変数で渡す */
+.grid {
+  display: grid;
+  grid-template-columns: var(--grid-columns, minmax(0, 1fr));
+  column-gap: var(--grid-column-gap, 24px);
+  row-gap: var(--grid-row-gap, 24px);
+  margin: 0 0 1.5em;
+}
+
+/*
+ * 編集時だけ、グリッドの上下に掴める余白（--grid-edit-padding）を付ける。マスの間隔が 0 でも、この余白をクリックすれば
+ * グリッド自身を選べる。余白は上下だけにして、列の幅は公開時と同じにする（ずれるのは高さだけ）。
+ * 点線は目印で、幅を取らない outline で描く
+ */
+.grid--edit {
+  --grid-edit-padding: 6px;
+  padding-block: var(--grid-edit-padding);
+  outline: 1px dashed var(--site-line);
+  outline-offset: -1px;
+  border-radius: 4px;
+}
+
+/* マスの中身より狭くても、列の幅を保つ（長い単語・画像で列が広がらない） */
+.grid__cell {
+  min-width: 0;
+}
+
+/* マスの中のブロックの上下の余白は、グリッドの間隔に任せる */
+.grid__cell > :first-child {
+  margin-top: 0;
+}
+
+.grid__cell > :last-child {
+  margin-bottom: 0;
+}
+
+.grid__cell .text p:last-child {
+  margin-bottom: 0;
+}
+
+/* 編集時だけ出る、空いたマスの枠 */
+.grid__cell--empty {
+  display: grid;
+  place-items: center;
+  min-height: 72px;
+  border: 2px dashed var(--site-line);
+  border-radius: 8px;
+  color: var(--site-muted);
+  font-size: 13px;
+}
+
+/* 狭い画面で「1 列に並べる」グリッド。公開時の空いたマスは詰める */
+@media (max-width: 600px) {
+  .grid--stack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .grid--stack > .grid__cell:empty {
+    display: none;
+  }
+}

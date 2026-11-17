@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { Registry, Session, checkPropValue, defineType, resolve, type Node, type RootSnapshot } from "./index";
+import {
+  Registry,
+  Session,
+  checkPropValue,
+  defineType,
+  isPropEnabled,
+  isPropVisible,
+  resolve,
+  type Json,
+  type Node,
+  type PropSpec,
+  type RootSnapshot,
+} from "./index";
 
 const page = defineType({
   type: "test:page",
@@ -348,5 +360,204 @@ describe("数値の props", () => {
     expect(() =>
       defineType({ ...sized, props: { width: { ...sized.props.width, default: 200 } } }),
     ).toThrow("既定値が不正");
+  });
+});
+
+describe("グリッド（fill と maxNesting）", () => {
+  const cols = (props: Readonly<Record<string, Json>>) => props.columns as number;
+  const grid = defineType({
+    type: "t:grid",
+    version: 1,
+    groups: ["block"],
+    maxNesting: 2,
+    props: {
+      columns: { kind: "number", label: "列", default: 2, min: 1, max: 4, select: true },
+      rows: { kind: "number", label: "行", default: 1, min: 1, max: 10, select: true },
+    },
+    slots: {
+      cells: {
+        kind: "parts",
+        accept: { types: ["t:cell"] },
+        max: 40,
+        fill: {
+          type: "t:cell",
+          count: (props) => cols(props) * (props.rows as number),
+          // 行と列の位置を保つ
+          place(index, prev, next) {
+            const row = Math.floor(index / cols(prev));
+            const col = index % cols(prev);
+            return row < (next.rows as number) && col < cols(next) ? row * cols(next) + col : null;
+          },
+        },
+      },
+    },
+    editor: { label: "グリッド" },
+  });
+  const cell = defineType({
+    type: "t:cell",
+    version: 1,
+    groups: [],
+    props: {},
+    slots: { content: { kind: "blocks", accept: { groups: ["block"] }, max: 1 } },
+    editor: { label: "マス" },
+  });
+  const reg = new Registry([page, text, grid, cell]);
+
+  /** グリッドを 1 つ置いた Root。マスの中身は contents の順（null は空） */
+  function openGrid(columns: number, rows: number, contents: (string | null)[] = []): Session {
+    const g = { ...reg.createNode("t:grid", { columns, rows }), id: "g" };
+    g.slots!.cells!.forEach((c, i) => {
+      c.id = `c${i}`;
+      const content = contents[i];
+      if (content) c.slots!.content = [node("test:text", content, { props: { text: content, tone: "a" } }, reg)];
+    });
+    return open([g], reg);
+  }
+  /** マスの中身を、行ごとに並べた文字（空は "."） */
+  const layout = (s: Session) => {
+    const g = s.get("g")!;
+    const columns = g.props.columns as number;
+    const items = g.slots!.cells!.map((c) => c.slots?.content?.[0]?.id ?? ".");
+    const rows: string[] = [];
+    for (let i = 0; i < items.length; i += columns) rows.push(items.slice(i, i + columns).join(""));
+    return rows;
+  };
+
+  it("createNode が props に合う数のマスを作る", () => {
+    expect(reg.createNode("t:grid").slots!.cells).toHaveLength(2);
+    expect(reg.createNode("t:grid", { columns: 3, rows: 4 }).slots!.cells).toHaveLength(12);
+  });
+
+  it("マスに置けるのは 1 つまでで、canInsert が理由を返す", () => {
+    const s = openGrid(2, 1, ["a"]);
+    expect(s.canInsert("c0", "content", "test:text")).toMatch("1 個まで");
+    expect(s.canInsert("c1", "content", "test:text")).toBeNull();
+    expect(s.canInsert("g", "cells", "test:text")).not.toBeNull();
+  });
+
+  it("列を増やしても行と列の位置を保ち、新しいマスを足す", () => {
+    const s = openGrid(2, 2, ["a", "b", "c", "d"]);
+    const plan = s.planProps("g", { columns: 3 });
+    expect(plan.dropped).toEqual([]);
+    expect(s.apply({ ops: plan.ops }).ok).toBe(true);
+    expect(layout(s)).toEqual(["ab.", "cd."]);
+    s.undo();
+    expect(layout(s)).toEqual(["ab", "cd"]);
+    expect(s.get("g")!.slots!.cells!.map((c) => c.id)).toEqual(["c0", "c1", "c2", "c3"]);
+  });
+
+  it("列・行を減らすと、はみ出すマスを中身ごと消し、undo で戻る", () => {
+    const s = openGrid(3, 2, ["a", "b", "c", "d", null, "f"]);
+    const plan = s.planProps("g", { columns: 2, rows: 1 });
+    expect(plan.dropped.map((c) => c.id)).toEqual(["c2", "c3", "c4", "c5"]);
+    expect(s.apply({ ops: plan.ops }).ok).toBe(true);
+    expect(layout(s)).toEqual(["ab"]);
+    expect(s.get("f")).toBeUndefined();
+    s.undo();
+    expect(layout(s)).toEqual(["abc", "d.f"]);
+    s.redo();
+    expect(layout(s)).toEqual(["ab"]);
+  });
+
+  it("マスの数が変わらない props の変更では、マスを動かさない", () => {
+    const s = openGrid(2, 2, ["a"]);
+    expect(s.planProps("g", { rows: 2 }).ops).toEqual([{ op: "setProps", id: "g", set: { rows: 2 } }]);
+  });
+
+  it("グリッドの中のグリッドは 1 段まで", () => {
+    const s = openGrid(2, 1);
+    const inner = { ...reg.createNode("t:grid"), id: "inner" };
+    expect(s.canInsert("c0", "content", "t:grid")).toBeNull();
+    expect(s.apply({ ops: [{ op: "insert", parent: "c0", slot: "content", after: null, node: inner }] }).ok).toBe(true);
+    const innerCell = inner.slots!.cells![0]!.id;
+    expect(s.canInsert(innerCell, "content", "t:grid")).toMatch("1 段まで");
+    expect(s.canInsert(innerCell, "content", "test:text")).toBeNull();
+    const third = reg.createNode("t:grid");
+    const r = s.apply({ ops: [{ op: "insert", parent: innerCell, slot: "content", after: null, node: third }] });
+    expect(r).toEqual({ ok: false, error: "グリッドの中にグリッドを重ねられるのは 1 段までです" });
+  });
+
+  it("グリッドを含むグリッドを、別のグリッドの中へ挿入・移動できない", () => {
+    const s = openGrid(2, 1);
+    const outer = reg.createNode("t:grid");
+    const inner = reg.createNode("t:grid");
+    outer.slots!.cells![0]!.slots!.content = [inner];
+    // 部分木の中で 2 重なので、グリッドの中に入れると 3 重になる
+    expect(s.apply({ ops: [{ op: "insert", parent: "c0", slot: "content", after: null, node: outer }] }).ok).toBe(false);
+    expect(s.apply({ ops: [{ op: "insert", parent: "root", slot: "main", after: "g", node: outer }] }).ok).toBe(true);
+    expect(s.apply({ ops: [{ op: "move", id: outer.id, parent: "c0", slot: "content", after: null }] }).ok).toBe(false);
+    expect(s.apply({ ops: [{ op: "move", id: inner.id, parent: "c0", slot: "content", after: null }] }).ok).toBe(true);
+  });
+
+  it("maxNesting と fill の定義を検査する", () => {
+    expect(() => defineType({ ...grid, maxNesting: 0 })).toThrow("maxNesting");
+    expect(() =>
+      defineType({ ...grid, slots: { cells: { ...grid.slots.cells, kind: "blocks" } } }),
+    ).toThrow("fill");
+  });
+});
+
+describe("visibleWhen", () => {
+  const spec = {
+    kind: "number",
+    label: "割合",
+    default: 50,
+    min: 1,
+    max: 100,
+    visibleWhen: { mode: { in: ["custom"] }, columns: { min: 3 } },
+  } as const;
+
+  it("すべての条件を満たすときだけ出す", () => {
+    expect(isPropVisible(spec, { mode: "custom", columns: 3 })).toBe(true);
+    expect(isPropVisible(spec, { mode: "equal", columns: 3 })).toBe(false);
+    expect(isPropVisible(spec, { mode: "custom", columns: 2 })).toBe(false);
+    expect(isPropVisible(spec, { mode: "custom" })).toBe(false);
+  });
+
+  it("無い props を指すと defineType が例外を投げる", () => {
+    expect(() =>
+      defineType({ type: "t:v", version: 1, groups: [], props: { ratio: spec }, slots: {}, editor: { label: "v" } }),
+    ).toThrow("visibleWhen");
+  });
+});
+
+describe("真偽値の props と enabledWhen", () => {
+  const fr = { kind: "boolean", label: "1fr にする", default: true } as const;
+  const percent = {
+    kind: "number",
+    label: "幅",
+    default: 50,
+    min: 5,
+    max: 100,
+    enabledWhen: { fr: { in: [false] } },
+  } as const;
+
+  it("真偽値だけを受ける", () => {
+    expect(checkPropValue(fr, false)).toBeNull();
+    expect(checkPropValue(fr, "false")).not.toBeNull();
+    expect(checkPropValue(fr, 0)).not.toBeNull();
+  });
+
+  it("条件を満たすときだけ使える（visibleWhen とは別に見る）", () => {
+    expect(isPropEnabled(percent, { fr: false })).toBe(true);
+    expect(isPropEnabled(percent, { fr: true })).toBe(false);
+    expect(isPropVisible(percent, { fr: true })).toBe(true);
+  });
+
+  it("数値の toggle は、真偽値の props を指す", () => {
+    const def = (props: Record<string, PropSpec>) =>
+      defineType({ type: "t:t", version: 1, groups: [], props, slots: {}, editor: { label: "t" } });
+    const width = { kind: "number", label: "幅", default: 50, min: 5, max: 100, toggle: { prop: "fr", label: "1fr", text: "1fr" } } as const;
+    expect(def({ width, fr })).toBeTruthy();
+    expect(() => def({ width })).toThrow("toggle");
+    expect(() => def({ width, fr: { kind: "string", label: "fr", default: "" } })).toThrow("toggle");
+    expect(() => def({ width: { ...width, select: true }, fr })).toThrow("toggle");
+  });
+
+  it("無い props を指すと defineType が例外を投げる", () => {
+    expect(() =>
+      defineType({ type: "t:e", version: 1, groups: [], props: { percent }, slots: {}, editor: { label: "e" } }),
+    ).toThrow("enabledWhen");
+    expect(defineType({ type: "t:e", version: 1, groups: [], props: { fr, percent }, slots: {}, editor: { label: "e" } })).toBeTruthy();
   });
 });
