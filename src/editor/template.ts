@@ -21,37 +21,61 @@ export interface PreviewHtml {
   html: string | (() => string | Promise<string>);
   /**
    * HTML の <head> に足す module スクリプトの URL。Preview Agent を起動するものを渡す。
-   * HTML に自分で <script> を書いてあれば要らない
+   * HTML に自分で <script> を書いてあれば要らない。
+   * 管理画面のページに import map があれば、それも先に足す（バンドラを使わないサイトが、ここで tajushin/* を読めるように）
    */
   scripts?: readonly string[];
   /** HTML の <head> に足すスタイルシートの URL（サイトの CSS など） */
   stylesheets?: readonly string[];
 }
 
-/** 読み込み方を決める。html なら関数を呼んで、足すタグを入れた HTML にする */
+/**
+ * 読み込み方を決める。html なら関数を呼んで、足すタグを入れた HTML にする。
+ * importMaps は管理画面のページの import map（<script type="importmap"> の中身）で、srcdoc の文書に引き継ぐ
+ */
 export async function resolvePreviewSource(
   source: PreviewSource,
   base: string,
+  importMaps: readonly string[] = [],
 ): Promise<{ src: string; origin: string } | { srcdoc: string; origin: string }> {
   if ("url" in source) {
     const url = new URL(source.url, base);
     return { src: url.href, origin: source.origin ?? url.origin };
   }
   const html = typeof source.html === "function" ? await source.html() : source.html;
-  // srcdoc の文書は親のオリジンを引き継ぐ
-  return { srcdoc: addHeadTags(html, source), origin: new URL(base).origin };
+  // srcdoc の文書は親のオリジンと URL の基準を引き継ぐ。import map は引き継がないので、ここで足す
+  return { srcdoc: addHeadTags(html, { ...source, importMaps }), origin: new URL(base).origin };
 }
 
 /**
  * HTML の先頭（<!doctype> があればその後ろ）にタグを足す。<link> と <script> はブラウザが <head> に入れる。
- * テンプレート自身の <style> より前に入るので、サイトの CSS はテンプレートの CSS で上書きできる
+ * テンプレート自身の <style> より前に入るので、サイトの CSS はテンプレートの CSS で上書きできる。
+ * import map は、どの module スクリプトよりも前に無いと使われないので、いちばん先に置く
  */
-export function addHeadTags(html: string, add: { scripts?: readonly string[]; stylesheets?: readonly string[] }): string {
+export function addHeadTags(
+  html: string,
+  add: { importMaps?: readonly string[]; scripts?: readonly string[]; stylesheets?: readonly string[] },
+): string {
   const tags = [
+    ...(add.importMaps ?? []).map(importMapTag),
     ...(add.stylesheets ?? []).map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`),
     ...(add.scripts ?? []).map((src) => `<script type="module" src="${escapeHtml(src)}"></script>`),
   ].join("");
   // <!doctype> の前に足すと互換モードになるので、その後ろに置く
   const at = /^\s*<!doctype[^>]*>/i.exec(html)?.[0].length ?? 0;
   return html.slice(0, at) + tags + html.slice(at);
+}
+
+/**
+ * import map の <script>。JSON として読めないものは足さない（ブラウザも使わない）。
+ * 読み直して書き出し、"<" を \u003c にする（文字列の中の "</script>" で閉じられないように）
+ */
+function importMapTag(json: string): string {
+  let map: unknown;
+  try {
+    map = JSON.parse(json);
+  } catch {
+    return "";
+  }
+  return `<script type="importmap">${JSON.stringify(map).replaceAll("<", "\\u003c")}</script>`;
 }

@@ -1,5 +1,3 @@
-import "./site.css";
-import siteCssUrl from "./site.css?url";
 import { enableBlocks } from "tajushin/blocks/client";
 import { resolve, type RootSnapshot } from "tajushin/core";
 import type { PreviewSource } from "tajushin/editor";
@@ -10,6 +8,10 @@ import { clearMedia, createMediaDriver, startMediaServer } from "./media";
 import { renderer as initialRenderer } from "./renderer";
 import { addTemplateBlocks, createSeed } from "./seed";
 import { TEMPLATES, campaignHue } from "./template-blocks";
+
+// サイトの CSS は index.html の <link> で読む。HTML で渡すテンプレートにも足すので URL を求めておく
+// （バンドラを使わない npm run build のデモでも同じコードで動くように、Vite の ?url を使わない）
+const siteCssUrl = new URL("./site.css", import.meta.url).href;
 
 // 既存サイトのページに tajushin を後付けする部分。
 // 同じページが 2 通りに動く:

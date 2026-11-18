@@ -71,21 +71,24 @@ await mountEditor({
 `PREVIEW_SCRIPT_URL` は、[静的HTML](/preview/template-static)・[動的](/preview/template-dynamic) の方式で
 Editor にこの入口の URL を教えるためのもの。URL の方式だけなら要らない。
 
-## ビルドするとき
+## import map とビルド
 
-テンプレートのページも Vite のビルドの入力に加える。こうすると、テンプレートの中の
+バンドラを使わないサイトでは、テンプレートのページにも、管理画面のページと同じ import map を書く
+（URL で読み込むページには、Editor は import map を足さない。[インストール](/guide/installation#_3-import-map-を書く)）。
+`npm run build` が作るデモの `dist/templates/notice.html` は、入口を `/site/preview-entry.js` にし、import map を足したもの。
+
+Vite でビルドするサイトでは、テンプレートのページもビルドの入力に加える。こうすると、テンプレートの中の
 `/site/site.css` と `/site/preview-entry.ts` が、ビルド後のハッシュ付きのファイル名に書き換わる。
 
 ```ts
 // vite.config.ts
 export default defineConfig({
-  root: "demo",
   build: {
     rollupOptions: {
       input: {
-        main: fileURLToPath(new URL("./demo/index.html", import.meta.url)),
+        main: fileURLToPath(new URL("./index.html", import.meta.url)),
         // URL で渡すテンプレートのページもビルドする
-        notice: fileURLToPath(new URL("./demo/templates/notice.html", import.meta.url)),
+        notice: fileURLToPath(new URL("./templates/notice.html", import.meta.url)),
       },
     },
   },

@@ -19,11 +19,36 @@ npm run dev      # http://localhost:5173/
 
 | コマンド | 内容 |
 | --- | --- |
-| `npm run dev` | デモの開発サーバ（HMR）。起動の前にこのドキュメントをビルドする |
-| `npm run build` | このドキュメントをビルドしてから、`dist/` にデモをビルドする（ドキュメントは `dist/docs/` に入る） |
+| `npm run dev` | デモの開発サーバ（HMR）。Vite が `demo/` と `src/` の TypeScript をそのまま動かす。起動の前にこのドキュメントをビルドする |
+| `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを読むバンドラ無しのデモを作る（このドキュメントは `dist/docs/` に入る） |
+| `npm run build:lib` | 配布物（`dist/tajushin/`）だけを作る |
+| `npm run preview` | `npm run build` で作った `dist/` を `http://localhost:4173/` で配信する |
 | `npm run docs:dev` | このドキュメントの開発サーバ |
 | `npm run docs:build` | このドキュメントを `demo/public/docs/`（git の管理外）にビルドする |
 | `npm run check` | 型検査と単体テスト |
+
+### バンドラ無しのデモ
+
+`npm run build` は、同じデモを、バンドラを使わずに動く静的なサイトにして `dist/` に出す。
+tajushin は配布物（`dist/tajushin/`）を import map で読み、サイトのコード（`dist/site/`）は `demo/site/` の
+TypeScript を 1 ファイルずつ次のように直しただけのもの（バンドルも圧縮もしていない）。
+
+- 型を取り除いて `.js` にする
+- 相対の import に拡張子を付ける（`./renderer` → `./renderer.js`）
+- CSS の `@import "tajushin/blocks/blocks.css"` を `@import "/tajushin/blocks/blocks.css"` にする
+- HTML の `.ts` のスクリプトを `.js` にし、import map を足す
+
+静的なファイルを返すサーバならどれでも動く。
+
+```sh
+npm run build
+npm run preview                       # http://localhost:4173/
+# または、Node.js も Vite も使わずに
+python3 -m http.server -d dist 8000   # http://localhost:8000/
+```
+
+既存サイトに組み込むときの形（import map・`<link>`・拡張子付きの import）は、`dist/index.html` と `dist/site/` を見るとわかる。
+直し方は `scripts/build-demo.ts` にある。
 
 ## 画面の構成
 

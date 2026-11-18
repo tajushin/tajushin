@@ -18,5 +18,5 @@
       "tajushin/*": ["./src/*/index.ts"]
     }
   },
-  "include": ["src", "demo", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "demo", "scripts", "vite.config.ts", "vite.lib.config.ts", "vitest.config.ts"]
 }

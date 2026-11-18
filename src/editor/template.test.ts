@@ -22,6 +22,20 @@ describe("addHeadTags", () => {
     expect(addHeadTags("<main></main>", {})).toBe("<main></main>");
   });
 
+  it("import map をいちばん先に足す（module スクリプトより前に無いと使われない）", () => {
+    const map = '{ "imports": { "tajushin/core": "/tajushin/core.js" } }';
+    expect(addHeadTags("<!doctype html><main></main>", { ...add, importMaps: [map] })).toBe(
+      `<!doctype html><script type="importmap">{"imports":{"tajushin/core":"/tajushin/core.js"}}</script>${TAGS}<main></main>`,
+    );
+  });
+
+  it("JSON として読めない import map は足さず、</script> で閉じられないようにする", () => {
+    expect(addHeadTags("", { importMaps: ["{ broken"] })).toBe("");
+    expect(addHeadTags("", { importMaps: ['{"imports":{"x":"/</script><script>alert(1)</script>"}}'] })).toBe(
+      '<script type="importmap">{"imports":{"x":"/\\u003c/script>\\u003cscript>alert(1)\\u003c/script>"}}</script>',
+    );
+  });
+
   it("属性値の \" を壊さない", () => {
     expect(addHeadTags("", { scripts: ['/x"><script>alert(1)</script>'] })).toBe(
       '<script type="module" src="/x&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"></script>',
@@ -45,6 +59,17 @@ describe("resolvePreviewSource", () => {
   it("HTML は関数なら呼び、管理画面のオリジンの srcdoc にする", async () => {
     expect(await resolvePreviewSource({ html: async () => "<main></main>", ...add }, base)).toEqual({
       srcdoc: `${TAGS}<main></main>`,
+      origin: "https://admin.example.com",
+    });
+  });
+
+  it("HTML には管理画面のページの import map を引き継ぎ、URL のページには足さない", async () => {
+    const maps = ['{"imports":{"tajushin/preview":"/tajushin/preview.js"}}'];
+    expect(await resolvePreviewSource({ html: "<main></main>" }, base, maps)).toMatchObject({
+      srcdoc: `<script type="importmap">${maps[0]}</script><main></main>`,
+    });
+    expect(await resolvePreviewSource({ url: "/preview" }, base, maps)).toEqual({
+      src: "https://admin.example.com/preview",
       origin: "https://admin.example.com",
     });
   });

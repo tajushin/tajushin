@@ -3,6 +3,8 @@ Framework-agnostic visual editing for existing web applications.
 
 設計は `DESIGN_PLAN.md`（コンセプト）と `CORE_DESIGN.md`（Core の設計）にある。
 使い方は `docs/`（VitePress）にあり、ビルドしたものをデモの `/docs/`（`npm run dev` なら http://localhost:5173/docs/ ）で読める。
+既存サイトには、`npm run build` で作る配布物（`dist/tajushin/`）を置き、`<script type="module">` と import map で読み込む
+（バンドラは要らない。`docs/guide/installation.md`）。
 
 ## 開発
 
@@ -38,7 +40,9 @@ npm run dev      # http://localhost:5173/
 | `npm run check` | 型検査と単体テスト |
 | `npm run typecheck` | 型検査。Core が DOM に依存していないことも `tsconfig.core.json` で検査する |
 | `npm test` | 単体テスト（Vitest） |
-| `npm run build` | ドキュメントをビルドしてから、`dist/` にデモをビルドする |
+| `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを import map で読むバンドラ無しのデモを作る（ドキュメントも `dist/docs/` に入る） |
+| `npm run build:lib` | 配布物（`dist/tajushin/`）だけを作る。バンドラを使わないサイトが `<script type="module">` と import map で読む ES モジュール |
+| `npm run preview` | `npm run build` で作った `dist/` を http://localhost:4173/ で配信する |
 | `npm run docs:dev` | 使い方のドキュメント（VitePress）の開発サーバ |
 | `npm run docs:build` | ドキュメントを `demo/public/docs/` にビルドする（デモの `/docs/` で読める）。`dev`・`build` が自動で実行する |
 
@@ -66,6 +70,8 @@ src/            tajushin 本体（"tajushin/<名前>" で import する）
     client.ts   "tajushin/blocks/client" 公開ページの動き（ディスクロージャーの開閉）
     blocks.css  "tajushin/blocks/blocks.css"
 docs/           使い方のドキュメント（VitePress の default テーマ）
+vite.lib.config.ts  配布物（dist/tajushin/）のビルド。入口ごとの ES モジュールと、まとめた blocks.css
+scripts/build-demo.ts  デモを、配布物を import map で読むバンドラ無しの静的サイトにして dist/ に出す
 demo/           「既存サイト」役のデモ
   index.html    サイトのページ。?tajushin=preview を付けるとプレビュー iframe として動く
   templates/    URL で渡すテンプレートのページ
@@ -87,8 +93,8 @@ demo/           「既存サイト」役のデモ
   （デモでは `<script type="module" src="/site/preview-entry.ts">`）。
 - `{ html, scripts?, stylesheets? }` … HTML を管理画面と同じオリジンの `srcdoc` で読み込む。
   `html` は文字列か、文字列（の Promise）を返す関数で、関数は開くときに 1 回呼ぶ。
-  `scripts`・`stylesheets` の URL は `<head>` に足す。ビルドでファイル名が変わる Preview Agent の入口と
-  サイトの CSS をここで渡す（デモでは `import.meta.url` と `site.css?url` で実行時に求めている）。
+  `scripts`・`stylesheets` の URL は `<head>` に足す。Preview Agent の入口とサイトの CSS をここで渡す
+  （デモでは `import.meta.url` から実行時に求めている）。管理画面のページに import map があれば、それも引き継ぐ。
 
 どちらでも、中身を描く場所の要素に `data-tajushin-root` を付けておく
 （`startPreviewAgent` に `container` を渡したときは要らない）。

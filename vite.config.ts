@@ -52,16 +52,7 @@ export default defineConfig({
   plugins: [docsIndex],
   resolve: { alias: tajushinAliases },
   server: { port: 5173 },
-  build: {
-    outDir: "../dist",
-    emptyOutDir: true,
-    target: "esnext", // デモの main.ts で top-level await を使う
-    rollupOptions: {
-      // URL で渡すテンプレートのページもビルドする
-      input: {
-        main: fileURLToPath(new URL("./demo/index.html", import.meta.url)),
-        notice: fileURLToPath(new URL("./demo/templates/notice.html", import.meta.url)),
-      },
-    },
-  },
+  // デモは Vite ではビルドしない。npm run build が dist/ に出す、バンドラ無しで動くデモと配布物を、
+  // vite preview（npm run preview）で配信するための指定
+  build: { outDir: "../dist", emptyOutDir: false },
 });

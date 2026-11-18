@@ -1,29 +1,52 @@
 # クイックスタート
 
 [基本ブロックセット](/guide/blocks)を使って、既存のページの 1 か所を tajushin で編集できるようにする最小の組み込み。
-[インストール](/guide/installation)を済ませておく。保存先はブラウザの localStorage を使う（試すため）。
+バンドラは使わず、ブラウザがそのまま読む JavaScript で書く。
+[インストール](/guide/installation)を済ませ、配布物をサイトの `/tajushin/` に置いておく。保存先はブラウザの localStorage を使う（試すため）。
 
-作るもの:
+作るもの（サイトのルートに置く）:
 
 ```
-index.html       ページ。tajushin が描く場所と、「編集」のボタンを置く
-site.css         サイトの CSS。基本ブロックセットの CSS を読み込む
-definitions.ts   ページの型（Definition）と Registry
-renderer.ts      描き方（Renderer）
-main.ts          公開ページで描く・編集画面を開く・プレビューとして動く
+index.html       ページ。import map・CSS・スクリプトを読み込み、tajushin が描く場所と「編集」のボタンを置く
+site.css         サイトの CSS
+definitions.js   ページの型（Definition）と Registry
+renderer.js      描き方（Renderer）
+main.js          公開ページで描く・編集画面を開く・プレビューとして動く
+tajushin/        配布物（dist/tajushin/ を写したもの）
 ```
+
+どれも静的なファイルなので、静的なファイルを返すサーバならどれでも動く（`python3 -m http.server` など。
+`file://` で開くと ES モジュールを読めない）。
 
 ## 1. ページ
 
+`<head>` に import map を書き（[インストール](/guide/installation#_3-import-map-を書く)と同じもの）、CSS とスクリプトを読み込む。
 tajushin が描く場所（`#content`）と、編集画面を置く場所（`#editor`）を用意する。
-編集画面のプレビューには、同じページに `?tajushin=preview` を付けて読み込む（このとき `main.ts` はプレビューとして動く）。
+編集画面のプレビューには、同じページに `?tajushin=preview` を付けて読み込む（このとき `main.js` はプレビューとして動く）。
 
 ```html
 <!doctype html>
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <script type="module" src="/main.ts"></script>
+    <script type="importmap">
+      {
+        "imports": {
+          "tajushin/core": "/tajushin/core.js",
+          "tajushin/renderer": "/tajushin/renderer.js",
+          "tajushin/blocks": "/tajushin/blocks.js",
+          "tajushin/blocks/html": "/tajushin/blocks/html.js",
+          "tajushin/blocks/client": "/tajushin/blocks/client.js",
+          "tajushin/editor": "/tajushin/editor.js",
+          "tajushin/preview": "/tajushin/preview.js",
+          "tajushin/richtext": "/tajushin/richtext.js",
+          "tajushin/storage": "/tajushin/storage.js"
+        }
+      }
+    </script>
+    <link rel="stylesheet" href="/tajushin/blocks/blocks.css" />
+    <link rel="stylesheet" href="/site.css" />
+    <script type="module" src="/main.js"></script>
   </head>
   <body>
     <header>サイトのヘッダー <button id="edit" type="button">編集</button></header>
@@ -35,11 +58,11 @@ tajushin が描く場所（`#content`）と、編集画面を置く場所（`#ed
 
 ## 2. CSS
 
-基本ブロックセットの CSS を、サイトの CSS の先頭で読み込む。色はサイトの色を渡す（[見た目を変える](/guide/blocks#見た目を変える)）。
+基本ブロックセットの CSS（`/tajushin/blocks/blocks.css`）は、ページで先に読み込んである。
+サイトの CSS では、色にサイトの色を渡す（[見た目を変える](/guide/blocks#見た目を変える)）。
 
 ```css
-@import "tajushin/blocks/blocks.css";
-
+/* site.css */
 :root {
   --tajushin-color-accent: #c2410c;
   --tajushin-color-background: #fff; /* ページの背景と同じ色（線に重ねる見出しが線を切る） */
@@ -51,8 +74,8 @@ tajushin が描く場所（`#content`）と、編集画面を置く場所（`#ed
 ブロックは基本ブロックセットのものを使うので、サイトが書くのはページ（ルート）の型だけ。
 ページには、全ブロック共通の余白の props（`commonMarginProps()`）を足す。
 
-```ts
-// definitions.ts
+```js
+// definitions.js
 import { Registry, defineType } from "tajushin/core";
 import { basicBlocks, commonMarginProps } from "tajushin/blocks";
 
@@ -71,12 +94,13 @@ export const registry = new Registry([page, ...basicBlocks]);
 ## 4. Renderer
 
 ページの描き方だけを書き、基本ブロックセットの描き方と一緒に渡す。ページは、ブロックを並べる要素に `tajushin-slot` を付ける。
+サイトのファイルを読むときは、拡張子まで書く（`./definitions.js`）。
 
-```ts
-// renderer.ts
+```js
+// renderer.js
 import { basicBlockComponents, commonMarginStyle } from "tajushin/blocks/html";
 import { createHtmlRenderer, html } from "tajushin/renderer";
-import { page } from "./definitions";
+import { page } from "./definitions.js";
 
 export const renderer = createHtmlRenderer({
   [page.type]: ({ props, slots }) =>
@@ -87,26 +111,28 @@ export const renderer = createHtmlRenderer({
 
 ## 5. 公開ページ・編集画面・プレビュー
 
-```ts
-// main.ts
-import "./site.css";
+編集画面（`tajushin/editor`）と、プレビューで使うもの（`tajushin/preview`・`tajushin/richtext`）は、
+要るときに `import()` で読む。公開ページを見るだけの人は、これらを読み込まない。
+
+```js
+// main.js
 import { basicBlockSet } from "tajushin/blocks";
 import { enableBlocks } from "tajushin/blocks/client";
-import { resolve, type RootSnapshot } from "tajushin/core";
+import { resolve } from "tajushin/core";
 import { createLocalStorageAdapter } from "tajushin/storage";
-import { page, registry } from "./definitions";
-import { renderer } from "./renderer";
+import { page, registry } from "./definitions.js";
+import { renderer } from "./renderer.js";
 
 const storage = createLocalStorageAdapter({ prefix: "mysite:" });
-const content = document.querySelector<HTMLElement>("#content")!;
+const content = document.querySelector("#content");
 
 /** 保存した内容。無ければ、空のページを作って保存する（編集画面は、保存してある内容を開く） */
-async function loadRoot(): Promise<RootSnapshot> {
+async function loadRoot() {
   const saved = await storage.load("home");
   if (saved) return saved;
   const node = registry.createNode(page.type);
   await storage.save({ format: "tajushin/1", id: "home", kind: "page", revision: 0, node }, 0);
-  return (await storage.load("home"))!;
+  return await storage.load("home");
 }
 
 if (new URLSearchParams(location.search).get("tajushin") === "preview") {
@@ -115,17 +141,17 @@ if (new URLSearchParams(location.search).get("tajushin") === "preview") {
   startPreviewAgent({ container: content, renderer, editors: createRichTextEditors() });
 } else {
   // 公開ページ。保存した内容を描き、ディスクロージャーの開閉などの動きを付ける
-  const render = async (): Promise<void> => {
+  const render = async () => {
     const root = await loadRoot();
     content.innerHTML = await renderer.renderToString(resolve(root.node, { registry }), { mode: "publish" });
   };
   await render();
   enableBlocks(content);
 
-  document.querySelector("#edit")!.addEventListener("click", async () => {
+  document.querySelector("#edit").addEventListener("click", async () => {
     const { mountEditor } = await import("tajushin/editor");
     await mountEditor({
-      container: document.querySelector<HTMLElement>("#editor")!,
+      container: document.querySelector("#editor"),
       registry,
       storage,
       rootId: "home",
@@ -145,6 +171,8 @@ if (new URLSearchParams(location.search).get("tajushin") === "preview") {
 ## 次に読むもの
 
 - [組み込みの詳細](/guide/setup) … それぞれの部品の書き方と、サーバに保存する Storage・画像の保存先
+- [公開ページで描く](/guide/setup#公開ページで描く) … サーバで描く（SSR）・保存するときに描く
 - [基本ブロックセット](/guide/blocks) … ブロックの一覧・CSS の上書き
 - [カスタムブロック](/guide/custom-blocks) … サイトのブロックを足す・基本ブロックを元に作る
 - [プレビューの読み込み方](/preview/) … テンプレートで開く
+- [デモの使い方](/guide/demo) … `npm run build` が作る、バンドラ無しのデモ（`dist/`）

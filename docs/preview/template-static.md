@@ -40,7 +40,8 @@ Editor に HTML の `<head>` へ足してもらう。
 ### Editor を開く
 
 ```ts
-import siteCssUrl from "./site.css?url";
+/** サイトの CSS の URL（このスクリプトと同じフォルダにある） */
+const siteCssUrl = new URL("./site.css", import.meta.url).href;
 
 async function openEditor(): Promise<void> {
   const [{ mountEditor }, { PREVIEW_SCRIPT_URL }] = await Promise.all([
@@ -65,20 +66,26 @@ async function openEditor(): Promise<void> {
 `preview-entry.ts` は [テンプレート（URL）](/preview/template-url#preview-agent-の入口) と同じもの。
 `import.meta.url` で自分の URL を公開し、iframe の外では Agent を起動しない。
 
-### ビルドでファイル名が変わるものの URL
+### サイトの CSS と入口の URL
 
-サイトの CSS と Preview Agent の入口は、ビルドするとハッシュ付きのファイル名になる。
-HTML の文字列には書けないので、実行時に求めて渡す。
+バンドラを使わないサイトでは、URL はファイルの置き場所のまま変わらない。そのまま書いてもよいが、
+デモのようにスクリプトの URL（`import.meta.url`）から求めておくと、置き場所を変えても直さずに済む。
 
-| 渡すもの | 求め方 | 開発時 | ビルド後 |
-| --- | --- | --- | --- |
-| サイトの CSS | `import siteCssUrl from "./site.css?url"` | `/site/site.css` | `/assets/site-XXXX.css` |
-| Preview Agent の入口 | 入口のモジュールの `import.meta.url` | `…/site/preview-entry.ts` | `…/assets/preview-entry-XXXX.js` |
+バンドラを使うサイトでは、ビルドするとハッシュ付きのファイル名になり、HTML の文字列には書けないので、実行時に求めて渡す。
+
+| 渡すもの | バンドラを使わないサイト | Vite でビルドするサイト |
+| --- | --- | --- |
+| サイトの CSS | `new URL("./site.css", import.meta.url).href`（`/site/site.css`） | `import siteCssUrl from "./site.css?url"`（`/assets/site-XXXX.css`） |
+| Preview Agent の入口 | 入口のモジュールの `import.meta.url`（`/site/preview-entry.js`） | 同じ（`/assets/preview-entry-XXXX.js`） |
 
 ## 足されるタグの位置
 
 Editor は `<link>` と `<script type="module">` を HTML の先頭（`<!doctype>` があればその後ろ）に足す。
 テンプレート自身の `<style>` より前に入るので、**サイトの CSS はテンプレートの CSS で上書きできる**。
+
+管理画面のページに import map（`<script type="importmap">`）があれば、Editor はそれをいちばん先に足す。
+バンドラを使わないサイトでも、入口のスクリプトが `tajushin/preview` などを読める。
+テンプレートの HTML に自分で import map を書くと 2 つになり、2 つ目を使えないブラウザがあるので書かない。
 
 HTML に自分で `<script>` や `<link>` を書いてあれば、`scripts`・`stylesheets` は要らない。
 

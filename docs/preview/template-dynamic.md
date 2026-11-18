@@ -23,7 +23,8 @@ Editor を開く
 ### Editor を開く
 
 ```ts
-import siteCssUrl from "./site.css?url";
+/** サイトの CSS の URL（静的HTML と同じ求め方） */
+const siteCssUrl = new URL("./site.css", import.meta.url).href;
 
 async function openEditor(): Promise<void> {
   const [{ mountEditor }, { PREVIEW_SCRIPT_URL }] = await Promise.all([

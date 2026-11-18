@@ -92,7 +92,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const { registry, storage } = options;
   const [snapshot, previewSource] = await Promise.all([
     storage.load(options.rootId),
-    resolvePreviewSource(options.preview, location.href),
+    // このページの import map（バンドラを使わないサイトが tajushin/* を読むもの）を、HTML のテンプレートにも引き継ぐ
+    resolvePreviewSource(
+      options.preview,
+      location.href,
+      Array.from(document.querySelectorAll('script[type="importmap"]'), (script) => script.textContent ?? ""),
+    ),
   ]);
   if (!snapshot) throw new Error(`Root が見つかりません: ${options.rootId}`);
   const session = new Session(registry, snapshot);

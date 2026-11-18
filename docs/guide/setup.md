@@ -11,7 +11,7 @@ tajushin は、ページの内容を **Node の木**（JSON）として保存し
 
 | 場所 | 動くもの | すること |
 | --- | --- | --- |
-| 公開ページ | サイトのスクリプト | 保存した内容を読み、Renderer で公開モードの HTML に描く |
+| 公開ページ | サイトのスクリプト（またはサーバ） | 保存した内容を、Renderer で公開モードの HTML に描く（[ブラウザ・サーバ・保存するとき](#公開ページで描く)） |
 | 管理画面（編集画面） | Editor（`mountEditor`） | 編集中の内容の正本を持つ。パレット・インスペクタ・保存 |
 | プレビュー iframe | Preview Agent（`startPreviewAgent`） | Editor から内容を受け取り、Renderer で編集モードの HTML に描く。選択・その場での編集を Editor に伝える |
 
@@ -453,6 +453,20 @@ async function loadRoot(): Promise<RootSnapshot> {
 
 ## 公開ページで描く
 
+保存した内容（JSON）を HTML にするのは runtime（`tajushin/core`・`tajushin/renderer`・`tajushin/blocks`・
+`tajushin/blocks/html`）で、DOM を使わない。同じ Definition と Renderer で、ブラウザでもサーバでも描ける。
+どこで描くかは、サイトに合わせて選ぶ。
+
+| 描く場所 | 公開ページのブラウザが読むもの | 向いているとき |
+| --- | --- | --- |
+| [ブラウザ](#ブラウザで描く) | runtime・`tajushin/blocks/client`・保存した内容 | サーバに手を入れずに試す（デモ・クイックスタート） |
+| [サーバ（SSR）](#サーバで描く) | `tajushin/blocks/client` だけ | サーバで Node が動く。表示が速く、検索エンジンにも本文が見える |
+| [保存するとき](#保存するときに描く) | `tajushin/blocks/client` だけ | サーバが Node でない（PHP など）。編集できる人を信頼できる |
+
+どの場合も、描いた HTML に動きを付けるのはブラウザ（[動きを付ける](#動きを付ける)）。
+
+### ブラウザで描く
+
 保存した内容を `resolve` してから、Renderer に公開モードで描かせる。
 
 ```ts
@@ -467,10 +481,96 @@ document.querySelector("#content")!.innerHTML = await renderer.renderToString(re
 `resolve` に `registry` を渡すと、表示しない Node を外す。`template` を省くと
 [テンプレートのブロック](/preview/template-blocks)はどれも描かない。
 
-`renderToString` は文字列を返すので、サーバで描く（SSR）こともできる。
+### サーバで描く
+
+Node は import map を読まないので、配布物をサーバのプロジェクトに npm で入れる（[インストール](/guide/installation#サーバ-node-で読む)）。
+配布物の `package.json` の `exports` で、ブラウザと同じ名前（`tajushin/core` など）で読める。
+
+サイトの Definition と Renderer は、ブラウザに配るファイルをそのままサーバでも読む。Node はファイルの中の
+`tajushin/core` を、そのファイルから上のフォルダの `node_modules` で探すので、配るファイルはサーバのプロジェクトの中に置く。
+
+```
+mysite/
+  package.json
+  node_modules/tajushin/   npm install で入れた配布物（サーバが読む）
+  server.js
+  public/                  ブラウザに配るもの
+    definitions.js  renderer.js  main.js  site.css
+    tajushin/              配布物の写し（ブラウザが import map で読む）
+```
+
+```js
+// server.js（Node）
+import { resolve } from "tajushin/core";
+import { registry } from "./public/definitions.js";
+import { renderer } from "./public/renderer.js";
+
+/** 保存した内容（RootSnapshot）を、公開ページの本文の HTML にする */
+export function renderContent(snapshot) {
+  return renderer.renderToString(resolve(snapshot.node, { registry }), { mode: "publish" });
+}
+```
+
+ページには描いた本文を入れ、ブラウザでは動きを付けるだけにする。runtime も保存した内容も読まない。
+import map は、「編集」で編集画面を開くページにだけ要る。
+
+```html
+<link rel="stylesheet" href="/tajushin/blocks/blocks.css" />
+<link rel="stylesheet" href="/site.css" />
+<!-- … -->
+<main id="content"><!-- renderContent が返した HTML --></main>
+<script type="module">
+  import { enableBlocks } from "/tajushin/blocks/client.js";
+  enableBlocks(document.querySelector("#content"));
+</script>
+```
+
+`definitions.js`・`renderer.js` はサーバでも読むので、読み込んだときに `document`・`window` などを使わない
+（使うのは、ブラウザでだけ呼ぶ関数の中にする）。
+
+### 保存するときに描く
+
+サーバで JavaScript を動かせないときは、編集画面で保存するときにブラウザで HTML にして、JSON と一緒に送る。
+サーバは受け取った HTML を保存し、公開ページに出すだけでよい。[Storage](#storage-を用意する) の `save` で描く。
+
+```js
+// storage.js（ブラウザ。API の形は例）
+import { resolve } from "tajushin/core";
+import { registry } from "./definitions.js";
+import { renderer } from "./renderer.js";
+
+export const storage = {
+  async load(id) {
+    const res = await fetch(`/api/pages/${encodeURIComponent(id)}`);
+    if (res.status === 404) return null;
+    return (await res.json()).snapshot;
+  },
+  async save(snapshot, baseRevision) {
+    // 公開ページの HTML も作って一緒に送る
+    const html = await renderer.renderToString(resolve(snapshot.node, { registry }), { mode: "publish" });
+    const res = await fetch(`/api/pages/${encodeURIComponent(snapshot.id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "If-Match": String(baseRevision) },
+      body: JSON.stringify({ snapshot, html }),
+    });
+    if (res.status === 409) return { ok: false, conflict: (await res.json()).snapshot };
+    return { ok: true, revision: (await res.json()).revision };
+  },
+};
+```
+
+気をつけること:
+
+- **サーバは送られてきた HTML を検査せずに出す。** リッチテキストのサニタイズなど、HTML の安全はブラウザの Renderer に
+  任せることになる。保存の API を呼べる人（編集できる人）を信頼できるときだけ使う。信頼できないなら、サーバで描く。
+- **保存したときの HTML のまま変わらない。** Renderer や Definition を直したとき、サイトの Renderer が時刻などで
+  描き分けるときは、保存してある HTML が古くなる。描き直すには、ページを開いて保存し直すか、Node で JSON から描き直す。
+
+### 動きを付ける
 
 開閉のような動きのあるブロックは、描いた HTML に動きを付けるスクリプトを公開ページで動かす。
 Renderer は HTML の文字列を返すだけなので、描いた要素に直接ではなく、描く場所でイベントを受ける（描き直しても効く）。
+サーバで描いた HTML にも、そのまま動きを付けられる（ハイドレーションは要らない）。
 基本ブロックセットの動き（ディスクロージャーの開閉）は、`tajushin/blocks/client` の `enableBlocks` で付ける。
 ディスクロージャーは、公開モードでは開閉のボタンを描き、`enableBlocks` がボタンの `aria-expanded` と
 `tajushin-disclosure--open` を切り替え、`blocks.css` がそれに合わせて中身の `grid-template-rows` を `0fr` ↔ `1fr` に動かす。
@@ -511,7 +611,7 @@ async function openEditor(): Promise<void> {
 | `registry` | Definition を登録した Registry |
 | `storage` | 読み書きする Storage |
 | `rootId` | 編集するページの ID |
-| `preview` | プレビュー iframe に読み込むもの。`{ url, origin? }` か `{ html, scripts?, stylesheets? }`（[4 つの方式](/preview/)） |
+| `preview` | プレビュー iframe に読み込むもの。`{ url, origin? }` か `{ html, scripts?, stylesheets? }`（[4 つの方式](/preview/)）。`html` のときは、このページの import map も引き継ぐ |
 | `assets` | 画像の保存先（`AssetDriver`）。公開する URL の頭と公開パスの決め方も持つ。省くと画像を選べない（[画像を扱う](#画像を扱う)） |
 | `template` | プレビューに読み込むテンプレートの名前。そのテンプレートの[テンプレートのブロック](/preview/template-blocks)だけを表示する。テンプレートを使わないときは省く |
 | `templateLabel` | パレットで、テンプレートが提供するブロックの見出しにする名前。省くとテンプレートの名前 |
