@@ -197,6 +197,7 @@ Editor はそのテンプレートで開いたときだけパレットに出す�
   描き方は各 Block の `〜Component(def, regions)` に、派生の Definition と、上書きする**区画**（名前の付いた描き方の部分）を渡す。
   区画は元の描き方の HTML（`base`）を受け取り、包む・前後に足すことはできるが中は変えない
   （その場で編集する要素・子のマーカーを含むため）。値の検査には派生の Definition を使う。
+  派生の Definition は派生元の型名（`baseType`）を持ち、入れ子の制限（`maxNesting`）は派生元と合わせて数える。
 - 全 Block 共通の設定（余白）は Trait（4.3）に当たる。props は `marginProps()`、全 Block 共通の値はルートの props
   （`commonMarginProps()`。`inherit` で指す）。ルートの型がその props を持たなければ、型ごとの既定を使う。
 - Editor のパレットは、ブロックセット（`BlockSet`: 名前・見出し・並べる順の Definition・`base`）ごとに見出しを付けたツリーにする。

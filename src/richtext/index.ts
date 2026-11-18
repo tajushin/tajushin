@@ -311,16 +311,16 @@ const STYLE_ID = "tajushin-richtext-style";
 
 /**
  * ProseMirror が要る最小限の CSS を、編集する文書に一度だけ足す（prosemirror-view/style/prosemirror.css から）。
- * 編集する要素そのものに掛かる指定は :where() で詳細度を 0 にし、サイトの CSS（線に重ねる見出しの position: absolute など）を
- * 上書きしない（編集を始めたとたんに要素の位置が変わらないように）
+ * position だけは :where() で詳細度を 0 にし、サイトの CSS（線に重ねる見出しの position: absolute など）を
+ * 上書きしない（編集を始めたとたんに要素の位置が変わらないように）。ほかの指定は ProseMirror が要るので、サイトの CSS より優先する
  */
 function injectStyle(doc: Document): void {
   if (doc.getElementById(STYLE_ID)) return;
   const style = doc.createElement("style");
   style.id = STYLE_ID;
   style.textContent = `
-    :where(.ProseMirror[data-tj-editing]) {
-      position: relative;
+    :where(.ProseMirror[data-tj-editing]) { position: relative; }
+    .ProseMirror[data-tj-editing] {
       word-wrap: break-word;
       white-space: pre-wrap;
       white-space: break-spaces;

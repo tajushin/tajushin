@@ -519,6 +519,30 @@ describe("グリッド（fill と maxNesting）", () => {
   it("fill の子の型が登録されていなければ、Registry が例外を投げる", () => {
     expect(() => new Registry([page, text, grid])).toThrow("t:cell");
   });
+
+  it("register で後から足すときも fill の子の型を確かめ、足りなければどれも登録しない", () => {
+    const r = new Registry([page, text]);
+    expect(() => r.register(grid)).toThrow("t:cell");
+    expect(r.get("t:grid")).toBeUndefined();
+    r.register(grid, cell);
+    expect(r.get("t:grid")).toBe(grid);
+    expect(() => r.register(cell)).toThrow("二重");
+  });
+
+  it("派生のグリッドは、元のグリッドと合わせて入れ子を数える", () => {
+    const derived = extendType(grid, { type: "t:grid2", editor: { label: "派生のグリッド" } });
+    expect(derived.baseType).toBe("t:grid");
+    expect(extendType(derived, { type: "t:grid3" }).baseType).toBe("t:grid");
+    const r = new Registry([page, text, grid, cell, derived]);
+    const g = { ...r.createNode("t:grid"), id: "g" };
+    const inner = r.createNode("t:grid2");
+    g.slots!.cells![0]!.slots!.content = [inner];
+    const s = open([g], r);
+    // グリッド > 派生のグリッド の中には、どちらのグリッドも置けない
+    const innerCell = inner.slots!.cells![0]!.id;
+    expect(s.canInsert(innerCell, "content", "t:grid")?.code).toBe("nesting");
+    expect(s.canInsert(innerCell, "content", "t:grid2")?.code).toBe("nesting");
+  });
 });
 
 describe("visibleWhen", () => {
@@ -530,12 +554,30 @@ describe("visibleWhen", () => {
     max: 100,
     visibleWhen: { mode: { in: ["custom"] }, columns: { min: 3 } },
   } as const;
+  const props = {
+    mode: {
+      kind: "enum",
+      label: "幅",
+      options: [
+        { value: "equal", label: "等幅" },
+        { value: "custom", label: "指定" },
+      ],
+      default: "custom",
+    },
+    columns: { kind: "number", label: "列", default: 3, min: 1, max: 4 },
+    ratio: spec,
+  } as const;
 
   it("すべての条件を満たすときだけ出す", () => {
-    expect(isPropVisible(spec, { mode: "custom", columns: 3 })).toBe(true);
-    expect(isPropVisible(spec, { mode: "equal", columns: 3 })).toBe(false);
-    expect(isPropVisible(spec, { mode: "custom", columns: 2 })).toBe(false);
-    expect(isPropVisible(spec, { mode: "custom" })).toBe(false);
+    expect(isPropVisible({ props }, "ratio", { mode: "custom", columns: 3 })).toBe(true);
+    expect(isPropVisible({ props }, "ratio", { mode: "equal", columns: 3 })).toBe(false);
+    expect(isPropVisible({ props }, "ratio", { mode: "custom", columns: 2 })).toBe(false);
+  });
+
+  it("条件の props の値が無い・不正なら、描き方と同じく既定値で見る", () => {
+    expect(isPropVisible({ props }, "ratio", {})).toBe(true);
+    expect(isPropVisible({ props }, "ratio", { mode: "other", columns: 99 })).toBe(true);
+    expect(isPropVisible({ props }, "ratio", { mode: "equal" })).toBe(false);
   });
 
   it("無い props を指すと defineType が例外を投げる", () => {
@@ -605,6 +647,16 @@ describe("adjust（ほかの props も合わせて変える）", () => {
     expect(s.get("k")!.props).toMatchObject({ mode: "b", a: "", b: "x" });
     s.undo();
     expect(s.get("k")!.props).toMatchObject({ mode: "a", a: "x", b: "" });
+  });
+
+  it("adjust の値が不正なら、元の変更だけを通さず、apply が理由を返す", () => {
+    const broken = extendType(kind, { type: "t:broken", adjust: () => ({ set: { a: 1 } }) });
+    const r = new Registry([page, broken]);
+    const s = open([{ ...r.createNode("t:broken"), id: "k" }], r);
+    const plan = s.planProps("k", { mode: "b" });
+    expect(plan.ops).toEqual([{ op: "setProps", id: "k", set: { mode: "b", a: 1 } }]);
+    expect(s.apply({ ops: plan.ops }).ok).toBe(false);
+    expect(s.get("k")!.props.mode).toBe("a");
   });
 
   it("確かめる文言を返し、関係の無い props の変更では呼ばれても何も足さない", () => {

@@ -209,8 +209,16 @@ const URL_ATTRIBUTES = new Set(["href", "src"]);
 
 const TOKEN =
   /<!--[\s\S]*?(?:-->|$)|<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|<\/([a-zA-Z][a-zA-Z0-9-]*)[^>]*>|<[!?][^>]*>/g;
-/** タグの中の属性 1 つ（名前と、"…"・'…'・引用符無しの値）。tajushin/blocks も、描いた HTML の属性を読むのに使う */
-export const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+/** タグの中の属性 1 つ（名前と、"…"・'…'・引用符無しの値）。exec で lastIndex を動かさず、matchAll だけで読む */
+const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+
+/**
+ * タグの中（タグ名の後ろ）の属性を順に読む。1 つごとに [全体, 名前, "…" の値, '…' の値, 引用符無しの値]。
+ * tajushin/blocks も、描いた HTML の属性を読むのに使う
+ */
+export function readAttributes(source: string): IterableIterator<RegExpMatchArray> {
+  return source.matchAll(ATTRIBUTE);
+}
 
 /**
  * 保存されたリッチテキストの HTML から、許したタグと属性だけを残す。
@@ -270,8 +278,7 @@ type StyleChecks = NonNullable<HtmlAllowList["styles"]>[string];
 function sanitizeAttributes(source: string, allowed: readonly string[], styles: StyleChecks): string {
   const seen = new Set<string>();
   let out = "";
-  ATTRIBUTE.lastIndex = 0;
-  for (let m = ATTRIBUTE.exec(source); m; m = ATTRIBUTE.exec(source)) {
+  for (const m of readAttributes(source)) {
     const name = m[1]!.toLowerCase();
     if (!allowed.includes(name) || seen.has(name)) continue;
     seen.add(name);

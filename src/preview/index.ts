@@ -59,6 +59,8 @@ interface MarkerRange {
 
 /** ブロックの間を、それを示す線から上下に何 px まで拾うか */
 const GAP_REACH = 7;
+/** ブロックの間が狭い（余白 0 で並ぶ）とき、隣のブロックの端の何 px までを間として拾うか */
+const GAP_EDGE = 3;
 
 /** ブロックの間（ブロックを入れる場所）と、それを示す線の位置（画面の座標） */
 interface Gap {
@@ -66,6 +68,12 @@ interface Gap {
   left: number;
   right: number;
   y: number;
+  /** 間として拾う範囲の上端・下端 */
+  top: number;
+  bottom: number;
+  /** 間の上・下のブロックと、その端（上のブロックの下端・下のブロックの上端）。選択中のブロックの中は拾わない */
+  above: { key: string; edge: number } | null;
+  below: { key: string; edge: number };
 }
 
 function samePoint(a: InsertionPoint | null, b: InsertionPoint | null): boolean {
@@ -104,7 +112,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   let insertion: InsertionPoint | null = null;
   /** ポインタの下の、ブロックの間 */
   let hoveredGap: InsertionPoint | null = null;
-  /** ブロックの間の位置。ブロックの位置が変わりうるとき（描き直し・スクロール・大きさの変化・動かしている間）に捨てる */
+  /** ブロックの間の位置。ブロックの位置が変わりうるとき（描き直し・スクロール・大きさの変化・動かしている間）に捨てる（layoutChanged） */
   let gapCache: Gap[] | null = null;
   let nodes = new Map<string, ResolvedNode>();
   let ranges = new Map<string, MarkerRange>();
@@ -155,7 +163,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       // 動かし始める前（transform の掛かっていない、移った先の位置）で、画面内に出すかを決める
       revealPending();
       if (before) animateMoves(before);
-      updateOverlay();
+      layoutChanged();
       post({ protocol: PROTOCOL, type: "rendered" });
     } catch (err) {
       reportError(err);
@@ -248,7 +256,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     if (!followFrame) followFrame = requestAnimationFrame(follow);
     void Promise.allSettled(animations.map((a) => a.finished)).then(() => {
       following--;
-      updateOverlay();
+      layoutChanged();
     });
   }
 
@@ -304,9 +312,14 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   /** 次のフレームで Overlay を描く（同じフレームの中で何度呼んでも 1 回だけ描く） */
   function updateOverlay(): void {
     if (destroyed) return;
-    gapCache = null;
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(drawOverlay);
+  }
+
+  /** ブロックの位置が変わりうるとき（描き直し・スクロール・大きさの変化）。測ったブロックの間を捨てて、Overlay を描き直す */
+  function layoutChanged(): void {
+    gapCache = null;
+    updateOverlay();
   }
 
   /**
@@ -349,11 +362,17 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         rects.forEach((next, i) => {
           const prev = i > 0 ? rects[i - 1] : null;
           if (!next) return;
+          const y = prev ? (prev.bottom + next.top) / 2 : next.top - 4;
           found.push({
             point: { parent: node.id, slot, after: i > 0 ? children[i - 1]!.id : null },
             left: Math.min(prev?.left ?? next.left, next.left),
             right: Math.max(prev?.right ?? next.right, next.right),
-            y: prev ? (prev.bottom + next.top) / 2 : next.top - 4,
+            y,
+            // 線の上下 GAP_REACH px のうち、ブロックの中は端の GAP_EDGE px まで（ブロックの中のクリックは、ブロックを選ぶ）
+            top: Math.max(y - GAP_REACH, prev ? prev.bottom - GAP_EDGE : -Infinity),
+            bottom: Math.min(y + GAP_REACH, next.top + GAP_EDGE),
+            above: prev ? { key: children[i - 1]!.key, edge: prev.bottom } : null,
+            below: { key: children[i]!.key, edge: next.top },
           });
         });
       }
@@ -361,12 +380,16 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     return (gapCache = found);
   }
 
-  /** 画面の (x, y) にある、ブロックの間。重なるときは、いちばん内側（幅の狭いもの） */
+  /**
+   * 画面の (x, y) にある、ブロックの間。重なるときは、いちばん内側（幅の狭いもの）。
+   * 間のほかの部分のクリックは、これまでどおり入れ物を選ぶ。選択中のブロックの端は、文字を編集できるよう拾わない
+   */
   function gapAt(x: number, y: number): Gap | null {
     let best: Gap | null = null;
     for (const gap of gaps()) {
-      // 線の上下 GAP_REACH px で拾う（間のほかの部分のクリックは、これまでどおり入れ物を選ぶ）
-      if (x < gap.left || x > gap.right || Math.abs(y - gap.y) > GAP_REACH) continue;
+      const top = gap.above?.key === selected ? Math.max(gap.top, gap.above.edge) : gap.top;
+      const bottom = gap.below.key === selected ? Math.min(gap.bottom, gap.below.edge) : gap.bottom;
+      if (x < gap.left || x > gap.right || y < top || y > bottom) continue;
       if (!best || gap.right - gap.left < best.right - best.left) best = gap;
     }
     return best;
@@ -454,7 +477,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     }
     post({ protocol: PROTOCOL, type: "editing", active: false });
     requestRender();
-    updateOverlay();
+    layoutChanged(); // 編集している間に文字の量が変わり、ブロックの位置がずれている
   }
 
   // ── 入力: プレビューの中ではサイト本来の動作（リンク遷移・送信）を止め、選択に使う ──
@@ -518,8 +541,10 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     else if (mod && key === "y") command = "redo";
     else if (!mod && (e.key === "Delete" || e.key === "Backspace")) command = "delete";
     // Alt+↑・Alt+↓ で選択中のブロックを動かす（リストの項目と同じキー）
-    else if (!mod && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && selected !== null && !editing) {
-      command = e.key === "ArrowUp" ? "moveUp" : "moveDown";
+    else if (!mod && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !editing) {
+      // 動かせるブロック（ツールバーの ↑↓ を出すもの）だけ。グリッドのマスなどは並べ替えない
+      const up = e.key === "ArrowUp";
+      if (up ? moves?.up : moves?.down) command = up ? "moveUp" : "moveDown";
     }
     else if (!mod && e.key === "Enter" && selected !== null && !editing) {
       // Enter で選択中のブロックの文字を編集し始める
@@ -572,7 +597,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     }
   };
 
-  const resizeObserver = new ResizeObserver(updateOverlay);
+  const resizeObserver = new ResizeObserver(layoutChanged);
   resizeObserver.observe(container);
   document.addEventListener("click", onClick, true);
   document.addEventListener("pointerdown", onPointerDown, true);
@@ -582,8 +607,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   document.addEventListener("pointermove", onPointerMove, { passive: true });
   document.documentElement.addEventListener("pointerleave", onPointerLeave);
   document.addEventListener("keydown", onKeyDown);
-  addEventListener("scroll", updateOverlay, { capture: true, passive: true });
-  addEventListener("resize", updateOverlay);
+  addEventListener("scroll", layoutChanged, { capture: true, passive: true });
+  addEventListener("resize", layoutChanged);
   addEventListener("message", onMessage);
 
   post({ protocol: PROTOCOL, type: "ready" });
@@ -614,8 +639,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       document.removeEventListener("pointermove", onPointerMove);
       document.documentElement.removeEventListener("pointerleave", onPointerLeave);
       document.removeEventListener("keydown", onKeyDown);
-      removeEventListener("scroll", updateOverlay, { capture: true });
-      removeEventListener("resize", updateOverlay);
+      removeEventListener("scroll", layoutChanged, { capture: true });
+      removeEventListener("resize", layoutChanged);
       removeEventListener("message", onMessage);
       overlay.destroy();
     },
@@ -783,6 +808,8 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
   const downButton = shadow.querySelector<HTMLButtonElement>(".tools .down")!;
   upButton.addEventListener("click", () => handlers.onCommand("moveUp"));
   downButton.addEventListener("click", () => handlers.onCommand("moveDown"));
+  // 押してもフォーカスを移さない（ボタンにフォーカスが残ると、プレビューのキー操作が効かず、Enter・Space でまた動く）
+  tools.addEventListener("mousedown", (e) => e.preventDefault());
   const gapLines = {
     hover: shadow.querySelector<HTMLElement>(".gap.hover")!,
     selected: shadow.querySelector<HTMLElement>(".gap.selected")!,

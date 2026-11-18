@@ -169,9 +169,15 @@ export interface Definition {
   editor: { label: string };
   /**
    * この型を入れ子にできる数（自分を含めて、祖先にこの型がいくつまであってよいか）。
-   * 1 なら自分の中に自分を置けない。2 なら 1 段だけ置ける。省くと制限しない
+   * 1 なら自分の中に自分を置けない。2 なら 1 段だけ置ける。省くと制限しない。
+   * 派生元（baseType）が同じ型は、同じ型として数える
    */
   maxNesting?: number;
+  /**
+   * 派生元の型（extendType が、元の型の派生元か、元の型そのものを入れる）。
+   * 入れ子の数（maxNesting）を、元の型と派生の型を合わせて数えるのに使う
+   */
+  baseType?: TypeName;
   /**
    * props を prev から next に変えるとき、ほかの props も合わせて変える（種類を変えたら値を写し替えるなど）。
    * set は一緒に変える props。confirm を返すと、Editor は適用する前に利用者に確かめる（消える内容があるときなど）。
@@ -282,10 +288,17 @@ export interface TypeExtension extends Partial<Omit<Definition, "type" | "props"
   editor?: Partial<Definition["editor"]>;
 }
 
-/** extendType の結果の型。props は元の props に、足した props を重ねたもの。version は型名で変わるので number */
-export type ExtendedType<B extends Definition, E extends TypeExtension> = Omit<B, keyof E | "props" | "slots" | "editor" | "version"> &
-  Omit<E, "props" | "slots" | "editor" | "version"> & {
+/**
+ * extendType の結果の型。props は元の props に、足した props を重ねたもの。version は型名で変わるので number。
+ * baseType（派生元の型名）は必ず入る
+ */
+export type ExtendedType<B extends Definition, E extends TypeExtension> = Omit<
+  B,
+  keyof E | "props" | "slots" | "editor" | "version" | "baseType"
+> &
+  Omit<E, "props" | "slots" | "editor" | "version" | "baseType"> & {
     version: number;
+    baseType: TypeName;
     props: E["props"] extends Readonly<Record<string, PropSpec>> ? Omit<B["props"], keyof E["props"]> & E["props"] : B["props"];
     slots: E["slots"] extends Readonly<Record<string, SlotSpec>> ? Omit<B["slots"], keyof E["slots"]> & E["slots"] : B["slots"];
     editor: Definition["editor"];
@@ -300,6 +313,7 @@ export function extendType<const B extends Definition, const E extends TypeExten
   const def: Definition = {
     ...base,
     version: ext.type === base.type ? base.version : 1,
+    baseType: base.baseType ?? base.type,
     ...rest,
     props: { ...base.props, ...props },
     slots: { ...base.slots, ...slots },
@@ -308,10 +322,14 @@ export function extendType<const B extends Definition, const E extends TypeExten
   return defineType(def) as ExtendedType<B, E>;
 }
 
-/** インスペクタにその props の入力欄を出すか（visibleWhen をすべて満たすか） */
-export function isPropVisible(spec: PropSpec, props: Readonly<Record<string, Json>>): boolean {
-  return Object.entries(spec.visibleWhen ?? {}).every(([key, cond]) => {
-    const value = props[key];
+/**
+ * インスペクタに def の props の key の入力欄を出すか（visibleWhen をすべて満たすか）。
+ * 条件の props の値は、描き方と同じく、無い・不正なら既定値として見る
+ */
+export function isPropVisible(def: Pick<Definition, "props">, key: string, props: Readonly<Record<string, Json>>): boolean {
+  return Object.entries(def.props[key]?.visibleWhen ?? {}).every(([name, cond]) => {
+    // visibleWhen が指す props は、defineType が同じ Definition にあることを確かめている
+    const value = validValue(def.props[name]!, props[name]);
     if (cond.in && !cond.in.some((v) => v === value)) return false;
     if (cond.min !== undefined && !(typeof value === "number" && value >= cond.min)) return false;
     return true;

@@ -77,9 +77,9 @@ export const grid = defineType({
     cells: {
       kind: "parts",
       accept: { types: ["tajushin:grid-cell"] },
-      max: GRID_MAX_COLUMNS * GRID_MAX_ROWS,
       label: "マス",
-      // マスは左上から行ごとに並べる。列・行の数を変えても、マスの行と列の位置を保つ（はみ出すマスは消える）
+      // マスは左上から行ごとに並べる。列・行の数を変えても、マスの行と列の位置を保つ（はみ出すマスは消える）。
+      // マスの数の上限は、列・行の数の props の max で決まる（派生のグリッドが列の上限を上げても揃う）
       fill: {
         type: "tajushin:grid-cell",
         count: (props) => columnsOf(props) * rowsOf(props),

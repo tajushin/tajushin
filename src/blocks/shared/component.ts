@@ -1,5 +1,5 @@
 import { checkPropValue, type Definition, type Json, type NumberProp } from "../../core/index";
-import { ATTRIBUTE } from "../../renderer/html";
+import { readAttributes } from "../../renderer/html";
 import { SafeHtml, escapeHtml, rawHtml, type HtmlComponent, type HtmlComponentArgs } from "../../renderer/index";
 import { MARGINS, MARGIN_KEYS, commonMarginProps, type MarginKey } from "./margin";
 import { valid } from "./props";
@@ -100,7 +100,7 @@ const FIRST_TAG = /^((?:\s|<!--[\s\S]*?-->)*)<([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"
 export function addAttributes(html: string, attrs: BlockAttributes): string {
   return html.replace(FIRST_TAG, (_tag, lead: string, name: string, existing: string) => {
     // 元の属性を順に読む（値の中の文字を属性と取り違えないように）。値は HTML の中のまま（エスケープ済み）で持つ
-    const list = [...existing.matchAll(ATTRIBUTE)].map((m) => ({
+    const list = [...readAttributes(existing)].map((m) => ({
       name: m[1]!,
       value: m[2] ?? m[3]?.replace(/"/g, "&quot;") ?? m[4] ?? null,
     }));

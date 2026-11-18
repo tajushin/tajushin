@@ -89,6 +89,12 @@ describe("基本ブロックセット", () => {
     expect(String(out).match(/minmax\(0, 1fr\)/g)).toHaveLength(6);
   });
 
+  it("派生で列の数の上限を上げたグリッドは、マスもその数まで作る", () => {
+    const wide = extendType(grid, { type: "t:wide-grid", props: { columns: { ...grid.props.columns, max: 6 } } });
+    const reg = new Registry([...basicBlocks, wide]);
+    expect(reg.createNode(wide.type, { columns: 6, rows: 10 }).slots!.cells).toHaveLength(60);
+  });
+
   it("ブロックのフォルダから、Definition と描き方を読み込める", () => {
     expect(frameFolder.frame).toBe(frame);
     expect(typeof frameFolder.frameComponent).toBe("function");

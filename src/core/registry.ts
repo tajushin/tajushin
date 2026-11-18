@@ -6,22 +6,29 @@ import type { Json, Node, TypeName } from "./types";
 export class Registry {
   readonly #defs = new Map<TypeName, Definition>();
 
-  /** 渡した型をまとめて登録し、型どうしの参照（fill の子の型）が揃っているかを確かめる */
   constructor(defs: readonly Definition[] = []) {
-    for (const def of defs) this.register(def);
+    this.register(...defs);
+  }
+
+  /**
+   * 渡した型をまとめて登録する。型どうしの参照（fill の子の型）は、一緒に渡すか、先に登録しておく。
+   * 揃っていなければ、どれも登録せずに例外を投げる
+   */
+  register(...defs: Definition[]): void {
+    const adding = new Set<TypeName>();
+    for (const def of defs) {
+      if (this.#defs.has(def.type) || adding.has(def.type)) throw new Error(`型が二重に登録されています: ${def.type}`);
+      adding.add(def.type);
+    }
     for (const def of defs) {
       for (const [name, slot] of Object.entries(def.slots)) {
         // fill の子は Registry.createNode が作るので、登録されていないと型を作れない（グリッドだけ残してマスを外したなど）
-        if (slot.fill && !this.#defs.has(slot.fill.type)) {
+        if (slot.fill && !this.#defs.has(slot.fill.type) && !adding.has(slot.fill.type)) {
           throw new Error(`${def.type}.${name}: fill の子の型が登録されていません: ${slot.fill.type}`);
         }
       }
     }
-  }
-
-  register(def: Definition): void {
-    if (this.#defs.has(def.type)) throw new Error(`型が二重に登録されています: ${def.type}`);
-    this.#defs.set(def.type, def);
+    for (const def of defs) this.#defs.set(def.type, def);
   }
 
   get(type: TypeName): Definition | undefined {

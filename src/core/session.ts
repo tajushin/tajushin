@@ -197,8 +197,9 @@ export class Session {
     let confirm: string | undefined;
     if (adjusted) {
       const all = { ...set, ...adjusted.set };
-      if (this.#refusal(() => this.#checkProps(def, all))) return { ops, dropped };
+      // adjust の値が不正でも、それを入れたまま返す（apply が理由を返す。元の変更だけを通さない）
       ops[0] = { op: "setProps", id, set: all };
+      if (this.#refusal(() => this.#checkProps(def, all))) return { ops, dropped };
       next = { ...prev, ...all };
       confirm = adjusted.confirm;
     }
@@ -504,13 +505,18 @@ export class Session {
 
   /**
    * node（の部分木）を parent の下に置いたとき、maxNesting を超えて同じ型が重ならないかを検査する。
-   * 祖先にある数と、部分木の中で重なる数を合わせて数える
+   * 祖先にある数と、部分木の中で重なる数を合わせて数える。派生の型は、派生元（baseType）と同じ型として数える
    */
   #checkNesting(parent: NodeId, node: Node): void {
+    const familyOf = (type: TypeName): TypeName => this.registry.get(type)?.baseType ?? type;
     const counts = new Map<TypeName, number>();
-    for (const ancestor of this.#lineage(parent)) counts.set(ancestor.type, (counts.get(ancestor.type) ?? 0) + 1);
+    for (const ancestor of this.#lineage(parent)) {
+      const family = familyOf(ancestor.type);
+      counts.set(family, (counts.get(family) ?? 0) + 1);
+    }
     const walk = (n: Node): void => {
-      const count = (counts.get(n.type) ?? 0) + 1;
+      const family = familyOf(n.type);
+      const count = (counts.get(family) ?? 0) + 1;
       const def = this.registry.get(n.type);
       if (def?.maxNesting !== undefined && count > def.maxNesting) {
         const label = def.editor.label;
@@ -521,9 +527,9 @@ export class Session {
           "nesting",
         );
       }
-      counts.set(n.type, count);
+      counts.set(family, count);
       for (const children of Object.values(n.slots ?? {})) children.forEach(walk);
-      counts.set(n.type, count - 1);
+      counts.set(family, count - 1);
     };
     walk(node);
   }

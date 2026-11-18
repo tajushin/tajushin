@@ -68,6 +68,7 @@ export const calloutComponent = frameComponent(callout, {
 - 足した props は、インスペクタで元の props の後ろに並ぶ。置き換えた props は元の位置のまま。
 - `version` を省くと、別の型名なら 1（新しい型の版の始まり）、同じ型名なら元の版になる。
 - `adjust`・`maxNesting` など、書かなかったものは元のものを使う。結果は `defineType` と同じく検査する。
+- 結果の `baseType` に派生元の型名が入る。入れ子の数（`maxNesting`）は、派生元と派生の型を合わせて数える。
 
 描き方（`〜Component(def, regions)`）:
 
