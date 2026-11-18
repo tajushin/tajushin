@@ -148,8 +148,9 @@ async function openEditor(mode: PreviewMode): Promise<void> {
 }
 
 if (isPreview) {
+  // プレビューでは押しても動かない、デモの操作（編集のボタン・初期の内容に戻す）だけを消す。上メニューとフッターは残す
   document.querySelector("#tajushin-edit")?.remove();
-  document.querySelector(".site-footer")?.remove();
+  document.querySelector("#reset-demo-item")?.remove();
   const { startPreview } = await import("./preview");
   await startPreview(content);
 } else {

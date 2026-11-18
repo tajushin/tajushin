@@ -193,9 +193,14 @@ body {
   background: #eff6ff;
 }
 
+/* 下のフッター。上メニューと同じく、スクロールしても下に残す */
 .site-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
   padding: 24px;
   border-top: 1px solid var(--site-line);
+  background: #fff;
   color: var(--site-muted);
   font-size: 13px;
   text-align: center;
