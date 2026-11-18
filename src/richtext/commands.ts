@@ -2,7 +2,6 @@ import { joinBackward, splitBlock, splitBlockAs } from "prosemirror-commands";
 import { Fragment, type Attrs, type Mark, type MarkType, type Schema } from "prosemirror-model";
 import { TextSelection, type Command, type EditorState } from "prosemirror-state";
 import type { TextAlign } from "../renderer/html";
-import { alignAttr } from "./schema";
 
 // 装飾（マーク）を読み書きする操作。形式ごとにスキーマが違うので、マークは state.schema から引く
 
@@ -107,6 +106,11 @@ export function linkRange(state: EditorState): { from: number; to: number } | nu
 
 // ── 行の揃え（段落・行のノードの attrs.align。左詰めは null） ──
 
+/** 揃えを attrs.align の値にする（左詰めは既定なので null）。スキーマ（schema.ts）も使う */
+export function alignAttr(align: TextAlign | null): TextAlign | null {
+  return align === "left" ? null : align;
+}
+
 /** その形式で行を揃えられるか（揃えを持つノードがあるか） */
 export function canAlign(schema: Schema): boolean {
   return Object.values(schema.nodes).some((type) => type.spec.attrs?.align !== undefined);
@@ -164,15 +168,15 @@ export function hasMovableItems(schema: Schema): boolean {
   return Object.keys(MOVABLE_LABELS).some((name) => schema.nodes[name] !== undefined);
 }
 
-/** カーソルのある、動かせる単位の名前（項目・用語・説明）。無ければ null */
-export function movableLabel(state: EditorState): string | null {
-  return movable(state)?.label ?? null;
+/** 単位を、前（-1）・後ろ（1）と入れ替えられるか */
+function canMove(unit: { index: number; min: number; max: number }, dir: -1 | 1): boolean {
+  return unit.index + dir >= unit.min && unit.index + dir <= unit.max;
 }
 
-/** カーソルのある単位を、前（-1）・後ろ（1）と入れ替えられるか */
-export function canMoveItem(state: EditorState, dir: -1 | 1): boolean {
+/** カーソルのある、動かせる単位の名前（項目・用語・説明）と、前・後ろと入れ替えられるか。動かせる単位が無ければ null */
+export function movableItem(state: EditorState): { label: string; up: boolean; down: boolean } | null {
   const unit = movable(state);
-  return unit !== null && unit.index + dir >= unit.min && unit.index + dir <= unit.max;
+  return unit && { label: unit.label, up: canMove(unit, -1), down: canMove(unit, 1) };
 }
 
 /**
@@ -183,7 +187,7 @@ export function moveItem(dir: -1 | 1): Command {
   return (state, dispatch) => {
     const unit = movable(state);
     if (!unit) return false;
-    if (!canMoveItem(state, dir)) return true;
+    if (!canMove(unit, dir)) return true;
     const { $from, from, to } = state.selection;
     const container = $from.node(unit.depth - 1);
     const item = container.child(unit.index);
@@ -204,17 +208,21 @@ export function moveItem(dir: -1 | 1): Command {
 
 // ── 説明リスト（html-dl）の Enter・Backspace ──
 
+/** 空の組（空の用語だけ） */
+function emptyGroup(schema: Schema) {
+  return schema.nodes.group!.create(null, schema.nodes.term!.create());
+}
+
 /**
  * Enter。用語では最初の説明へ移る（無ければ足す）。説明では説明を分ける（足す）。
  * 空の説明では、その説明を消して次の組（空の用語）を足す
  */
 export const dlEnter: Command = (state, dispatch) => {
   const { $from } = state.selection;
-  const nodes = state.schema.nodes;
   if ($from.parent.type.name === "term") {
     const termEnd = $from.after(2);
     const tr = state.tr;
-    if ($from.node(1).childCount === 1) tr.insert(termEnd, nodes.description!.create());
+    if ($from.node(1).childCount === 1) tr.insert(termEnd, state.schema.nodes.description!.create());
     tr.setSelection(TextSelection.create(tr.doc, termEnd + 1));
     dispatch?.(tr.scrollIntoView());
     return true;
@@ -224,7 +232,7 @@ export const dlEnter: Command = (state, dispatch) => {
   const start = $from.before(2);
   const tr = state.tr.delete(start, $from.after(2));
   const at = tr.mapping.map($from.after(1));
-  tr.insert(at, nodes.group!.create(null, nodes.term!.create()));
+  tr.insert(at, emptyGroup(state.schema));
   tr.setSelection(TextSelection.create(tr.doc, at + 2));
   dispatch?.(tr.scrollIntoView());
   return true;
@@ -240,11 +248,10 @@ export const dlBackspace: Command = (state, dispatch) => {
   const name = $from.parent.type.name;
   if (name === "term") {
     if ($from.parent.content.size > 0) return true;
-    const nodes = state.schema.nodes;
     const tr = state.tr;
     if (state.doc.childCount === 1) {
       // 最後の組は消さず、空の組にする（組は 1 つ以上要る）
-      tr.replaceWith(0, state.doc.content.size, nodes.group!.create(null, nodes.term!.create()));
+      tr.replaceWith(0, state.doc.content.size, emptyGroup(state.schema));
       tr.setSelection(TextSelection.create(tr.doc, 2));
     } else {
       const start = $from.before(1);

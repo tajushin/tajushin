@@ -1,0 +1,14 @@
+/* 装飾見出し（demo:accent-heading）。見出し（tajushin-heading）の左に線を引き、上に小さな文字を置く */
+.demo-accent-heading {
+  padding-left: 0.6em;
+  border-left: 0.25em solid var(--demo-accent, currentColor);
+}
+
+.demo-accent-heading__eyebrow {
+  display: block;
+  margin-bottom: 0.2em;
+  color: var(--demo-accent, currentColor);
+  font-size: 0.5em;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}

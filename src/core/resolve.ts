@@ -1,3 +1,4 @@
+import { isShownInTemplate } from "./definition";
 import type { Registry } from "./registry";
 import type { Json, Node, NodeId, TypeName } from "./types";
 
@@ -40,9 +41,9 @@ export function resolve(node: Node, options?: ResolveOptions): ResolvedNode {
   };
 }
 
-/** その Node を描くか。テンプレート固有ブロックは、描くテンプレートのものだけを描く */
+/** その Node を描くか。テンプレートのブロックは、描くテンプレートのものだけを描く */
 export function isShown(node: Node, options?: ResolveOptions): boolean {
   if (!options) return true;
-  const template = options.registry.get(node.type)?.template;
-  return template === undefined || template === options.template;
+  const def = options.registry.get(node.type);
+  return def === undefined || isShownInTemplate(def, options.template);
 }

@@ -1,4 +1,4 @@
-import { checkPropValue, fillCount } from "./definition";
+import { checkPropValue, fillCount, isFixedTemplateBlock } from "./definition";
 import type { Registry } from "./registry";
 import type { Definition } from "./definition";
 import type { Json, Node, NodeId, RootId, RootSnapshot, TypeName } from "./types";
@@ -171,15 +171,11 @@ export class Session {
    * Editor が追加する場所を選ぶために使う
    */
   canInsert(parent: NodeId, slot: string, type: TypeName): InsertRefusal | null {
-    try {
-      const entry = this.#entry(parent);
-      this.#checkSlot(entry.node, slot, type, 1);
+    const err = this.#refusal(() => {
+      this.#checkSlot(this.#entry(parent).node, slot, type, 1);
       this.#checkNesting(parent, { id: "", type, version: 0, props: {} });
-      return null;
-    } catch (err) {
-      if (err instanceof ApplyError) return { code: err.code, message: err.message };
-      throw err;
-    }
+    });
+    return err && { code: err.code, message: err.message };
   }
 
   /**
@@ -193,13 +189,7 @@ export class Session {
     const node = this.#index.get(id)?.node;
     const def = node && this.registry.get(node.type);
     // 適用できない変更（Node が無い・値が不正）なら子に触らない。理由は apply が返す
-    if (!node || !def) return { ops, dropped };
-    try {
-      this.#checkProps(def, set);
-    } catch (err) {
-      if (err instanceof ApplyError) return { ops, dropped };
-      throw err;
-    }
+    if (!node || !def || this.#refusal(() => this.#checkProps(def, set))) return { ops, dropped };
     const prev = node.props;
     let next = { ...prev, ...set };
     // 一緒に変える props（Definition の adjust）を、同じ setProps に入れる
@@ -207,12 +197,7 @@ export class Session {
     let confirm: string | undefined;
     if (adjusted) {
       const all = { ...set, ...adjusted.set };
-      try {
-        this.#checkProps(def, all);
-      } catch (err) {
-        if (err instanceof ApplyError) return { ops, dropped };
-        throw err;
-      }
+      if (this.#refusal(() => this.#checkProps(def, all))) return { ops, dropped };
       ops[0] = { op: "setProps", id, set: all };
       next = { ...prev, ...all };
       confirm = adjusted.confirm;
@@ -249,7 +234,7 @@ export class Session {
         }
       });
     }
-    return confirm === undefined ? { ops, dropped } : { ops, dropped, confirm };
+    return { ops, dropped, confirm };
   }
 
   subscribe(listener: (e: ChangeEvent) => void): () => void {
@@ -332,6 +317,17 @@ export class Session {
   #changed(changed: NodeId[], cause: ChangeEvent["cause"]): void {
     this.#changeSeq++;
     for (const listener of this.#listeners) listener({ changed, cause });
+  }
+
+  /** fn が ApplyError を投げたらそれを返し、投げなければ null（ほかの例外はそのまま投げる）。Root は fn 次第 */
+  #refusal(fn: () => void): ApplyError | null {
+    try {
+      fn();
+      return null;
+    } catch (err) {
+      if (err instanceof ApplyError) return err;
+      throw err;
+    }
   }
 
   /**
@@ -540,7 +536,7 @@ export class Session {
       seen.add(n.id);
       const def = this.registry.get(n.type);
       if (!def) throw new ApplyError(`未登録の型です: ${n.type}`);
-      if (def.template !== undefined) throw new ApplyError(templateBlockError(def.editor.label, "追加"));
+      if (isFixedTemplateBlock(def)) throw new ApplyError(templateBlockError(def.editor.label, "追加"));
       this.#checkProps(def, n.props);
       for (const [slot, children] of Object.entries(n.slots ?? {})) {
         const spec = def.slots[slot];
@@ -562,7 +558,7 @@ export class Session {
   /** テンプレート固有ブロック（を含む部分木）は削除できない。追加できないことは #validateSubtree で検査する */
   #rejectTemplateBlockRemoval(node: Node): void {
     const def = this.registry.get(node.type);
-    if (def?.template !== undefined) throw new ApplyError(templateBlockError(def.editor.label, "削除"));
+    if (def && isFixedTemplateBlock(def)) throw new ApplyError(templateBlockError(def.editor.label, "削除"));
     for (const children of Object.values(node.slots ?? {})) children.forEach((child) => this.#rejectTemplateBlockRemoval(child));
   }
 

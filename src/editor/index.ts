@@ -1,8 +1,12 @@
 import {
   Session,
+  isFixedTemplateBlock,
   isPropVisible,
+  isShownInTemplate,
   isShown,
   resolve,
+  type BlockSet,
+  type Definition,
   type Location as NodeLocation,
   type Node as TjNode,
   type NodeId,
@@ -17,10 +21,21 @@ import {
   type SlotSpec,
   type Registry,
   type RootId,
+  type Transaction,
   type TypeName,
+  validValue,
 } from "../core/index";
-import { blockIcon } from "../preview/icons";
-import { PROTOCOL, isProtocolMessage, type FromPreview, type ToPreview } from "../preview/protocol";
+import { MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, strokeIcon } from "../preview/icons";
+import {
+  PROTOCOL,
+  isProtocolMessage,
+  type BlockMoves,
+  type FromPreview,
+  type BlockSlots,
+  type InsertionPoint,
+  type PreviewCommand,
+  type ToPreview,
+} from "../preview/protocol";
 import type { AssetDriver, StorageAdapter } from "../storage/index";
 import { DEFAULT_IMAGE_ACCEPT, PendingAssets } from "./assets";
 import { confirmDialog, type ConfirmDialogOptions } from "./dialog";
@@ -45,10 +60,19 @@ export interface MountEditorOptions {
    */
   preview: PreviewSource;
   /**
-   * プレビューに読み込むテンプレートの名前。そのテンプレートのテンプレート固有ブロックだけを表示し、編集できるようにする。
+   * プレビューに読み込むテンプレートの名前。そのテンプレートのブロック（テンプレート固有ブロックと、
+   * テンプレートが提供する追加できるブロック）だけを表示し、編集できるようにする。
    * テンプレートを使わない（サイトのページをそのまま読み込む）ときは省く
    */
   template?: string;
+  /** パレットで、テンプレートが提供するブロックの見出しにする名前。省くとテンプレートの名前 */
+  templateLabel?: string;
+  /**
+   * パレットに見出しを付けてまとめるブロックセット。パレットには、ブロックセット（並べた順）→ テンプレートが提供するブロック →
+   * 土台のブロックセット（base。基本ブロックセットなど）の順に出す。どのセットにも入っていないブロックは、先頭の
+   * 「カスタムブロック」（blockSets を省いたときは「ブロック」）にまとめる
+   */
+  blockSets?: readonly BlockSet[];
   /**
    * 画像（kind: "image" の props）の保存先。公開する URL の頭と、公開パスの決め方（自動・指定・どちらでも）も持つ。
    * Editor を開くときに決め、開いている間は変えない。省くと画像を選べない
@@ -80,7 +104,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const resolveOptions = { registry, template: options.template };
   const labels = Object.fromEntries(registry.list().map((d) => [d.type, d.editor.label]));
   /** テンプレート固有ブロックの型。プレビューで見分けられるように描く */
-  const templateTypes = registry.list().flatMap((d) => (d.template !== undefined ? [d.type] : []));
+  const templateTypes = registry.list().flatMap((d) => (isFixedTemplateBlock(d) ? [d.type] : []));
+
   /** 型ごとの、プレビューでその場で編集する props（リッチテキストと inline の文字列）と、その形式 */
   const inline: Record<TypeName, Record<string, string>> = {};
   for (const def of registry.list()) {
@@ -92,11 +117,22 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   /** 型ごとの、ほかの props の入力欄の出し分け（visibleWhen）に使う props のキー。変えたらインスペクタを作り直す */
   const visibilityKeys: Record<TypeName, Set<string>> = {};
+  /** 型ごとの、数値の入力欄の中に描く真偽値（toggle）の props のキー。単独の入力欄は出さない */
+  const toggleKeys: Record<TypeName, Set<string>> = {};
+  /** 型ごとの、ブロックを置ける（blocks の）Slot と、その数の上限。プレビューがブロックの間を選べるようにする */
+  const slotLimits: BlockSlots = {};
   for (const def of registry.list()) {
-    visibilityKeys[def.type] = new Set(Object.values(def.props).flatMap((spec) => Object.keys(spec.visibleWhen ?? {})));
+    for (const [slot, spec] of Object.entries(def.slots)) {
+      if (spec.kind === "blocks") (slotLimits[def.type] ??= {})[slot] = spec.max ?? null;
+    }
+    const specs = Object.values(def.props);
+    visibilityKeys[def.type] = new Set(specs.flatMap((spec) => Object.keys(spec.visibleWhen ?? {})));
+    toggleKeys[def.type] = new Set(specs.flatMap((spec) => (spec.kind === "number" && spec.toggle ? [spec.toggle.prop] : [])));
   }
 
   let selectedId: NodeId | null = null;
+  /** 選んでいる、ブロックを入れる場所（プレビューでブロックの間を選んだとき）。ブロックを選ぶと外れる */
+  let insertion: InsertionPoint | null = null;
   let previewReady = false;
   let savedOnce = false;
   /**
@@ -124,12 +160,40 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   if ("src" in previewSource) iframe.src = previewSource.src;
   else iframe.srcdoc = previewSource.srcdoc;
 
-  for (const def of registry.list()) {
-    // テンプレート固有ブロックは追加できない
-    if (def.template !== undefined || !def.groups.some((g) => paletteGroups.includes(g))) continue;
-    const button = h("button", { type: "button" }, `＋ ${def.editor.label}`);
-    button.addEventListener("click", () => addBlock(def.type));
-    palette.append(button);
+  for (const set of paletteSets()) {
+    const list = h("div", { class: "palette-blocks" });
+    for (const def of set.blocks) {
+      const button = h("button", { type: "button" }, `＋ ${def.editor.label}`);
+      button.addEventListener("click", () => addBlock(def.type));
+      list.append(button);
+    }
+    palette.append(h("details", { class: "palette-set", open: "" }, h("summary", {}, set.label), list));
+  }
+
+  /**
+   * パレットに出すブロックセット（並べる順）と、それぞれの追加できるブロック。
+   * ブロックセット（blockSets の順）→ テンプレートが提供するブロック → 土台のブロックセット（base）。どのセットにも入っていない
+   * ブロックは先頭にまとめる。テンプレート固有ブロック・ほかのテンプレートのブロック・パレットのグループに無い型は出さない
+   */
+  function paletteSets(): { label: string; blocks: Definition[] }[] {
+    const inPalette = (def: Definition): boolean =>
+      def.groups.some((g) => paletteGroups.includes(g)) && !isFixedTemplateBlock(def) && isShownInTemplate(def, options.template);
+    const sets = options.blockSets ?? [];
+    const listed = new Set(sets.flatMap((set) => set.blocks.map((def) => def.type)));
+    const fromTemplate = registry.list().filter((def) => def.template !== undefined && inPalette(def) && !listed.has(def.type));
+    const others = registry.list().filter((def) => def.template === undefined && inPalette(def) && !listed.has(def.type));
+    // セットの Definition は、Registry に登録したもの（同じ型名で差し替えたものも）に引き直す
+    const pick = (blocks: readonly Definition[]): Definition[] =>
+      blocks.flatMap((def) => {
+        const registered = registry.get(def.type);
+        return registered && inPalette(registered) ? [registered] : [];
+      });
+    return [
+      { label: sets.length > 0 ? "カスタムブロック" : "ブロック", blocks: others },
+      ...sets.filter((set) => !set.base).map((set) => ({ label: set.label, blocks: pick(set.blocks) })),
+      { label: options.templateLabel ?? options.template ?? "", blocks: fromTemplate },
+      ...sets.filter((set) => set.base).map((set) => ({ label: set.label, blocks: pick(set.blocks) })),
+    ].filter((set) => set.blocks.length > 0);
   }
 
   shadow.append(
@@ -190,6 +254,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         labels,
         inline,
         templateTypes,
+        blockSlots: slotLimits,
+        moves: movesOf(selectedId),
+        insertion,
         echo: renderEcho,
         animate: renderMoved,
         reveal: renderMoved,
@@ -213,6 +280,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       case "select":
         select(message.key);
         break;
+      case "selectInsertion":
+        selectInsertion(message.insertion);
+        break;
       case "command":
         runCommand(message.command);
         break;
@@ -235,8 +305,30 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   function select(id: NodeId | null, reveal = false): void {
     selectedId = id !== null && session.get(id) ? id : null;
+    insertion = null;
     renderInspector();
-    send({ protocol: PROTOCOL, type: "select", key: selectedId, reveal });
+    sendSelection(reveal);
+  }
+
+  /** ブロックを入れる場所（ブロックの間）を選ぶ。ブロックの選択は外れる */
+  function selectInsertion(point: InsertionPoint): void {
+    if (!session.get(point.parent)) return;
+    selectedId = null;
+    insertion = point;
+    renderInspector();
+    sendSelection(false);
+  }
+
+  function sendSelection(reveal: boolean): void {
+    send({ protocol: PROTOCOL, type: "select", key: selectedId, reveal, moves: movesOf(selectedId), insertion });
+  }
+
+  /** ブロックを、表示している兄弟の前・後ろへ動かせるか。動かせない Node（ルート・グリッドのマス）は null */
+  function movesOf(id: NodeId | null): BlockMoves {
+    if (id === null || isFillChild(id)) return null;
+    const visible = visibleSiblings(id);
+    if (!visible || visible.index < 0) return null;
+    return { up: visible.index > 0, down: visible.index < visible.siblings.length - 1 };
   }
 
   function report(result: { ok: true } | { ok: false; error: string }): boolean {
@@ -246,7 +338,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   function addBlock(type: TypeName): void {
     if (confirming) return;
-    const target = findInsertTarget(type);
+    const target = insertion ? insertionTarget(insertion, type) : findInsertionPoint(type);
     if (typeof target === "string") {
       setStatus(target);
       return;
@@ -266,7 +358,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    * 4. 祖先のブロックの後ろ（近い順。マスの中のブロックを選んでいたら、そのグリッドの後ろ）
    * 5. ルートの末尾
    */
-  function findInsertTarget(type: TypeName): InsertTarget | string {
+  function findInsertionPoint(type: TypeName): InsertionPoint | string {
     const selected = selectedId !== null ? session.get(selectedId) : undefined;
     if (selected) {
       const inside = insideTarget(selected, type);
@@ -282,8 +374,17 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     return insideTarget(session.root, type) ?? `${labels[type] ?? type} を置ける場所がありません`;
   }
 
+  /** 選んだ、ブロックを入れる場所。置けなければ理由を返す */
+  function insertionTarget(point: InsertionPoint, type: TypeName): InsertionPoint | string {
+    const children = session.get(point.parent)?.slots?.[point.slot];
+    if (!children || (point.after !== null && !children.some((n) => n.id === point.after))) {
+      return "選んだ場所が無くなりました。もう一度ブロックの間を選んでください";
+    }
+    return session.canInsert(point.parent, point.slot, type)?.message ?? point;
+  }
+
   /** id のブロックの後ろ。置けなければ（マスなどの Part の後ろ・埋まった Slot も）null */
-  function afterTarget(id: NodeId, type: TypeName): InsertTarget | null {
+  function afterTarget(id: NodeId, type: TypeName): InsertionPoint | null {
     const loc = session.locate(id);
     if (!loc || session.canInsert(loc.parent, loc.slot, type) !== null) return null;
     return { parent: loc.parent, slot: loc.slot, after: id };
@@ -293,7 +394,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    * node の中の、置ける blocks の Slot の末尾。空きがあり型も合うのに入れ子の制限で置けない
    * （グリッドの中のグリッドの中のグリッドなど）なら、ほかの場所に黙って置かずに理由を返す
    */
-  function insideTarget(node: TjNode, type: TypeName): InsertTarget | string | null {
+  function insideTarget(node: TjNode, type: TypeName): InsertionPoint | string | null {
     for (const { slot, children } of blocksSlots(node)) {
       const refusal = session.canInsert(node.id, slot, type);
       if (refusal === null) return { parent: node.id, slot, after: children.at(-1)?.id ?? null };
@@ -373,13 +474,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       void reshape(id, key, value, plan);
       return;
     }
-    changeFrom = from;
-    try {
-      report(session.apply({ ops: plan.ops, meta: { merge: `${from}:${id}:${key}` } }));
-    } finally {
-      changeFrom = null;
-    }
-    if (from === "inspector") for (const refresh of changeRefreshers) refresh();
+    applyFrom(from, { ops: plan.ops, meta: { merge: `${from}:${id}:${key}` } });
     // ほかの入力欄の出し分けに使う props なら、インスペクタを作り直す
     const type = session.get(id)?.type;
     if (from === "inspector" && selectedId === id && type !== undefined && visibilityKeys[type]?.has(key)) renderInspector(key);
@@ -391,14 +486,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    */
   async function reshape(id: NodeId, key: string, value: Json, plan: PropsPlan): Promise<void> {
     const lost = plan.dropped.reduce((n, child) => n + blockCount(child), 0);
-    const warnings = [
-      ...(lost > 0 ? [`はみ出すマスに入っている ${lost} 個のブロックが、中身ごと消えます。`] : []),
-      ...(plan.confirm !== undefined ? [plan.confirm] : []),
-    ];
-    if (warnings.length > 0) {
+    // 消える子（グリッドのマスなど）の名前は、その型の表示名
+    const part = labels[plan.dropped[0]?.type ?? ""] ?? "部分";
+    const warning = (lost > 0 ? `消える${part}に入っている ${lost} 個のブロックが、中身ごと消えます。` : "") + (plan.confirm ?? "");
+    if (warning) {
       const ok = await ask({
         title: lost > 0 ? "ブロックが消えます" : "内容が消えます",
-        message: `${warnings.join("")}（「元に戻す」で戻せます）`,
+        message: `${warning}（「元に戻す」で戻せます）`,
         confirmLabel: "消して変える",
         cancelLabel: "やめる",
         danger: true,
@@ -414,13 +508,18 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     session.sealHistory();
     const label = `${registry.get(session.get(id)?.type ?? "")?.props[key]?.label ?? key}を変更`;
     // 作り直しは下で 1 回だけ行う（入力欄にフォーカスを戻すため）
-    changeFrom = "inspector";
+    applyFrom("inspector", { ops: plan.ops, meta: { label } });
+    if (selectedId === id) renderInspector(key);
+  }
+
+  /** 変更を、出どころ（インスペクタ・プレビュー）の印を付けて適用する。印を見て、変更の通知でインスペクタを作り直さない */
+  function applyFrom(from: "inspector" | "preview", tx: Transaction): void {
+    changeFrom = from;
     try {
-      report(session.apply({ ops: plan.ops, meta: { label } }));
+      report(session.apply(tx));
     } finally {
       changeFrom = null;
     }
-    if (selectedId === id) renderInspector(key);
   }
 
   /** node の blocks の Slot にあるブロックの数（中のブロックの中は数えない） */
@@ -435,10 +534,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     setProp(id, key, value, "preview");
   }
 
-  function runCommand(command: "undo" | "redo" | "delete"): void {
+  function runCommand(command: PreviewCommand): void {
     if (command === "undo") session.undo();
     else if (command === "redo") session.redo();
-    else if (selectedId !== null) removeNode(selectedId);
+    else if (selectedId === null) return;
+    else if (command === "delete") removeNode(selectedId);
+    else moveBy(selectedId, command === "moveUp" ? -1 : 1);
   }
 
   /** 保存している間（画像のアップロード中を含む）。二重の保存と、閉じることを止める */
@@ -542,25 +643,34 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   /** 保存した後に、インスペクタを作り直さずに表示を更新する入力欄（画像の公開パス） */
   let fieldRefreshers: (() => void)[] = [];
 
-  /** インスペクタから値を変えた後に、作り直さずに状態を更新するもの（組の「既定に戻す」の有効・無効） */
-  let changeRefreshers: (() => void)[] = [];
-
   /** インスペクタを作り直す。focusKey を渡すと、その props の入力欄にフォーカスを戻す */
   function renderInspector(focusKey?: string): void {
     inspector.replaceChildren();
     controls = new Map();
     fieldRefreshers = [];
-    changeRefreshers = [];
     const node = selectedId !== null ? session.get(selectedId) : undefined;
+    if (insertion) {
+      const parent = session.get(insertion.parent);
+      const where = parent && parent !== session.root ? `${labels[parent.type] ?? parent.type}の中の` : "";
+      inspector.append(
+        h("h2", {}, "ブロックを入れる場所"),
+        h("p", { class: "hint" }, `${where}ブロックの間を選んでいます。左の「ブロックを追加」で選ぶと、ここに入ります。`),
+      );
+      return;
+    }
     if (!node) {
       inspector.append(
         h("h2", {}, "編集"),
-        h("p", { class: "hint" }, "プレビューのブロックをクリックすると、ここで内容を編集できます。"),
+        h(
+          "p",
+          { class: "hint" },
+          "プレビューのブロックをクリックすると、ここで内容を編集できます。ブロックの間をクリックすると、そこにブロックを追加できます。",
+        ),
       );
       return;
     }
     const def = registry.get(node.type);
-    const isTemplate = def?.template !== undefined;
+    const isTemplate = def !== undefined && isFixedTemplateBlock(def);
     const kind = isTemplate ? "template" : "block";
     const crumbs = breadcrumb(node.id);
     if (crumbs) inspector.append(crumbs);
@@ -579,14 +689,10 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         h("p", { class: "hint note" }, "テンプレート固有ブロックです。設定の変更と移動はできますが、追加・削除はできません。"),
       );
     }
-    // 数値の入力欄の中に描く真偽値（toggle）は、単独では出さない
-    const inNumberField = new Set(
-      Object.values(def.props).flatMap((spec) => (spec.kind === "number" && spec.toggle ? [spec.toggle.prop] : [])),
-    );
     // 組（group）の props は、組でない props の後ろに、組ごとに見出しを付けてまとめる
     const groups = new Map<string, [string, PropSpec][]>();
     for (const [key, spec] of Object.entries(def.props)) {
-      if (!isPropVisible(spec, node.props) || inNumberField.has(key)) continue;
+      if (!isPropVisible(spec, node.props) || toggleKeys[def.type]?.has(key)) continue;
       if (spec.group === undefined) inspector.append(field(node, key, spec));
       else groups.set(spec.group, [...(groups.get(spec.group) ?? []), [key, spec]]);
     }
@@ -598,12 +704,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       inspector.append(h("p", { class: "hint note" }, `${where}は空です。左の「ブロックを追加」で選ぶと、ここに入ります。`));
     }
     if (focusKey !== undefined) controls.get(focusKey)?.focus();
-    const visible = isFillChild(node.id) ? null : visibleSiblings(node.id);
-    if (visible) {
+    const moves = movesOf(node.id);
+    if (moves) {
       const up = h("button", { type: "button" }, buttonIcon("up"), "上へ");
       const down = h("button", { type: "button" }, buttonIcon("down"), "下へ");
-      up.disabled = visible.index <= 0;
-      down.disabled = visible.index >= visible.siblings.length - 1;
+      up.disabled = !moves.up;
+      down.disabled = !moves.down;
       up.addEventListener("click", () => moveBy(node.id, -1));
       down.addEventListener("click", () => moveBy(node.id, 1));
       const buttons = h("div", { class: "action-buttons" }, up, down);
@@ -637,7 +743,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         reset.disabled = overridden().length === 0;
       };
       refresh();
-      changeRefreshers.push(refresh);
+      // 組の入力欄で値を変えたら（入力欄の処理で適用した後に、組まで伝わる）、有効・無効を更新する
+      section.addEventListener("input", refresh);
+      section.addEventListener("change", refresh);
       reset.addEventListener("click", () => {
         report(session.apply({ ops: [{ op: "setProps", id: node.id, unset: overridden() }], meta: { label: `${name}を既定に戻す` } }));
       });
@@ -673,10 +781,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     if (!current) return;
     const set: { [key: string]: Json } = {};
     for (const { key, spec } of inherited) set[spec.inherit!] = numberValue(current, key, spec);
-    const keys = inherited.map(({ key }) => key);
     const ops: Op[] = [{ op: "setProps", id: session.root.id, set }];
+    // 各 Node で、揃えたルートの props を inherit で指す props の値を消す（型ごとに props の名前が違っても揃う）
     const walk = (n: TjNode): void => {
-      const unset = keys.filter((key) => n !== session.root && Object.hasOwn(n.props, key));
+      const props = n === session.root ? {} : (registry.get(n.type)?.props ?? {});
+      const unset = Object.entries(props).flatMap(([key, spec]) =>
+        spec.kind === "number" && spec.inherit !== undefined && Object.hasOwn(set, spec.inherit) && Object.hasOwn(n.props, key) ? [key] : [],
+      );
       if (unset.length > 0) ops.push({ op: "setProps", id: n.id, unset });
       for (const children of Object.values(n.slots ?? {})) children.forEach(walk);
     };
@@ -686,8 +797,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   /** 数値の props の、今使っている値。値が無ければ、ルートの共通の値（inherit）か既定 */
   function numberValue(node: TjNode, key: string, spec: NumberProp): number {
-    const current = node.props[key];
-    if (typeof current === "number") return current;
+    if (Object.hasOwn(node.props, key)) return validValue(spec, node.props[key]);
     const inherited = spec.inherit !== undefined ? session.root.props[spec.inherit] : undefined;
     return typeof inherited === "number" ? inherited : spec.default;
   }
@@ -710,14 +820,10 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   function syncInspector(): void {
     const node = selectedId !== null ? session.get(selectedId) : undefined;
     if (!node) return;
+    // プレビューから変わるのは、その場で編集する文字列の props だけ
     for (const [key, control] of controls) {
       const value = node.props[key];
-      if (typeof value === "boolean" && control instanceof HTMLInputElement) {
-        control.checked = value;
-        continue;
-      }
-      const text = typeof value === "number" ? String(value) : value;
-      if (typeof text === "string" && control.value !== text) control.value = text;
+      if (typeof value === "string" && control.value !== value) control.value = value;
     }
   }
 
@@ -739,8 +845,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         ...specHint(spec),
       );
     }
-    const current = node.props[key];
-    const value = typeof current === "string" ? current : spec.default;
+    const value = validValue(spec, node.props[key]);
     let control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
     if (spec.kind === "enum") {
       control = h("select", {}, ...spec.options.map((o) => h("option", { value: o.value }, o.label)));
@@ -760,9 +865,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   /** 色の入力欄。選んでいる間の色は 1 つずつ undo の履歴にまとめ、決めたら区切る */
   function colorField(node: TjNode, key: string, spec: ColorProp): HTMLElement {
-    const current = node.props[key];
     const control = h("input", { type: "color" });
-    control.value = typeof current === "string" ? current : spec.default;
+    control.value = validValue(spec, node.props[key]);
     const output = h("output", {}, control.value);
     controls.set(key, control);
     control.addEventListener("input", () => {
@@ -787,9 +891,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     text: string,
     onChange?: (checked: boolean) => void,
   ): { label: HTMLLabelElement; input: HTMLInputElement } {
-    const current = node.props[key];
+    const spec = registry.get(node.type)?.props[key];
     const input = h("input", { type: "checkbox" });
-    input.checked = typeof current === "boolean" ? current : registry.get(node.type)?.props[key]?.default === true;
+    input.checked = spec?.kind === "boolean" ? validValue(spec, node.props[key]) : false;
     controls.set(key, input);
     input.addEventListener("change", () => {
       setProp(node.id, key, input.checked);
@@ -907,8 +1011,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       }
       set(assets.add(file));
     };
-    const current = node.props[key];
-    show(typeof current === "string" ? current : spec.default);
+    show(validValue(spec, node.props[key]));
     choose.addEventListener("click", () => input.click());
     clear.addEventListener("click", () => set(""));
     input.addEventListener("change", () => {
@@ -1049,27 +1152,19 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
  * リストの項目を動かすボタン（横棒の付いた矢印）と見分けられる形にする。削除はゴミ箱
  */
 const BUTTON_ICONS = {
-  up: { width: 2.5, path: "M8 13.5V2.75M3.5 7.25 8 2.75l4.5 4.5" },
-  down: { width: 2.5, path: "M8 2.5v10.75M3.5 8.75 8 13.25l4.5-4.5" },
-  delete: {
-    width: 1.75,
-    path: "M2.5 4.25h11M6 4.25V2.75a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 .75.75v1.5M4 4.25l.65 8.9A1.5 1.5 0 0 0 6.15 14.5h3.7a1.5 1.5 0 0 0 1.5-1.35L12 4.25M6.75 7v4.5M9.25 7v4.5",
-  },
+  up: MOVE_UP_ICON,
+  down: MOVE_DOWN_ICON,
+  delete: strokeIcon(
+    '<path d="M2.5 4.25h11M6 4.25V2.75a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 .75.75v1.5M4 4.25l.65 8.9A1.5 1.5 0 0 0 6.15 14.5h3.7a1.5 1.5 0 0 0 1.5-1.35L12 4.25M6.75 7v4.5M9.25 7v4.5"/>',
+    { strokeWidth: 1.75, size: "14" },
+  ),
 };
 
 /** ブロック操作のボタンのアイコン。固定の SVG なので innerHTML で入れる */
 function buttonIcon(name: keyof typeof BUTTON_ICONS): HTMLElement {
-  const { width, path } = BUTTON_ICONS[name];
   const icon = h("span", { class: "button-icon" });
-  icon.innerHTML = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+  icon.innerHTML = BUTTON_ICONS[name];
   return icon;
-}
-
-/** ブロックを置く場所（insert の parent・slot・after） */
-interface InsertTarget {
-  parent: NodeId;
-  slot: string;
-  after: NodeId | null;
 }
 
 /** ファイルが accept（"image/png,image/*,.jpg" の形）に合うか */

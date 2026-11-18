@@ -1,4 +1,4 @@
-import { checkPropValue, type Definition, type Json, type PropSpec } from "../../core/index";
+import { validValue, type Definition, type Json, type PropSpec } from "../../core/index";
 import {
   editableProp,
   html,
@@ -33,13 +33,8 @@ export function propSpecs<const K extends Readonly<Record<string, Kind>>>(def: D
   return specs as { [P in keyof K]: SpecOf<K[P]> };
 }
 
-/** 値が props の定義（範囲・選択肢）に合えばその値、合わなければ既定値 */
-export function valid<S extends PropSpec>(spec: S, value: Json | undefined): Widen<S["default"]> {
-  return (value !== undefined && checkPropValue(spec, value) === null ? value : spec.default) as Widen<S["default"]>;
-}
-
-/** 既定値のリテラル型（"left"・100 など）を、値の型（string・number）に広げる */
-type Widen<T> = T extends number ? number : T extends string ? string : T;
+/** 値が props の定義（範囲・選択肢）に合えばその値、合わなければ既定値（core の validValue） */
+export const valid = validValue;
 
 /** 文字も改行も無い HTML か */
 export function isEmpty(html: string): boolean {

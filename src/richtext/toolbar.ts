@@ -2,6 +2,7 @@ import { toggleMark } from "prosemirror-commands";
 import type { Mark, MarkType, Schema } from "prosemirror-model";
 import type { Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
+import { strokeIcon } from "../preview/icons";
 import { createUiHost } from "../preview/inline";
 import {
   HIGHLIGHT_HEIGHTS,
@@ -14,7 +15,6 @@ import {
 } from "../renderer/html";
 import {
   canAlign,
-  canMoveItem,
   clearFormatting,
   currentAlign,
   hasFormatting,
@@ -23,7 +23,7 @@ import {
   markActive,
   markAt,
   moveItem,
-  movableLabel,
+  movableItem,
   setAlign,
   setMark,
 } from "./commands";
@@ -93,7 +93,7 @@ const MOVE_ICONS = {
 };
 
 function moveIcon(dir: keyof typeof MOVE_ICONS): string {
-  return `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">${MOVE_ICONS[dir]}</svg>`;
+  return strokeIcon(MOVE_ICONS[dir], { strokeWidth: 2.25, size: "16" });
 }
 
 function alignIcon(lines: [number, number][]): string {
@@ -114,6 +114,8 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
   /** 次に背景色を塗る高さ */
   let highlightHeight: HighlightHeight = "half";
   let picking = false;
+  /** 項目を動かすボタンの説明に今使っている名前（項目・用語・説明）。変わったときだけ説明を書き換える */
+  let movedUnit: string | null = null;
   let destroyed = false;
 
   const specs: Partial<Record<ColorPanelName, ColorPanelSpec>> = {};
@@ -155,8 +157,8 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
       : "",
     m.link ? button("link", "リンク (Ctrl+K)", "リンク") : "",
     hasMovableItems(options.schema)
-      ? button("move move-up", "項目を上へ (Alt+↑)", moveIcon("up"), ' aria-label="項目を上へ"') +
-        button("move move-down", "項目を下へ (Alt+↓)", moveIcon("down"), ' aria-label="項目を下へ"')
+      ? // 説明（title・aria-label）は、カーソルの位置で動かすもの（項目・用語・説明）が変わるので update() で付ける
+        button("move move-up", "", moveIcon("up")) + button("move move-down", "", moveIcon("down"))
       : "",
     button("clear", "書式を取り消す (Ctrl+\\)", '<span class="glyph clear-glyph">T</span>', ' aria-label="書式を取り消す"'),
   ];
@@ -405,17 +407,21 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
     }
 
     clearButton.disabled = !hasFormatting(state);
-    // 動かすもの（項目・用語・説明）はカーソルの位置で決まるので、説明もそれに合わせる
-    const unit = movableLabel(state) ?? "項目";
-    for (const [button, dir, key, word] of [
-      [moveUpButton, -1, "↑", "上へ"],
-      [moveDownButton, 1, "↓", "下へ"],
+    // 動かすもの（項目・用語・説明）はカーソルの位置で決まるので、説明もそれに合わせる（変わったときだけ書き換える）
+    const item = movableItem(state);
+    const unit = item?.label ?? "項目";
+    for (const [button, can, key, word] of [
+      [moveUpButton, item?.up === true, "↑", "上へ"],
+      [moveDownButton, item?.down === true, "↓", "下へ"],
     ] as const) {
       if (!button) continue;
-      button.disabled = !canMoveItem(state, dir);
-      button.title = `${unit}を${word} (Alt+${key})`;
-      button.setAttribute("aria-label", `${unit}を${word}`);
+      button.disabled = !can;
+      if (unit !== movedUnit) {
+        button.title = `${unit}を${word} (Alt+${key})`;
+        button.setAttribute("aria-label", `${unit}を${word}`);
+      }
     }
+    movedUnit = unit;
 
     if (linkButton) {
       const inLink = linkRange(state) !== null;

@@ -4,7 +4,8 @@ import { enableBlocks } from "tajushin/blocks/client";
 import { resolve, type RootSnapshot } from "tajushin/core";
 import type { PreviewSource } from "tajushin/editor";
 import { createLocalStorageAdapter } from "tajushin/storage";
-import { registry } from "./definitions";
+import { basicBlockSet } from "tajushin/blocks";
+import { registry, siteBlockSet } from "./definitions";
 import { clearMedia, createMediaDriver, startMediaServer } from "./media";
 import { renderer as initialRenderer } from "./renderer";
 import { addTemplateBlocks, createSeed } from "./seed";
@@ -29,14 +30,15 @@ type PreviewMode = "page" | "url" | "static" | "dynamic";
  * 「編集」の各ボタンで、プレビューに何を読み込むか（mountEditor の preview）と、そのテンプレートの名前
  * （mountEditor の template。そのテンプレートのテンプレート固有ブロックだけを表示する）
  */
-async function previewSource(mode: PreviewMode): Promise<{ preview: PreviewSource; template?: string }> {
+async function previewSource(mode: PreviewMode): Promise<{ preview: PreviewSource; template?: string; templateLabel?: string }> {
   switch (mode) {
     case "page":
       // このページそのもの。サイト全体の中で、tajushin が描く場所（#content）だけを差し替える。テンプレートは使わない
       return { preview: { url: "/?tajushin=preview" } };
     case "url":
       // テンプレートのページ。サイトの CSS と Preview Agent の入口はページ自身が読み込む
-      return { preview: { url: "/templates/notice.html" }, template: TEMPLATES.notice };
+      // このテンプレートは、利用者が追加できるブロック（お知らせの帯）も提供する。パレットでは templateLabel の見出しの下に出る
+      return { preview: { url: "/templates/notice.html" }, template: TEMPLATES.notice, templateLabel: "お知らせのテンプレート" };
     case "static":
     case "dynamic": {
       // HTML で渡すテンプレートには、サイトの CSS と Preview Agent の入口を Editor に足してもらう
@@ -109,7 +111,7 @@ async function openEditor(mode: PreviewMode): Promise<void> {
   if (editorOpen) return;
   editorOpen = true;
   try {
-    const [{ mountEditor }, { preview, template }] = await Promise.all([
+    const [{ mountEditor }, { preview, template, templateLabel }] = await Promise.all([
       import("tajushin/editor"),
       previewSource(mode),
     ]);
@@ -120,6 +122,9 @@ async function openEditor(mode: PreviewMode): Promise<void> {
       rootId: ROOT_ID,
       preview,
       template,
+      // パレットは、サイトのブロック → テンプレートが提供するブロック（見出しはテンプレートの名前）→ 基本ブロックセットの順
+      blockSets: [siteBlockSet, basicBlockSet],
+      templateLabel,
       // 画像は保存するときに IndexedDB に入れ、/media/ の下で公開する。公開パスは指定でき、
       // 空欄なら中身の SHA-256 から自動で決まる（"auto" は自動だけ、"manual" は指定だけ）
       assets: createMediaDriver("either"),

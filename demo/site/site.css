@@ -4,6 +4,7 @@
  */
 @import "tajushin/blocks/blocks.css";
 @import "./callout/callout.css";
+@import "./accent-heading/accent-heading.css";
 
 :root {
   --site-ink: #1d2433;
@@ -161,7 +162,36 @@ body {
   font-weight: 700;
   line-height: 1.5;
 }
+/* お知らせカードの上の、利用者のブロック */
+.cards-intro {
+  margin-bottom: 16px;
+}
+
+/* 編集時だけ出る、お知らせカードの上の空の置き場所 */
+.cards-intro-empty {
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 2px dashed var(--site-line);
+  border-radius: 8px;
+  color: var(--site-muted);
+  font-size: 13px;
+  text-align: center;
+}
 /* #endregion cards */
+
+/* お知らせの帯（テンプレート notice.html が提供するブロック） */
+.notice-banner {
+  padding: 10px 16px;
+  border-left: 4px solid var(--site-accent);
+  border-radius: 4px;
+  background: #fff7ed;
+  font-weight: 700;
+}
+
+.notice-banner--info {
+  border-left-color: #2563eb;
+  background: #eff6ff;
+}
 
 .site-footer {
   padding: 24px;

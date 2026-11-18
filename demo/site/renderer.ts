@@ -1,5 +1,6 @@
 import { basicBlockComponents, commonMarginStyle } from "tajushin/blocks/html";
 import { createHtmlRenderer, html } from "tajushin/renderer";
+import { accentHeadingComponent } from "./accent-heading/html";
 import { calloutComponent } from "./callout/html";
 import { page } from "./definitions";
 import { templateBlockComponents } from "./template-blocks";
@@ -15,9 +16,10 @@ export const renderer = createHtmlRenderer({
 
   ...basicBlockComponents,
 
-  // 基本ブロックの派生（お知らせ枠）
+  // 基本ブロックの派生（装飾見出し・お知らせ枠）
+  "demo:accent-heading": accentHeadingComponent,
   "demo:callout": calloutComponent,
 
-  // テンプレート固有ブロック（そのテンプレートで開いたときだけ描かれる）
+  // テンプレートのブロック（そのテンプレートで開いたときだけ描かれる）
   ...templateBlockComponents,
 });

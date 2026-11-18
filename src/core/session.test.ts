@@ -336,6 +336,26 @@ describe("テンプレート固有ブロック", () => {
 
   it("テンプレートの名前を検査する", () => {
     expect(() => defineType({ ...cards, template: "LP!" })).toThrow();
+    expect(() => defineType({ ...text, type: "t:addable", addable: true })).toThrow("template");
+  });
+
+  it("中にブロックを置ける。中のブロックは追加・削除できる", () => {
+    const framed = defineType({ ...cards, type: "test:framed-cards", slots: { note: { kind: "blocks", accept: { groups: ["block"] } } } });
+    const reg = new Registry([page, box, text, framed]);
+    const s = open([{ ...reg.createNode(framed.type), id: "f" }], reg);
+    const child = node("test:text", "c", {}, reg);
+    expect(s.apply({ ops: [{ op: "insert", parent: "f", slot: "note", after: null, node: child }] }).ok).toBe(true);
+    expect(s.apply({ ops: [{ op: "remove", id: "c" }] }).ok).toBe(true);
+  });
+
+  it("addable を付けたテンプレートのブロックは、追加・削除できる。描くのはそのテンプレートだけ", () => {
+    const banner = defineType({ ...cards, type: "test:banner", addable: true });
+    const reg = new Registry([page, box, text, banner]);
+    const s = open([], reg);
+    const added = node("test:banner", "n", {}, reg);
+    expect(s.apply({ ops: [{ op: "insert", parent: "root", slot: "main", after: null, node: added }] }).ok).toBe(true);
+    expect(resolve(s.root, { registry: reg, template: "notice" }).slots.main).toEqual([]);
+    expect(s.apply({ ops: [{ op: "remove", id: "n" }] }).ok).toBe(true);
   });
 });
 

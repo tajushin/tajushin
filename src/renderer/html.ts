@@ -124,20 +124,22 @@ const DECORATION_STYLE: Readonly<Record<string, (value: string) => string | null
   ...HIGHLIGHT_STYLE,
 };
 
+/** 段落・項目・用語・説明の中に置けるもの（改行・太字・斜体・リンクと、span の style による文字の大きさ・色・背景色） */
+const INLINE_TAGS = {
+  br: [],
+  strong: [],
+  em: [],
+  a: ["href"],
+  span: ["style"],
+} as const satisfies Readonly<Record<string, readonly string[]>>;
+
 /**
  * リッチテキストの形式 "html-block" で残すもの。段落（p）の並びで、段落ごとに行の揃え（p の text-align）を持てる。
  * 段落の中に改行・太字・斜体・リンクと、span の style による文字の大きさ・色・背景色を持てる。
  * tajushin/richtext の ProseMirror のスキーマと揃えておく
  */
 export const HTML_BLOCK: HtmlAllowList = {
-  tags: {
-    p: ["style"],
-    br: [],
-    strong: [],
-    em: [],
-    a: ["href"],
-    span: ["style"],
-  },
+  tags: { p: ["style"], ...INLINE_TAGS },
   styles: {
     p: ALIGN_STYLE,
     span: DECORATION_STYLE,
@@ -172,14 +174,7 @@ export const HTML_INLINE: HtmlAllowList = {
  * 値は項目だけで、ul・ol は Renderer が包む
  */
 export const HTML_LIST: HtmlAllowList = {
-  tags: {
-    li: ["style"],
-    br: [],
-    strong: [],
-    em: [],
-    a: ["href"],
-    span: ["style"],
-  },
+  tags: { li: ["style"], ...INLINE_TAGS },
   styles: {
     li: ALIGN_STYLE,
     span: DECORATION_STYLE,
@@ -192,16 +187,7 @@ export const HTML_LIST: HtmlAllowList = {
  * 値は組だけで、dl は Renderer が包む
  */
 export const HTML_DL: HtmlAllowList = {
-  tags: {
-    div: [],
-    dt: [],
-    dd: [],
-    br: [],
-    strong: [],
-    em: [],
-    a: ["href"],
-    span: ["style"],
-  },
+  tags: { div: [], dt: [], dd: [], ...INLINE_TAGS },
   styles: {
     span: DECORATION_STYLE,
   },
@@ -253,7 +239,8 @@ export function sanitizeHtml(html: string, allow: HtmlAllowList): string {
         continue;
       }
       // 段落の中に段落（項目の中に項目）は入れられないので、開いているものを先に閉じる（ブラウザの解釈と揃える）
-      const closing = open.findLast((tag) => AUTO_CLOSE_TAGS[name]?.includes(tag));
+      const closes = AUTO_CLOSE_TAGS[name];
+      const closing = closes && open.findLast((tag) => closes.includes(tag));
       if (closing !== undefined) out += closeUntil(open, closing);
       out += `<${name}${sanitizeAttributes(attrs ?? "", allowed, allow.styles?.[name] ?? {})}>`;
       if (!VOID_TAGS.has(name)) open.push(name);

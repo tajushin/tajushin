@@ -1,8 +1,17 @@
 import type { ResolvedNode } from "../core/index";
 import { EDITABLE_ATTRIBUTE, type Renderer } from "../renderer/index";
-import { blockIcon, type BlockKind } from "./icons";
+import { MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, type BlockKind } from "./icons";
 import { UI_ATTRIBUTE, createUiHost, type InlineEditor, type InlineEditorPlugin } from "./inline";
-import { PROTOCOL, isProtocolMessage, type FromPreview, type ToPreview } from "./protocol";
+import {
+  PROTOCOL,
+  isProtocolMessage,
+  type BlockMoves,
+  type BlockSlots,
+  type FromPreview,
+  type InsertionPoint,
+  type PreviewCommand,
+  type ToPreview,
+} from "./protocol";
 
 export { BLOCK_ICON, TEMPLATE_ICON, blockIcon, type BlockKind } from "./icons";
 export { UI_ATTRIBUTE, createUiHost } from "./inline";
@@ -48,6 +57,21 @@ interface MarkerRange {
   depth: number;
 }
 
+/** ブロックの間を、それを示す線から上下に何 px まで拾うか */
+const GAP_REACH = 7;
+
+/** ブロックの間（ブロックを入れる場所）と、それを示す線の位置（画面の座標） */
+interface Gap {
+  point: InsertionPoint;
+  left: number;
+  right: number;
+  y: number;
+}
+
+function samePoint(a: InsertionPoint | null, b: InsertionPoint | null): boolean {
+  return a === b || (a !== null && b !== null && a.parent === b.parent && a.slot === b.slot && a.after === b.after);
+}
+
 /** その場で編集している最中の props */
 interface Editing {
   key: string;
@@ -72,6 +96,16 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   let templateTypes = new Set<string>();
   /** 描いている木の中の、テンプレート固有ブロックのキー（覆いを掛ける）。描画のメッセージを受けたときに求める */
   let templateKeys: string[] = [];
+  /** 型ごとの、ブロックを置ける Slot と、その数の上限 */
+  let blockSlots: BlockSlots = {};
+  /** 選択中のブロックを動かせるか（ブロック用のツールバーの ↑↓） */
+  let moves: BlockMoves = null;
+  /** 親が選んでいる、ブロックを入れる場所 */
+  let insertion: InsertionPoint | null = null;
+  /** ポインタの下の、ブロックの間 */
+  let hoveredGap: InsertionPoint | null = null;
+  /** ブロックの間の位置。ブロックの位置が変わりうるとき（描き直し・スクロール・大きさの変化・動かしている間）に捨てる */
+  let gapCache: Gap[] | null = null;
   let nodes = new Map<string, ResolvedNode>();
   let ranges = new Map<string, MarkerRange>();
   let selected: string | null = null;
@@ -88,7 +122,9 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   /** 親の仮の URL（まだ保存していない画像） → この文書で作った URL */
   const assetUrls = new Map<string, string>();
 
-  const overlay = createOverlay();
+  const overlay = createOverlay({
+    onCommand: (command) => post({ protocol: PROTOCOL, type: "command", command }),
+  });
 
   function post(message: FromPreview): void {
     window.parent.postMessage(message, parentOrigin);
@@ -220,6 +256,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   let following = 0;
   let followFrame = 0;
   function follow(): void {
+    gapCache = null;
     drawOverlay();
     followFrame = following > 0 && !destroyed ? requestAnimationFrame(follow) : 0;
   }
@@ -242,17 +279,24 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   function drawOverlay(): void {
     // 位置をすべて読んでから書く（読み書きを交互にすると、そのたびにレイアウトの計算が走る）。
     // テンプレート固有ブロックの覆いは、その場で編集している間はそのブロックだけ外す（文字を見やすくする）
-    const tints = templateKeys.flatMap((key) => (key === editing?.key ? [] : (rectOf(key) ?? [])));
+    const tints = templateKeys.flatMap((key) => (key === editing?.key ? [] : tintRects(key)));
     const selectedRect = rectOf(selected);
     const hoveredRect = hovered !== selected ? rectOf(hovered) : null;
+    const gapOf = (point: InsertionPoint | null): Gap | null => (point ? (gaps().find((gap) => samePoint(gap.point, point)) ?? null) : null);
+    const selectedGap = gapOf(insertion);
+    const hoverGap = samePoint(hoveredGap, insertion) ? null : gapOf(hoveredGap);
     const label = selected ? labels[nodes.get(selected)?.type ?? ""] : undefined;
     overlay.tint(tints);
     overlay.place("selected", selectedRect, {
       text: label && editing ? `${label}を編集中` : label,
       kind: kindOf(selected),
       editing: editing !== null,
+      // その場で編集している間は、文字のツールバーと重ならないよう出さない
+      moves: editing ? null : moves,
     });
     overlay.place("hover", hoveredRect, { kind: kindOf(hovered) });
+    overlay.gap("selected", selectedGap);
+    overlay.gap("hover", hoverGap);
     revealPending(selectedRect);
   }
 
@@ -260,8 +304,72 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   /** 次のフレームで Overlay を描く（同じフレームの中で何度呼んでも 1 回だけ描く） */
   function updateOverlay(): void {
     if (destroyed) return;
+    gapCache = null;
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(drawOverlay);
+  }
+
+  /**
+   * テンプレート固有ブロックの覆いの位置。中に利用者のブロックがあれば、その上下の部分だけにする
+   * （利用者のブロックまでテンプレートの部分に見えないように。中のブロックは縦に並ぶものとして、上端から下端までを外す）
+   */
+  function tintRects(key: string): DOMRect[] {
+    const rect = rectOf(key);
+    const node = nodes.get(key);
+    if (!rect || !node) return [];
+    // 各 Slot の最初と最後のブロックだけを測る（縦に並ぶので、その上端と下端で足りる）
+    const inner = Object.keys(blockSlots[node.type] ?? {})
+      .flatMap((slot) => {
+        const children = node.slots[slot] ?? [];
+        return children.length > 1 ? [children[0]!, children.at(-1)!] : children;
+      })
+      .flatMap((child) => rectOf(child.key) ?? []);
+    if (inner.length === 0) return [rect];
+    const top = Math.min(...inner.map((r) => r.top));
+    const bottom = Math.max(...inner.map((r) => r.bottom));
+    return [
+      new DOMRect(rect.left, rect.top, rect.width, top - rect.top),
+      new DOMRect(rect.left, bottom, rect.width, rect.bottom - bottom),
+    ].filter((r) => r.height > 0);
+  }
+
+  /**
+   * ブロックの間（ブロックを入れる場所）。ブロックを置ける Slot の、隣り合うブロックの間と、先頭のブロックの前。
+   * 数の上限に達した Slot（ブロックが 1 つ入ったマスなど）は除く。位置は画面の座標。
+   * 間の真ん中（先頭の前は少し上）に線を引く。ブロックの位置が変わるまで、測った結果を使い回す
+   */
+  function gaps(): Gap[] {
+    if (gapCache) return gapCache;
+    const found: Gap[] = [];
+    for (const node of nodes.values()) {
+      for (const [slot, max] of Object.entries(blockSlots[node.type] ?? {})) {
+        const children = node.slots[slot] ?? [];
+        if (max !== null && children.length >= max) continue;
+        const rects = children.map((child) => rectOf(child.key));
+        rects.forEach((next, i) => {
+          const prev = i > 0 ? rects[i - 1] : null;
+          if (!next) return;
+          found.push({
+            point: { parent: node.id, slot, after: i > 0 ? children[i - 1]!.id : null },
+            left: Math.min(prev?.left ?? next.left, next.left),
+            right: Math.max(prev?.right ?? next.right, next.right),
+            y: prev ? (prev.bottom + next.top) / 2 : next.top - 4,
+          });
+        });
+      }
+    }
+    return (gapCache = found);
+  }
+
+  /** 画面の (x, y) にある、ブロックの間。重なるときは、いちばん内側（幅の狭いもの） */
+  function gapAt(x: number, y: number): Gap | null {
+    let best: Gap | null = null;
+    for (const gap of gaps()) {
+      // 線の上下 GAP_REACH px で拾う（間のほかの部分のクリックは、これまでどおり入れ物を選ぶ）
+      if (x < gap.left || x > gap.right || Math.abs(y - gap.y) > GAP_REACH) continue;
+      if (!best || gap.right - gap.left < best.right - best.left) best = gap;
+    }
+    return best;
   }
 
   /** 要素を含む Node のうち、いちばん内側のもの */
@@ -361,6 +469,12 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     }
     e.preventDefault();
     e.stopPropagation();
+    // ブロックの間をクリックしたら、そこをブロックを入れる場所に選ぶ
+    const gap = editing ? null : gapAt(e.clientX, e.clientY);
+    if (gap) {
+      post({ protocol: PROTOCOL, type: "selectInsertion", insertion: gap.point });
+      return;
+    }
     const key = hitTest(target);
     // 選択中のブロックの文字をもう一度クリックしたら、その場で編集を始める
     if (key !== null && key === selected && !editing) {
@@ -380,14 +494,18 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   };
   const onSubmit = (e: Event): void => e.preventDefault();
   const onPointerMove = (e: PointerEvent): void => {
-    const key = hitTest(e.target);
-    if (key !== hovered) {
+    // ブロックの間の上では、ブロックではなく間を示す
+    const gap = editing || isOwnUi(e) ? null : (gapAt(e.clientX, e.clientY)?.point ?? null);
+    const key = gap ? null : hitTest(e.target);
+    if (key !== hovered || !samePoint(gap, hoveredGap)) {
       hovered = key;
+      hoveredGap = gap;
       updateOverlay();
     }
   };
   const onPointerLeave = (): void => {
     hovered = null;
+    hoveredGap = null;
     updateOverlay();
   };
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -395,10 +513,14 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     if (e.defaultPrevented || isOwnUi(e) || isEditable(e.target)) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
-    let command: "undo" | "redo" | "delete" | null = null;
+    let command: PreviewCommand | null = null;
     if (mod && key === "z") command = e.shiftKey ? "redo" : "undo";
     else if (mod && key === "y") command = "redo";
     else if (!mod && (e.key === "Delete" || e.key === "Backspace")) command = "delete";
+    // Alt+↑・Alt+↓ で選択中のブロックを動かす（リストの項目と同じキー）
+    else if (!mod && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && selected !== null && !editing) {
+      command = e.key === "ArrowUp" ? "moveUp" : "moveDown";
+    }
     else if (!mod && e.key === "Enter" && selected !== null && !editing) {
       // Enter で選択中のブロックの文字を編集し始める
       const element = firstEditable(selected);
@@ -422,6 +544,9 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         labels = message.labels;
         inline = message.inline;
         templateTypes = new Set(message.templateTypes);
+        blockSlots = message.blockSlots;
+        moves = message.moves;
+        insertion = message.insertion;
         nodes = collectNodes(message.tree);
         templateKeys = [...nodes].flatMap(([key, node]) => (templateTypes.has(node.type) ? [key] : []));
         // 印は描画のメッセージごとに決め直す（描画が飛ばされても、後の別の描き直しに持ち越さない）
@@ -438,6 +563,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       }
       case "select":
         selected = message.key;
+        moves = message.moves;
+        insertion = message.insertion;
         if (editing && editing.key !== selected) stopEditing();
         if (message.reveal) pendingReveal = message.key;
         updateOverlay();
@@ -578,13 +705,13 @@ function collectNodes(tree: ResolvedNode): Map<string, ResolvedNode> {
  * サイトの CSS（body > :last-child など）に影響させず、サイトの CSS にも影響されないよう、createUiHost に置く。
  * どれもサイトの要素には触らず、ブロックの位置に重ねて描くだけ（クリックは下へ通す）
  */
-function createOverlay() {
+function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
   const { host, shadow } = createUiHost(document, "tajushin-overlay", {
     style: "inset:0;pointer-events:none;",
     css: `
       :host { --block: #0969da; --template: #8250df; }
+      [hidden] { display: none !important; }
       .box { position: fixed; box-sizing: border-box; pointer-events: none; border-radius: 2px; }
-      .box[hidden] { display: none; }
       .hover { outline: 1px dashed var(--block); outline-offset: 2px; }
       .selected { outline: 2px solid var(--block); outline-offset: 2px; }
       .box.template { outline-color: var(--template); }
@@ -598,8 +725,31 @@ function createOverlay() {
         background: var(--block); color: #fff; font: 600 11px/18px system-ui, sans-serif;
         padding: 0 6px; border-radius: 3px; white-space: nowrap;
       }
-      .label[hidden] { display: none; }
       .label svg { flex: none; width: 12px; height: 12px; }
+      /* 選択中のブロックのツールバー（↑↓）。枠の右上に出す。ボタンだけはクリックを受ける */
+      .tools {
+        position: absolute; right: -4px; bottom: 100%; margin-bottom: 4px;
+        display: inline-flex; gap: 2px; pointer-events: auto;
+      }
+      .tools button {
+        display: grid; place-items: center; width: 24px; height: 20px; padding: 0;
+        border: 0; border-radius: 3px; background: var(--block); color: #fff; cursor: pointer;
+      }
+      .tools button:hover:not(:disabled) { filter: brightness(1.15); }
+      .tools button:disabled { opacity: 0.45; cursor: default; }
+      .tools button:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+      .selected.template .tools button { background: var(--template); }
+      /* ブロックの間（ブロックを入れる場所）。ポインタの下は細い線、選んだ場所は太い線と「ここに追加」 */
+      .gap { position: fixed; height: 0; pointer-events: none; border-top: 2px dashed var(--block); }
+      .gap::before {
+        content: "+"; position: absolute; left: -9px; top: -10px; width: 16px; height: 16px; border-radius: 50%;
+        background: var(--block); color: #fff; font: 700 13px/16px system-ui, sans-serif; text-align: center;
+      }
+      .gap.selected { border-top: 3px solid var(--block); }
+      .gap.selected::after {
+        content: "ここに追加"; position: absolute; left: 12px; top: -22px; padding: 0 6px; border-radius: 3px;
+        background: var(--block); color: #fff; font: 600 11px/18px system-ui, sans-serif; white-space: nowrap;
+      }
       /* テンプレート固有ブロックの覆い。少し灰色にし、斜線で「テンプレートの部分」とわかるようにする */
       .tint {
         background:
@@ -610,7 +760,15 @@ function createOverlay() {
     html: `
       <div class="tints"></div>
       <div class="box hover" hidden></div>
-      <div class="box selected" hidden><span class="label"><span class="icon"></span><span class="text"></span></span></div>`,
+      <div class="box selected" hidden>
+        <span class="label"><span class="icon"></span><span class="text"></span></span>
+        <span class="tools" hidden>
+          <button type="button" class="up" title="上へ (Alt+↑)" aria-label="ブロックを上へ">${MOVE_UP_ICON}</button>
+          <button type="button" class="down" title="下へ (Alt+↓)" aria-label="ブロックを下へ">${MOVE_DOWN_ICON}</button>
+        </span>
+      </div>
+      <div class="gap hover" hidden></div>
+      <div class="gap selected" hidden></div>`,
   });
   const boxes = {
     hover: shadow.querySelector<HTMLElement>(".hover")!,
@@ -620,6 +778,15 @@ function createOverlay() {
   const label = shadow.querySelector<HTMLElement>(".label")!;
   const labelIcon = shadow.querySelector<HTMLElement>(".label .icon")!;
   const labelText = shadow.querySelector<HTMLElement>(".label .text")!;
+  const tools = shadow.querySelector<HTMLElement>(".tools")!;
+  const upButton = shadow.querySelector<HTMLButtonElement>(".tools .up")!;
+  const downButton = shadow.querySelector<HTMLButtonElement>(".tools .down")!;
+  upButton.addEventListener("click", () => handlers.onCommand("moveUp"));
+  downButton.addEventListener("click", () => handlers.onCommand("moveDown"));
+  const gapLines = {
+    hover: shadow.querySelector<HTMLElement>(".gap.hover")!,
+    selected: shadow.querySelector<HTMLElement>(".gap.selected")!,
+  };
   let labelKind: BlockKind | null = null;
 
   function setRect(box: HTMLElement, rect: DOMRect): void {
@@ -637,7 +804,7 @@ function createOverlay() {
     place(
       which: keyof typeof boxes,
       rect: DOMRect | null,
-      options: { kind: BlockKind; text?: string; editing?: boolean },
+      options: { kind: BlockKind; text?: string; editing?: boolean; moves?: BlockMoves },
     ): void {
       const box = boxes[which];
       if (!rect) {
@@ -655,7 +822,20 @@ function createOverlay() {
           labelIcon.innerHTML = blockIcon(options.kind);
         }
         box.classList.toggle("editing", options.editing ?? false);
+        const moves = options.moves ?? null;
+        tools.hidden = moves === null;
+        upButton.disabled = !moves?.up;
+        downButton.disabled = !moves?.down;
       }
+    },
+    /** ブロックの間を示す線を置く（無ければ隠す） */
+    gap(which: keyof typeof gapLines, gap: { left: number; right: number; y: number } | null): void {
+      const line = gapLines[which];
+      line.hidden = gap === null;
+      if (!gap) return;
+      line.style.left = `${gap.left}px`;
+      line.style.top = `${gap.y - 1}px`;
+      line.style.width = `${gap.right - gap.left}px`;
     },
     /** テンプレート固有ブロックの覆いを、渡した位置に置き直す */
     tint(rects: readonly DOMRect[]): void {

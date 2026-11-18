@@ -18,7 +18,8 @@
 .app {
   display: grid;
   grid-template-rows: 48px minmax(0, 1fr);
-  grid-template-columns: 200px minmax(0, 1fr) 300px;
+  /* パレットは、ブロックセットの見出しで字下げしても「ディスクロージャー」が 1 行に収まる幅にする */
+  grid-template-columns: 220px minmax(0, 1fr) 300px;
   height: 100%;
 }
 
@@ -66,7 +67,9 @@ button:hover:not(:disabled) {
   background: #eaeef2;
 }
 
-button:disabled {
+/* 無効にしたボタンと入力欄（数値の toggle がチェック中のスライダーなど） */
+button:disabled,
+input:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -110,6 +113,24 @@ h2 {
   font-size: 12px;
   font-weight: 600;
   color: #59636e;
+}
+
+/* パレット。ブロックセットごとに、見出し（開け閉めできる）の下にブロックを並べる */
+.palette-set {
+  margin-bottom: 12px;
+}
+
+.palette-set summary {
+  margin-bottom: 8px;
+  font-weight: 600;
+  color: #1f2328;
+  cursor: pointer;
+}
+
+.palette-blocks {
+  margin-left: 4px;
+  padding-left: 8px;
+  border-left: 2px solid #d0d7de;
 }
 
 .palette button {
@@ -183,13 +204,18 @@ h2 {
   color: #8250df;
 }
 
-.node-title .tag {
+/* 小さな札（テンプレート固有・既定）。色は札ごとに付ける */
+.node-title .tag,
+.tag-default {
   padding: 0 6px;
   border-radius: 999px;
-  background: #fbefff;
-  color: #8250df;
   font-size: 11px;
   font-weight: 600;
+}
+
+.node-title .tag {
+  background: #fbefff;
+  color: #8250df;
   line-height: 18px;
 }
 
@@ -228,8 +254,9 @@ select:focus {
   outline-offset: -1px;
 }
 
-/* ブロック操作（上へ・下へ・削除）。見出しの下にボタンを並べる */
-.actions {
+/* ブロック操作（上へ・下へ・削除）と、組（group）にまとめた props。線で区切り、見出しの下に並べる */
+.actions,
+.prop-group {
   margin-top: 20px;
   padding-top: 16px;
   border-top: 1px solid #d0d7de;
@@ -394,11 +421,6 @@ input[type="range"] {
   font-weight: 400;
 }
 
-/* 無効にした入力欄（数値の toggle がチェック中のスライダーなど） */
-input:disabled {
-  opacity: 0.45;
-}
-
 input[type="range"]:focus {
   outline-offset: 2px;
 }
@@ -419,15 +441,7 @@ input[type="range"]:focus {
 
 .color-input output {
   font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-weight: 400;
   color: #59636e;
-}
-
-/* 組（group）にまとめた props。見出しの下に欄と、組の操作のボタンを並べる */
-.prop-group {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid #d0d7de;
 }
 
 .prop-group h2 {
@@ -441,10 +455,6 @@ input[type="range"]:focus {
 /* 値の無い数値が、既定（共通の値・型ごとの既定）を使っている印 */
 .tag-default {
   margin-left: 6px;
-  padding: 0 6px;
-  border-radius: 999px;
   background: #eaeef2;
   color: #59636e;
-  font-size: 11px;
-  font-weight: 600;
 }

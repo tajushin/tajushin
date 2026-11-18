@@ -1,10 +1,11 @@
-import { Registry, defineType, type Definition } from "tajushin/core";
-import { basicBlocks, commonMarginProps, frame } from "tajushin/blocks";
+import { Registry, defineType, type BlockSet } from "tajushin/core";
+import { basicBlocks, commonMarginProps } from "tajushin/blocks";
+import { accentHeading } from "./accent-heading/definition";
 import { callout } from "./callout/definition";
-import { templateBlocks } from "./template-blocks";
+import { templateBlocks, templateProvidedBlocks } from "./template-blocks";
 
 // サイトが用意する Definition。ブロックは tajushin の基本ブロックセット（tajushin/blocks）を使い、
-// サイトが用意するのはページ（ルート）の型と、カスタムブロック（基本ブロックの派生のお知らせ枠・テンプレート固有ブロック）だけ
+// サイトが用意するのはページ（ルート）の型と、カスタムブロック（基本ブロックの派生・テンプレートのブロック）だけ
 
 /** ページ。全ブロック共通の余白（commonMarginProps）を持ち、本文の slot に "block" グループの型を置ける */
 export const page = defineType({
@@ -18,8 +19,7 @@ export const page = defineType({
   editor: { label: "ページ" },
 });
 
-/** パレットに並べるブロック。基本ブロックセットの枠線の後ろに、お知らせ枠を入れる */
-const blocks: Definition[] = [...basicBlocks];
-blocks.splice(blocks.indexOf(frame) + 1, 0, callout);
+/** サイトのカスタムブロックセット（基本ブロックの派生）。パレットでは、基本ブロックセットより上に出す（mountEditor の blockSets） */
+export const siteBlockSet: BlockSet = { name: "demo:site", label: "サンプルサイトのブロック", blocks: [accentHeading, callout] };
 
-export const registry = new Registry([page, ...blocks, ...templateBlocks]);
+export const registry = new Registry([page, ...siteBlockSet.blocks, ...basicBlocks, ...templateBlocks, ...templateProvidedBlocks]);

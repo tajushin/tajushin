@@ -7,6 +7,22 @@ export const PROTOCOL = "tajushin-preview/1";
 
 type Message<T extends string, B = {}> = { protocol: typeof PROTOCOL; type: T } & B;
 
+/** ブロックを入れる場所（Slot の中の、after の後ろ。after が null なら先頭）。Node は ID で指す */
+export interface InsertionPoint {
+  parent: string;
+  slot: string;
+  after: string | null;
+}
+
+/** 選択中のブロックを、前・後ろへ動かせるか。動かせないブロック（グリッドのマスなど）は null */
+export type BlockMoves = { up: boolean; down: boolean } | null;
+
+/** 型ごとの、ブロックを置ける（blocks の）Slot と、その数の上限（無ければ null） */
+export type BlockSlots = Record<string, Record<string, number | null>>;
+
+/** プレビューから親に頼む操作（Ctrl+Z などのキー、ブロック用のツールバー） */
+export type PreviewCommand = "undo" | "redo" | "delete" | "moveUp" | "moveDown";
+
 /** 親 → iframe */
 export type ToPreview =
   | Message<
@@ -19,6 +35,12 @@ export type ToPreview =
         inline: Record<string, Record<string, string>>;
         /** テンプレート固有ブロックの型。プレビューでは覆いを掛け、名札の色とアイコンを変えて見分けられるようにする */
         templateTypes: string[];
+        /** プレビューは、この Slot の中のブロックの間を選べるようにする（上限に達した Slot は除く） */
+        blockSlots: BlockSlots;
+        /** 選択中のブロックを動かせるか（ブロック用のツールバーの ↑↓） */
+        moves: BlockMoves;
+        /** 選んでいる、ブロックを入れる場所（ブロックを選んでいるときは null） */
+        insertion: InsertionPoint | null;
         /**
          * この描画が、プレビューから送られたその場での編集（setProp）だけを反映したものか。
          * 編集中の Agent は描き直さない（画面はもうその内容になっていて、描き直すと編集が途切れる）
@@ -36,14 +58,16 @@ export type ToPreview =
         assets?: Record<string, Blob>;
       }
     >
-  | Message<"select", { key: string | null; reveal: boolean }>;
+  | Message<"select", { key: string | null; reveal: boolean; moves: BlockMoves; insertion: InsertionPoint | null }>;
 
 /** iframe → 親 */
 export type FromPreview =
   | Message<"ready">
   | Message<"rendered">
   | Message<"select", { key: string | null }>
-  | Message<"command", { command: "undo" | "redo" | "delete" }>
+  | Message<"command", { command: PreviewCommand }>
+  /** ブロックの間（ブロックを入れる場所）を選んだ */
+  | Message<"selectInsertion", { insertion: InsertionPoint }>
   /** その場での編集で props の値が変わった。編集中は打つたびに来る */
   | Message<"setProp", { id: string; prop: string; value: string }>
   /** その場での編集を始めた・終えた。親は undo の履歴の区切りに使う */

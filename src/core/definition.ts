@@ -182,11 +182,40 @@ export interface Definition {
     next: Readonly<Record<string, Json>>,
   ): { set?: { [key: string]: Json }; confirm?: string } | null;
   /**
-   * テンプレート固有ブロックにする。値はそのブロックを持つテンプレートの名前。
-   * テンプレート固有ブロックは利用者が追加・削除できない（props の設定と移動はできる）。
-   * Resolve でテンプレートを指定したとき、そのテンプレートのものだけを描く
+   * そのテンプレートのブロックにする。値はテンプレートの名前。Resolve でテンプレートを指定したとき、そのテンプレートのものだけを描く。
+   * addable を付けなければテンプレート固有ブロック（テンプレートが置き、利用者は追加・削除できない。props の設定と移動はできる）
    */
   template?: string;
+  /**
+   * テンプレートが提供する、利用者が追加・削除できるブロックにする（template と一緒に書く）。
+   * Editor は、そのテンプレートで開いたときだけパレットに出す
+   */
+  addable?: boolean;
+}
+
+/**
+ * ブロックセット。Editor のパレットで、ブロックをまとめて見出しを付けて出す単位（mountEditor の blockSets）。
+ * Registry には、blocks を別に登録する
+ */
+export interface BlockSet {
+  /** 名前（"tajushin:basic" など） */
+  name: string;
+  /** パレットに出す見出し */
+  label: string;
+  /** パレットに並べる順の Definition */
+  blocks: readonly Definition[];
+  /** 土台のセット（基本ブロックセットなど）。パレットの一番下に出す */
+  base?: boolean;
+}
+
+/** template（mountEditor・resolve に渡すテンプレートの名前。省くとテンプレートを使わない）で表示する型か */
+export function isShownInTemplate(def: Definition, template: string | undefined): boolean {
+  return def.template === undefined || def.template === template;
+}
+
+/** テンプレート固有ブロック（テンプレートが置き、利用者は追加・削除できない）か */
+export function isFixedTemplateBlock(def: Definition): boolean {
+  return def.template !== undefined && def.addable !== true;
 }
 
 const TYPE_NAME = /^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/;
@@ -202,6 +231,9 @@ export function defineType<const D extends Definition>(def: D): D {
   }
   if (def.template !== undefined && !TEMPLATE_NAME.test(def.template)) {
     throw new Error(`${def.type}: template は英小文字・数字・"-" の名前にしてください: ${def.template}`);
+  }
+  if (def.addable && def.template === undefined) {
+    throw new Error(`${def.type}: addable は template と一緒に書いてください`);
   }
   if (!Number.isInteger(def.version) || def.version < 1) {
     throw new Error(`${def.type}: version は 1 以上の整数にしてください`);
@@ -293,6 +325,14 @@ export function fillCount(slot: SlotSpec, props: Readonly<Record<string, Json>>)
   const count = Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
   return slot.max !== undefined ? Math.min(count, slot.max) : count;
 }
+
+/** 値が props の定義（範囲・選択肢）に合えばその値、合わなければ（値が無いときも）既定値 */
+export function validValue<S extends PropSpec>(spec: S, value: Json | undefined): Widen<S["default"]> {
+  return (value !== undefined && checkPropValue(spec, value) === null ? value : spec.default) as Widen<S["default"]>;
+}
+
+/** 既定値のリテラル型（"left"・100 など）を、値の型（string・number・boolean）に広げる */
+type Widen<T> = T extends number ? number : T extends string ? string : T extends boolean ? boolean : T;
 
 /** 値が props の定義に合うかを見る。合わなければ理由を返す（hard の検査） */
 export function checkPropValue(spec: PropSpec, value: Json): string | null {

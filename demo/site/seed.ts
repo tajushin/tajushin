@@ -54,6 +54,7 @@ export function createSeed(registry: Registry, id: RootId): RootSnapshot {
         text: "<p>枠線の中にはブロックをいくつでも置けます。区切り線と枠線は、線の種類・太さ・色と余白を指定できます。</p>",
       }),
     ]),
+    registry.createNode("demo:accent-heading", { text: "見出しも装飾できます", eyebrow: "CUSTOM BLOCK", level: "h2" }),
     frameOf(registry, "demo:callout", "お知らせ枠", [
       registry.createNode("tajushin:text", {
         text: "<p>基本ブロックの枠線を元に、サイトが作ったブロックです。種類（お知らせ・注意）の設定を足し、背景色と見出しの前の印を付けています。</p>",

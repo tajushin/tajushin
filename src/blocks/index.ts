@@ -1,4 +1,4 @@
-import type { Definition } from "../core/index";
+import type { BlockSet, Definition } from "../core/index";
 import { button } from "./button/definition";
 import { disclosure } from "./disclosure/definition";
 import { divider } from "./divider/definition";
@@ -33,3 +33,6 @@ export { commonMarginProps, marginProps } from "./shared/margin";
  *   new Registry([page, ...basicBlocks, ...customBlocks])
  */
 export const basicBlocks: readonly Definition[] = [heading, text, list, image, button, divider, frame, disclosure, grid, gridCell];
+
+/** 基本ブロックセット。Editor のパレットでは、ほかのブロックセットの下に出す（mountEditor の blockSets） */
+export const basicBlockSet: BlockSet = { name: "tajushin:basic", label: "基本ブロックセット", blocks: basicBlocks, base: true };

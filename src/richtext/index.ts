@@ -1,6 +1,7 @@
 import { baseKeymap, toggleMark } from "prosemirror-commands";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
+import type { Node as PmNode } from "prosemirror-model";
 import { EditorState, Plugin, TextSelection, type Command } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import type { InlineEditor, InlineEditorOptions, InlineEditorPlugin } from "../preview/inline";
@@ -8,8 +9,6 @@ import {
   canAlign,
   clearFormatting,
   formatMarks,
-  dlBackspace,
-  dlEnter,
   hasMovableItems,
   insertHardBreak,
   moveItem,
@@ -189,13 +188,9 @@ function mountEditor(
     keys["Alt-ArrowDown"] = moveItem(1);
   }
   const enterKeys = { split: splitKeepingAlign, break: insertHardBreak, exit };
-  keys.Enter = enterKeys[format.enter];
+  keys.Enter = typeof format.enter === "function" ? format.enter : enterKeys[format.enter];
   keys["Shift-Enter"] = enterKeys[format.shiftEnter];
-  // 説明リストは、用語と説明で Enter・Backspace の動きを変える（決まらないときは既定の動き）
-  if (schema.nodes.term) {
-    keys.Enter = dlEnter;
-    keys.Backspace = dlBackspace;
-  }
+  if (format.backspace) keys.Backspace = format.backspace;
 
   const plugins = [
     history(),
@@ -273,32 +268,40 @@ function mountEditor(
   };
 }
 
+/** 空の要素に案内を出す属性 */
+function placeholderAttrs(label: string): Record<string, string> {
+  return { class: "tj-placeholder", "data-placeholder": label };
+}
+
 function placeholderPlugin(text: string, placeholders: Readonly<Record<string, string>> | undefined): Plugin {
+  // ノードごとの案内（説明リストの用語・説明）。空のものすべてに出す。文書が変わったときだけ作り直す
+  if (placeholders) {
+    const build = (doc: PmNode): DecorationSet => {
+      const found: Decoration[] = [];
+      doc.descendants((node, pos) => {
+        const label = placeholders[node.type.name];
+        if (label !== undefined && node.content.size === 0) found.push(Decoration.node(pos, pos + node.nodeSize, placeholderAttrs(label)));
+        return !node.isTextblock;
+      });
+      return DecorationSet.create(doc, found);
+    };
+    const plugin: Plugin<DecorationSet> = new Plugin({
+      state: { init: (_config, state) => build(state.doc), apply: (tr, set) => (tr.docChanged ? build(tr.doc) : set) },
+      props: { decorations: (state) => plugin.getState(state) },
+    });
+    return plugin;
+  }
   return new Plugin({
     props: {
       // 段落の無い形式では、編集している要素そのものに案内を出す
       attributes(state): Record<string, string> {
-        return state.doc.isTextblock && state.doc.content.size === 0 ? { class: "tj-placeholder", "data-placeholder": text } : {};
+        return state.doc.isTextblock && state.doc.content.size === 0 ? placeholderAttrs(text) : {};
       },
       decorations(state) {
         if (state.doc.isTextblock) return null;
-        // ノードごとの案内（説明リストの用語・説明）。空のものすべてに出す
-        if (placeholders) {
-          const found: Decoration[] = [];
-          state.doc.descendants((node, pos) => {
-            const label = placeholders[node.type.name];
-            if (label !== undefined && node.content.size === 0) {
-              found.push(Decoration.node(pos, pos + node.nodeSize, { class: "tj-placeholder", "data-placeholder": label }));
-            }
-            return !node.isTextblock;
-          });
-          return DecorationSet.create(state.doc, found);
-        }
         const first = state.doc.firstChild;
         if (state.doc.childCount !== 1 || !first || first.content.size !== 0) return null;
-        return DecorationSet.create(state.doc, [
-          Decoration.node(0, first.nodeSize, { class: "tj-placeholder", "data-placeholder": text }),
-        ]);
+        return DecorationSet.create(state.doc, [Decoration.node(0, first.nodeSize, placeholderAttrs(text))]);
       },
     },
   });
