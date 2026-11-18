@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addHeadTags, resolvePreviewSource } from "./template";
+import { addHeadTags, inheritedFromPage, resolvePreviewSource } from "./template";
 
 const add = { stylesheets: ["/site.css"], scripts: ["/entry.js?a=1&b=2"] };
 const TAGS = '<link rel="stylesheet" href="/site.css"><script type="module" src="/entry.js?a=1&amp;b=2"></script>';
@@ -64,13 +64,34 @@ describe("resolvePreviewSource", () => {
   });
 
   it("HTML には管理画面のページの import map を引き継ぎ、URL のページには足さない", async () => {
-    const maps = ['{"imports":{"tajushin/preview":"/tajushin/preview.js"}}'];
-    expect(await resolvePreviewSource({ html: "<main></main>" }, base, maps)).toMatchObject({
-      srcdoc: `<script type="importmap">${maps[0]}</script><main></main>`,
+    const page = { importMaps: ['{"imports":{"tajushin/preview":"/tajushin/preview.js"}}'] };
+    expect(await resolvePreviewSource({ html: "<main></main>" }, base, page)).toMatchObject({
+      srcdoc: `<script type="importmap">${page.importMaps[0]}</script><main></main>`,
     });
-    expect(await resolvePreviewSource({ url: "/preview" }, base, maps)).toEqual({
+    expect(await resolvePreviewSource({ url: "/preview" }, base, page)).toEqual({
       src: "https://admin.example.com/preview",
       origin: "https://admin.example.com",
     });
+  });
+
+  it("nonce があれば、足す <script>（import map と module スクリプト）に付ける（srcdoc は CSP を引き継ぐ）", async () => {
+    const page = { importMaps: ["{}"], nonce: 'a"b' };
+    expect(await resolvePreviewSource({ html: "<main></main>", scripts: ["/entry.js"], stylesheets: ["/site.css"] }, base, page)).toMatchObject({
+      srcdoc:
+        '<script type="importmap" nonce="a&quot;b">{}</script><link rel="stylesheet" href="/site.css">' +
+        '<script type="module" src="/entry.js" nonce="a&quot;b"></script><main></main>',
+    });
+  });
+});
+
+describe("inheritedFromPage", () => {
+  it("type の大文字・小文字を区別せずに import map を集め、nonce はプロパティから読む", () => {
+    const scripts = [
+      { type: " ImportMap ", textContent: '{"imports":{}}', nonce: "" },
+      { type: "module", textContent: "", nonce: "n0nce" },
+      { type: "", textContent: "x()", nonce: "" },
+    ];
+    expect(inheritedFromPage({ scripts } as unknown as Document)).toEqual({ importMaps: ['{"imports":{}}'], nonce: "n0nce" });
+    expect(inheritedFromPage({ scripts: [] } as unknown as Document)).toEqual({ importMaps: [], nonce: undefined });
   });
 });

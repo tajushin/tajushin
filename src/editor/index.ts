@@ -40,7 +40,7 @@ import type { AssetDriver, StorageAdapter } from "../storage/index";
 import { DEFAULT_IMAGE_ACCEPT, PendingAssets } from "./assets";
 import { confirmDialog, type ConfirmDialogOptions } from "./dialog";
 import editorCss from "./editor.css?inline";
-import { resolvePreviewSource, type PreviewSource } from "./template";
+import { inheritedFromPage, resolvePreviewSource, type PreviewSource } from "./template";
 
 export { alertDialog, confirmDialog, type AlertDialogOptions, type ConfirmDialogOptions } from "./dialog";
 export type { PreviewHtml, PreviewSource, PreviewUrl } from "./template";
@@ -92,12 +92,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const { registry, storage } = options;
   const [snapshot, previewSource] = await Promise.all([
     storage.load(options.rootId),
-    // このページの import map（バンドラを使わないサイトが tajushin/* を読むもの）を、HTML のテンプレートにも引き継ぐ
-    resolvePreviewSource(
-      options.preview,
-      location.href,
-      Array.from(document.querySelectorAll('script[type="importmap"]'), (script) => script.textContent ?? ""),
-    ),
+    // このページの import map と nonce を、HTML のテンプレートにも引き継ぐ
+    resolvePreviewSource(options.preview, location.href, inheritedFromPage(document)),
   ]);
   if (!snapshot) throw new Error(`Root が見つかりません: ${options.rootId}`);
   const session = new Session(registry, snapshot);
@@ -390,7 +386,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   /** type の slot が、利用者がブロックを足す（blocks の）Slot か。マスなどを置く parts の Slot には足さない */
   function isBlocksSlot(type: TypeName, slot: string): boolean {
-    return slot in (slotLimits[type] ?? {});
+    // in では "constructor" など Object の性質も当たる。プレビューから来た slot の名前をそのまま調べるので、自分の性質だけを見る
+    return Object.hasOwn(slotLimits[type] ?? {}, slot);
   }
 
   /** id のブロックの後ろ。置けなければ（マスなどの Part の後ろ・埋まった Slot も）null */

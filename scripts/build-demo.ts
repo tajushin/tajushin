@@ -54,26 +54,34 @@ function resolveSpecifier(spec: string, file: string): string {
   throw new Error(`${path(file)}: "${spec}" はバンドラ無しでは読めない（import map にも、demo/ の .ts にも無い）`);
 }
 
+/**
+ * CSS の @import（"…"・'…'・url(…) のどれでも）を直す。"tajushin/…" は配布物の URL にし（CSS は import map を
+ * 使わない）、相対・絶対の URL はそのまま。それ以外の名前（バンドラが node_modules から探すもの）は、
+ * バンドラ無しでは読めないので失敗にする。コメントの中は見ない
+ */
 function buildCss(css: string, file: string): string {
-  const out = css.replace(/@import\s+(["'])(tajushin\/[^"']+)\1/g, (_, quote: string, name: string) => {
-    const target = CSS_FILES[name];
-    if (!target) throw new Error(`${path(file)}: @import "${name}" に当たる配布物のファイルが無い（package-layout.ts の CSS_FILES）`);
-    return `@import ${quote}/${PACKAGE_DIR}/${target}${quote}`;
+  const pattern = /\/\*[\s\S]*?\*\/|@import\s+(?:url\(\s*(["']?)([^"')\s]+)\1\s*\)|(["'])(.+?)\3)/g;
+  return css.replace(pattern, (whole: string, _q1?: string, inUrl?: string, _q2?: string, inQuotes?: string) => {
+    const url = inUrl ?? inQuotes;
+    if (url === undefined || /^(?:\.{0,2}\/|[a-z][a-z\d+.-]*:)/i.test(url)) return whole; // コメント・URL
+    const target = CSS_FILES[url];
+    if (!target) throw new Error(`${path(file)}: @import "${url}" はバンドラ無しでは読めない（package-layout.ts の CSS_FILES に無い）`);
+    return `@import "/${PACKAGE_DIR}/${target}"`;
   });
-  const bare = /@import\s+(?:url\(\s*)?["']?(?![./]|https?:|data:)([^"')\s;]+)/.exec(out);
-  if (bare) throw new Error(`${path(file)}: @import "${bare[1]}" はバンドラ無しでは読めない`);
-  return out;
 }
 
 /** .ts のスクリプトを .js にし、import map を、最初の <link>・<script>（無ければ </head>）の前に足す */
 function buildHtml(html: string, file: string): string {
   const out = html.replace(/(<script\b[^>]*\bsrc=")([^":]+)\.ts(")/g, "$1$2.js$3");
+  // コメントの中は見ない（位置が変わらないよう、空白に置き換えたもので探す）
+  const visible = out.replace(/<!--[\s\S]*?-->/g, (comment) => " ".repeat(comment.length));
   // 書き換えられない形（' で囲んだ src・<link rel="modulepreload"> など）で .ts を読んでいたら、ブラウザで 404 になる
-  const left = /\b(?:src|href)=["']?([^"'\s>]+\.ts)\b/i.exec(out);
+  const left = /\b(?:src|href)=["']?([^"'\s>]+\.ts)\b/i.exec(visible);
   if (left) throw new Error(`${path(file)}: ${left[1]} を読んでいる（.js に書き換えられなかった）`);
-  const head = out.search(/<head\b/i);
-  const at = out.search(/<link\b|<script\b|<\/head>/i);
-  if (head < 0 || at < head) throw new Error(`${path(file)}: import map を足す場所（<head> の中）が無い`);
+  const head = visible.search(/<head\b/i);
+  const offset = head < 0 ? -1 : visible.slice(head).search(/<link\b|<script\b|<\/head>/i);
+  if (offset < 0) throw new Error(`${path(file)}: import map を足す場所（<head> の中）が無い`);
+  const at = head + offset;
   const indent = /[ \t]*$/.exec(out.slice(0, at))?.[0] ?? "";
   const json = JSON.stringify({ imports }, null, 2).replaceAll("\n", `\n${indent}`);
   const tags = [

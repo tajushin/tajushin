@@ -29,22 +29,40 @@ export interface PreviewHtml {
   stylesheets?: readonly string[];
 }
 
+/** 管理画面のページから、HTML のテンプレート（srcdoc の文書）に引き継ぐもの */
+export interface InheritedFromPage {
+  /** import map（<script type="importmap"> の中身）。バンドラを使わないサイトは、これで tajushin/* を読む */
+  importMaps: readonly string[];
+  /** スクリプトの nonce。srcdoc の文書は管理画面の CSP も引き継ぐので、足す <script> にも同じ nonce が要る */
+  nonce?: string;
+}
+
+/** 管理画面のページ（document）から、引き継ぐものを読む */
+export function inheritedFromPage(doc: Document): InheritedFromPage {
+  const scripts = Array.from(doc.scripts);
+  return {
+    // type は大文字・小文字を区別しない（ブラウザと同じ）
+    importMaps: scripts.filter((s) => s.type.trim().toLowerCase() === "importmap").map((s) => s.textContent ?? ""),
+    // nonce は属性からは読めない（ブラウザが隠す）ので、プロパティで読む
+    nonce: scripts.find((s) => s.nonce)?.nonce,
+  };
+}
+
 /**
- * 読み込み方を決める。html なら関数を呼んで、足すタグを入れた HTML にする。
- * importMaps は管理画面のページの import map（<script type="importmap"> の中身）で、srcdoc の文書に引き継ぐ
+ * 読み込み方を決める。html なら関数を呼んで、足すタグ（page から引き継ぐものも）を入れた HTML にする
  */
 export async function resolvePreviewSource(
   source: PreviewSource,
   base: string,
-  importMaps: readonly string[] = [],
+  page: InheritedFromPage = { importMaps: [] },
 ): Promise<{ src: string; origin: string } | { srcdoc: string; origin: string }> {
   if ("url" in source) {
     const url = new URL(source.url, base);
     return { src: url.href, origin: source.origin ?? url.origin };
   }
   const html = typeof source.html === "function" ? await source.html() : source.html;
-  // srcdoc の文書は親のオリジンと URL の基準を引き継ぐ。import map は引き継がないので、ここで足す
-  return { srcdoc: addHeadTags(html, { ...source, importMaps }), origin: new URL(base).origin };
+  // srcdoc の文書は親のオリジン・URL の基準・CSP を引き継ぐ。import map は引き継がないので、ここで足す
+  return { srcdoc: addHeadTags(html, { ...source, ...page }), origin: new URL(base).origin };
 }
 
 /**
@@ -54,12 +72,13 @@ export async function resolvePreviewSource(
  */
 export function addHeadTags(
   html: string,
-  add: { importMaps?: readonly string[]; scripts?: readonly string[]; stylesheets?: readonly string[] },
+  add: { importMaps?: readonly string[]; nonce?: string; scripts?: readonly string[]; stylesheets?: readonly string[] },
 ): string {
+  const nonce = add.nonce ? ` nonce="${escapeHtml(add.nonce)}"` : "";
   const tags = [
-    ...(add.importMaps ?? []).map(importMapTag),
+    ...(add.importMaps ?? []).map((json) => importMapTag(json, nonce)),
     ...(add.stylesheets ?? []).map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`),
-    ...(add.scripts ?? []).map((src) => `<script type="module" src="${escapeHtml(src)}"></script>`),
+    ...(add.scripts ?? []).map((src) => `<script type="module" src="${escapeHtml(src)}"${nonce}></script>`),
   ].join("");
   // <!doctype> の前に足すと互換モードになるので、その後ろに置く
   const at = /^\s*<!doctype[^>]*>/i.exec(html)?.[0].length ?? 0;
@@ -70,12 +89,12 @@ export function addHeadTags(
  * import map の <script>。JSON として読めないものは足さない（ブラウザも使わない）。
  * 読み直して書き出し、"<" を \u003c にする（文字列の中の "</script>" で閉じられないように）
  */
-function importMapTag(json: string): string {
+function importMapTag(json: string, nonce: string): string {
   let map: unknown;
   try {
     map = JSON.parse(json);
   } catch {
     return "";
   }
-  return `<script type="importmap">${JSON.stringify(map).replaceAll("<", "\\u003c")}</script>`;
+  return `<script type="importmap"${nonce}>${JSON.stringify(map).replaceAll("<", "\\u003c")}</script>`;
 }

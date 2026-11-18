@@ -55,9 +55,10 @@ const ownerOf = new Map<string, string>();
 const layoutPlugin: Plugin = {
   name: "tajushin:layout",
   enforce: "pre",
-  async resolveId(source, importer) {
+  async resolveId(source, importer, options) {
     if (!importer || source.startsWith(EXTERNAL_PREFIX)) return null;
-    const resolved = await this.resolve(source, importer, { skipSelf: true });
+    // 受け取った解決の条件（import か require か・custom など）はそのまま渡す
+    const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
     const owner = resolved && !resolved.external ? ownerOf.get(resolved.id) : undefined;
     return owner ? { id: `${EXTERNAL_PREFIX}${owner}`, external: true } : resolved;
   },
