@@ -71,7 +71,7 @@ src/            tajushin 本体（"tajushin/<名前>" で import する）
     blocks.css  "tajushin/blocks/blocks.css"
 docs/           使い方のドキュメント（VitePress の default テーマ）
 scripts/build-lib.ts  配布物（dist/tajushin/）のビルド。役割ごとの ES モジュールと、まとめた CSS。割り当てが崩れたら失敗する
-scripts/package-layout.ts  配布物のファイルと、そこに入るソース・import する名前の対応
+scripts/package-layout.ts  配布物のファイル（ビルドする順）と、そこに入る入口・読んでよいファイル
 scripts/build-demo.ts  デモを、配布物を import map で読むバンドラ無しの静的サイトにして dist/ に出す
 demo/           「既存サイト」役のデモ
   index.html    サイトのページ。?tajushin=preview を付けるとプレビュー iframe として動く

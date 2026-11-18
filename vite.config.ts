@@ -54,5 +54,5 @@ export default defineConfig({
   server: { port: 5173 },
   // デモは Vite ではビルドしない。npm run build が dist/ に出す、バンドラ無しで動くデモと配布物を、
   // vite preview（npm run preview）で配信するための指定
-  build: { outDir: "../dist", emptyOutDir: false },
+  build: { outDir: "../dist" },
 });

@@ -383,20 +383,21 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   /** ブロックを入れる場所が今もあるか（元に戻すなどで、親や基準のブロックが消えていないか） */
   function insertionExists(point: InsertionPoint): boolean {
-    if (!isBlocksSlot(point.parent, point.slot)) return false;
-    return point.after === null || (session.get(point.parent)?.slots?.[point.slot] ?? []).some((n) => n.id === point.after);
+    const parent = session.get(point.parent);
+    if (!parent || !isBlocksSlot(parent.type, point.slot)) return false;
+    return point.after === null || (parent.slots?.[point.slot] ?? []).some((n) => n.id === point.after);
   }
 
-  /** parent の slot が、利用者がブロックを足す（blocks の）Slot か。マスなどを置く parts の Slot には足さない */
-  function isBlocksSlot(parent: NodeId, slot: string): boolean {
-    const node = session.get(parent);
-    return node !== undefined && registry.get(node.type)?.slots[slot]?.kind === "blocks";
+  /** type の slot が、利用者がブロックを足す（blocks の）Slot か。マスなどを置く parts の Slot には足さない */
+  function isBlocksSlot(type: TypeName, slot: string): boolean {
+    return slot in (slotLimits[type] ?? {});
   }
 
   /** id のブロックの後ろ。置けなければ（マスなどの Part の後ろ・埋まった Slot も）null */
   function afterTarget(id: NodeId, type: TypeName): InsertionPoint | null {
     const loc = session.locate(id);
-    if (!loc || !isBlocksSlot(loc.parent, loc.slot) || session.canInsert(loc.parent, loc.slot, type) !== null) return null;
+    const parentType = loc && session.get(loc.parent)?.type;
+    if (!loc || !parentType || !isBlocksSlot(parentType, loc.slot) || session.canInsert(loc.parent, loc.slot, type) !== null) return null;
     return { parent: loc.parent, slot: loc.slot, after: id };
   }
 

@@ -515,9 +515,9 @@ export class Session {
       counts.set(family, (counts.get(family) ?? 0) + 1);
     }
     const walk = (n: Node): void => {
-      const family = familyOf(n.type);
-      const count = (counts.get(family) ?? 0) + 1;
       const def = this.registry.get(n.type);
+      const family = def?.baseType ?? n.type;
+      const count = (counts.get(family) ?? 0) + 1;
       if (def?.maxNesting !== undefined && count > def.maxNesting) {
         const label = def.editor.label;
         throw new ApplyError(

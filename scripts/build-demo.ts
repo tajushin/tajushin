@@ -1,9 +1,8 @@
 import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
-import { parseAst, transformWithOxc } from "vite";
-import { CSS_IMPORTS, RUNTIME, importMapImports } from "./package-layout.ts";
+import { parseSync, transformWithOxc } from "vite";
+import { CSS_FILES, PACKAGE_DIR, ROOT, RUNTIME, importMapImports } from "./package-layout.ts";
 
 // npm run build の最後。デモ（demo/）を、バンドラを使わずに動く静的なサイトにして dist/ に出す。
 // tajushin は配布物（dist/tajushin/。build-lib.ts が先に作る）を import map で読む。
@@ -15,56 +14,33 @@ import { CSS_IMPORTS, RUNTIME, importMapImports } from "./package-layout.ts";
 // - demo/public/（使い方のドキュメント・Service Worker）はそのまま写す
 // 開発（npm run dev）は、Vite が demo/ をそのまま動かす
 
-const root = fileURLToPath(new URL("..", import.meta.url));
-const demoDir = join(root, "demo");
-const outDir = join(root, "dist");
-/** 配布物を置くフォルダ。サイトの /tajushin/ で配信する */
-const PACKAGE_DIR = "tajushin";
+const demoDir = join(ROOT, "demo");
+const outDir = join(ROOT, "dist");
 
 /** import する名前（tajushin/core など）→ 配布物の URL */
 const imports = importMapImports(`/${PACKAGE_DIR}/`);
 
-const path = (file: string): string => relative(root, file);
+const path = (file: string): string => relative(ROOT, file);
 
 /** 型を取り除き、import の名前をブラウザが読める URL にする */
 async function buildScript(file: string): Promise<string> {
   const { code } = await transformWithOxc(await readFile(file, "utf8"), file, { lang: "ts" });
-  const edits: { start: number; end: number; text: string }[] = [];
-  visitImports(parseAst(code), (source) => {
-    const spec = source.value;
-    if (typeof spec !== "string" || code.slice(source.start, source.end) !== source.raw) {
-      throw new Error(`${path(file)}: import の位置を読み取れなかった`);
-    }
-    const resolved = resolveSpecifier(spec, file);
-    if (resolved !== spec) edits.push({ start: source.start, end: source.end, text: JSON.stringify(resolved) });
-  });
+  const { module } = parseSync(file, code);
+  // import 文・export … from・import() の名前の文字列（位置は引用符を含む）。export { a, b } from は名前ごとに同じ位置が出る
+  const requests = new Map<number, { end: number; value: string }>();
+  for (const { moduleRequest: r } of module.staticImports) requests.set(r.start, r);
+  for (const { moduleRequest: r } of module.staticExports.flatMap((e) => e.entries)) if (r) requests.set(r.start, r);
+  for (const { moduleRequest: r } of module.dynamicImports) {
+    const text = code.slice(r.start, r.end);
+    if (!/^"[^"\\]*"$/.test(text)) throw new Error(`${path(file)}: import() の引数が文字列ではない（${text}）`);
+    requests.set(r.start, { end: r.end, value: text.slice(1, -1) });
+  }
   let out = code;
-  for (const { start, end, text } of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, start) + text + out.slice(end);
+  for (const [start, { end, value }] of [...requests].sort(([a], [b]) => b - a)) {
+    const resolved = resolveSpecifier(value, file);
+    if (resolved !== value) out = out.slice(0, start) + JSON.stringify(resolved) + out.slice(end);
+  }
   return `// ${path(file)} の型を取り除き、import に拡張子を付けたもの（npm run build が作る。バンドルはしていない）\n${out}`;
-}
-
-interface Literal {
-  type: string;
-  value: unknown;
-  raw?: string;
-  start: number;
-  end: number;
-}
-
-/** import 文・export … from・import() の、名前の文字列を順に渡す */
-function visitImports(node: unknown, visit: (source: Literal) => void): void {
-  if (Array.isArray(node)) {
-    for (const child of node) visitImports(child, visit);
-    return;
-  }
-  if (!node || typeof node !== "object") return;
-  const { type, source } = node as { type?: string; source?: Literal };
-  const isImport = type === "ImportDeclaration" || type === "ExportNamedDeclaration" || type === "ExportAllDeclaration" || type === "ImportExpression";
-  if (isImport && source) {
-    if (source.type !== "Literal") throw new Error(`import の名前が文字列ではない（${source.type}）`);
-    visit(source);
-  }
-  for (const [key, child] of Object.entries(node)) if (key !== "source") visitImports(child, visit);
 }
 
 function resolveSpecifier(spec: string, file: string): string {
@@ -80,8 +56,8 @@ function resolveSpecifier(spec: string, file: string): string {
 
 function buildCss(css: string, file: string): string {
   const out = css.replace(/@import\s+(["'])(tajushin\/[^"']+)\1/g, (_, quote: string, name: string) => {
-    const target = CSS_IMPORTS[name];
-    if (!target) throw new Error(`${path(file)}: @import "${name}" に当たる配布物のファイルが無い（package-layout.ts の CSS_IMPORTS）`);
+    const target = CSS_FILES[name];
+    if (!target) throw new Error(`${path(file)}: @import "${name}" に当たる配布物のファイルが無い（package-layout.ts の CSS_FILES）`);
     return `@import ${quote}/${PACKAGE_DIR}/${target}${quote}`;
   });
   const bare = /@import\s+(?:url\(\s*)?["']?(?![./]|https?:|data:)([^"')\s;]+)/.exec(out);
@@ -92,6 +68,9 @@ function buildCss(css: string, file: string): string {
 /** .ts のスクリプトを .js にし、import map を、最初の <link>・<script>（無ければ </head>）の前に足す */
 function buildHtml(html: string, file: string): string {
   const out = html.replace(/(<script\b[^>]*\bsrc=")([^":]+)\.ts(")/g, "$1$2.js$3");
+  // 書き換えられない形（' で囲んだ src・<link rel="modulepreload"> など）で .ts を読んでいたら、ブラウザで 404 になる
+  const left = /\b(?:src|href)=["']?([^"'\s>]+\.ts)\b/i.exec(out);
+  if (left) throw new Error(`${path(file)}: ${left[1]} を読んでいる（.js に書き換えられなかった）`);
   const head = out.search(/<head\b/i);
   const at = out.search(/<link\b|<script\b|<\/head>/i);
   if (head < 0 || at < head) throw new Error(`${path(file)}: import map を足す場所（<head> の中）が無い`);
