@@ -7,7 +7,7 @@
     "predev": "npm run docs:build",
     "dev": "vite",
     "build": "npm run docs:build && npm run build:lib && node scripts/build-demo.ts",
-    "build:lib": "vite build -c vite.lib.config.ts",
+    "build:lib": "node scripts/build-lib.ts",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.core.json",
     "test": "vitest run",

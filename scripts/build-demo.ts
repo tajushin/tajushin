@@ -3,14 +3,14 @@ import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseAst, transformWithOxc } from "vite";
-import { libEntries } from "../vite.lib.config.ts";
+import { CSS_IMPORTS, RUNTIME, importMapImports } from "./package-layout.ts";
 
 // npm run build の最後。デモ（demo/）を、バンドラを使わずに動く静的なサイトにして dist/ に出す。
-// tajushin は配布物（dist/tajushin/。vite.lib.config.ts が先に作る）を import map で読む。
+// tajushin は配布物（dist/tajushin/。build-lib.ts が先に作る）を import map で読む。
 // サイトのコードはバンドルも圧縮もせず、1 ファイルずつ次のように直すだけ:
 // - .ts は型を取り除いて .js にする
 // - 相対の import に拡張子を付ける（"./renderer" → "./renderer.js"）。ブラウザは拡張子を補わない
-// - CSS の @import "tajushin/…" を "/tajushin/…" にする（CSS は import map を使わない）
+// - CSS の @import "tajushin/blocks/blocks.css" を "/tajushin/tajushin.css" にする（CSS は import map を使わない）
 // - HTML の .ts のスクリプトを .js にし、import map を足す
 // - demo/public/（使い方のドキュメント・Service Worker）はそのまま写す
 // 開発（npm run dev）は、Vite が demo/ をそのまま動かす
@@ -22,9 +22,7 @@ const outDir = join(root, "dist");
 const PACKAGE_DIR = "tajushin";
 
 /** import する名前（tajushin/core など）→ 配布物の URL */
-const imports: Record<string, string> = Object.fromEntries(
-  Object.keys(libEntries).map((name) => [`tajushin/${name}`, `/${PACKAGE_DIR}/${name}.js`]),
-);
+const imports = importMapImports(`/${PACKAGE_DIR}/`);
 
 const path = (file: string): string => relative(root, file);
 
@@ -81,7 +79,11 @@ function resolveSpecifier(spec: string, file: string): string {
 }
 
 function buildCss(css: string, file: string): string {
-  const out = css.replace(/@import\s+(["'])tajushin\/([^"']+)\1/g, (_, quote: string, rest: string) => `@import ${quote}/${PACKAGE_DIR}/${rest}${quote}`);
+  const out = css.replace(/@import\s+(["'])(tajushin\/[^"']+)\1/g, (_, quote: string, name: string) => {
+    const target = CSS_IMPORTS[name];
+    if (!target) throw new Error(`${path(file)}: @import "${name}" に当たる配布物のファイルが無い（package-layout.ts の CSS_IMPORTS）`);
+    return `@import ${quote}/${PACKAGE_DIR}/${target}${quote}`;
+  });
   const bare = /@import\s+(?:url\(\s*)?["']?(?![./]|https?:|data:)([^"')\s;]+)/.exec(out);
   if (bare) throw new Error(`${path(file)}: @import "${bare[1]}" はバンドラ無しでは読めない`);
   return out;
@@ -109,7 +111,7 @@ async function writeOut(file: string, content: string): Promise<void> {
   await writeFile(file, content);
 }
 
-if (!existsSync(join(outDir, PACKAGE_DIR, "core.js"))) {
+if (!existsSync(join(outDir, PACKAGE_DIR, RUNTIME))) {
   throw new Error(`dist/${PACKAGE_DIR}/ が無い。先に npm run build:lib で配布物を作る`);
 }
 if (!existsSync(join(demoDir, "public", "docs", "index.html"))) {

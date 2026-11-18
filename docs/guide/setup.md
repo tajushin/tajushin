@@ -496,7 +496,7 @@ mysite/
   server.js
   public/                  ブラウザに配るもの
     definitions.js  renderer.js  main.js  site.css
-    tajushin/              配布物の写し（ブラウザが import map で読む）
+    tajushin/0.1.0/        配布物の写し（ブラウザが import map で読む）
 ```
 
 ```js
@@ -511,16 +511,16 @@ export function renderContent(snapshot) {
 }
 ```
 
-ページには描いた本文を入れ、ブラウザでは動きを付けるだけにする。runtime も保存した内容も読まない。
+ページには描いた本文を入れ、ブラウザでは動きを付けるだけにする（`tajushin-client.min.js` だけを読む。runtime も保存した内容も読まない）。
 import map は、「編集」で編集画面を開くページにだけ要る。
 
 ```html
-<link rel="stylesheet" href="/tajushin/blocks/blocks.css" />
+<link rel="stylesheet" href="/tajushin/0.1.0/tajushin.css" />
 <link rel="stylesheet" href="/site.css" />
 <!-- … -->
 <main id="content"><!-- renderContent が返した HTML --></main>
 <script type="module">
-  import { enableBlocks } from "/tajushin/blocks/client.js";
+  import { enableBlocks } from "/tajushin/0.1.0/tajushin-client.min.js";
   enableBlocks(document.querySelector("#content"));
 </script>
 ```

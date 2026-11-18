@@ -35,7 +35,7 @@ TypeScript を 1 ファイルずつ次のように直しただけのもの（バ
 
 - 型を取り除いて `.js` にする
 - 相対の import に拡張子を付ける（`./renderer` → `./renderer.js`）
-- CSS の `@import "tajushin/blocks/blocks.css"` を `@import "/tajushin/blocks/blocks.css"` にする
+- CSS の `@import "tajushin/blocks/blocks.css"` を `@import "/tajushin/tajushin.css"` にする
 - HTML の `.ts` のスクリプトを `.js` にし、import map を足す
 
 静的なファイルを返すサーバならどれでも動く。
@@ -48,6 +48,7 @@ python3 -m http.server -d dist 8000   # http://localhost:8000/
 ```
 
 既存サイトに組み込むときの形（import map・`<link>`・拡張子付きの import）は、`dist/index.html` と `dist/site/` を見るとわかる。
+デモは丸ごと作り直して配るので、配布物を版ごとのフォルダではなく `/tajushin/` に置いている（サイトでは[版ごとのフォルダに置く](/guide/installation#_2-サイトに置く)）。
 直し方は `scripts/build-demo.ts` にある。
 
 ## 画面の構成

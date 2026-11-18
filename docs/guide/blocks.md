@@ -29,7 +29,7 @@ tajushin が用意するブロックの集まり。サイトはそのまま使�
 | `tajushin/blocks` | Definition（`basicBlocks` と各ブロック）、余白の props（`marginProps`・`commonMarginProps`） | 管理画面・公開ページ。Core にだけ依存する |
 | `tajushin/blocks/html` | 描き方（`basicBlockComponents` と各ブロックの `〜Component`）、`blockComponent`・`commonMarginStyle` | 公開ページ・プレビュー |
 | `tajushin/blocks/client` | 公開ページの動き（`enableBlocks`） | 公開ページ |
-| `tajushin/blocks/blocks.css` | CSS。配布物では `blocks/blocks.css`（import map が効かないので URL で読む） | 公開ページ・プレビュー |
+| `tajushin/blocks/blocks.css` | CSS。配布物では `tajushin.css`（import map が効かないので URL で読む） | 公開ページ・プレビュー |
 | `tajushin/blocks/<ブロック>` | 1 つのブロックの Definition と描き方（`tajushin/blocks/frame` など）。`/definition`・`/html` で片方だけも読める。配布物には無い（中身は上の入口から読める） | バンドラで `src/` を読むとき、使うブロックだけを読む |
 
 ブロックは 1 つのフォルダ（`src/blocks/<ブロック>/`）に、Definition（`definition.ts`）・描き方（`html.ts`）・CSS・
@@ -82,10 +82,10 @@ export const renderer = createHtmlRenderer({
 ### CSS
 
 サイトの CSS より先に読み込む（サイトの CSS で上書きできるように）。バンドラを使わないなら、配布物の
-`blocks/blocks.css` を `<link>` で読む（[インストール](/guide/installation#_4-css-を読み込む)）。
+`tajushin.css` を `<link>` で読む（[インストール](/guide/installation#_4-css-を読み込む)）。
 
 ```html
-<link rel="stylesheet" href="/tajushin/blocks/blocks.css" />
+<link rel="stylesheet" href="/tajushin/0.1.0/tajushin.css" />
 ```
 
 Vite で `src/` を読むなら、サイトの CSS の先頭で `@import` するか、スクリプトで import する。

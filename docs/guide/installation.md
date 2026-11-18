@@ -26,51 +26,58 @@ npm run build
 
 ```
 dist/
-  tajushin/          配布物。サイトの /tajushin/ に置く
-    core.js  renderer.js  blocks.js  editor.js  preview.js  richtext.js  storage.js
-    blocks/          html.js・client.js・blocks.css（基本ブロックセットの CSS を 1 ファイルにまとめたもの）
-    chunks/          入口どうしで共有するコード。入口のファイルが相対 URL で読む
-    package.json     サーバ（Node）から読むときに使う（npm install で入れる）
+  tajushin/                    配布物。サイトの版ごとのフォルダ（/tajushin/0.1.0/ など）に置く
+    tajushin.min.js            runtime: 保存した JSON を HTML にする（core・renderer・blocks・blocks/html・storage）
+    tajushin-client.min.js     公開ページの動き（blocks/client）
+    tajushin-editor.min.js     編集画面と Preview Agent（editor・preview）
+    tajushin-richtext.min.js   プレビューでのその場の編集（richtext。ProseMirror を含む）
+    tajushin.css               基本ブロックセットの CSS
+    package.json               サーバ（Node）から読むときに使う（npm install で入れる）
     LICENSE・THIRD_PARTY_LICENSES.md
-                     tajushin と、中に含めた ProseMirror などのライセンス
+                               tajushin と、中に含めた ProseMirror などのライセンス
   index.html・site/・templates/ ほか
-                     配布物を import map で読む、バンドラ無しのデモ。サイトには要らない（デモの使い方を参照）
+                               配布物を import map で読む、バンドラ無しのデモ。サイトには要らない（デモの使い方を参照）
 ```
 
-どのファイルも ES モジュールで、圧縮してある（`.map` はデバッグ用）。ProseMirror（`tajushin/richtext` が使う）も
-`richtext.js` の中に入っているので、ほかに入れるものは無い。そのライセンスは `THIRD_PARTY_LICENSES.md` にあるので、
+JS は役割ごとの 4 つの ES モジュールで、圧縮してある（`.map` はデバッグ用）。ProseMirror も `tajushin-richtext.min.js` の
+中に入っているので、ほかに入れるものは無い。そのライセンスは `THIRD_PARTY_LICENSES.md` にあるので、
 写すときはフォルダごと（ライセンスのファイルも一緒に）写す。
 
 ### 2. サイトに置く
 
-`dist/tajushin/` を、サイトの `/tajushin/` で配信される場所に、フォルダの中の構成を変えずに写す。
-別の場所に置くときは、次の import map と CSS の URL をその場所に合わせる。
+`dist/tajushin/` の中身を、版（`dist/tajushin/package.json` の `version`）ごとのフォルダに、構成を変えずに写す。
+このドキュメントの例では `/tajushin/0.1.0/` に置いている。
 
-::: tip 更新するときは、版ごとのフォルダに置く
-入口のファイル名（`core.js` など）は版が変わっても同じで、`chunks/` のファイル名はビルドごとに変わる。
-同じ `/tajushin/` に上書きすると、ブラウザのキャッシュに残った古い入口が、もう無いチャンクを読みに行って失敗することがある。
-`/tajushin/0.1.0/` のように版（`package.json` の `version`）ごとのフォルダに置き、import map と CSS の URL をそこに向けると、
-版が混ざらない。同じ場所に上書きするなら、入口のファイルを長くキャッシュさせない。
+::: warning 版ごとのフォルダに置き、URL にクエリを付けない
+- **ファイル名は版が変わっても同じ。** 同じフォルダに上書きすると、ブラウザのキャッシュに残った古いファイルと
+  新しいファイルが混ざり、編集画面の読み込みが失敗したり、正しく動かなかったりする。版を上げるときは
+  新しいフォルダに置き、import map と CSS の URL をそこに向け直す。
+- **`tajushin-editor.min.js`・`tajushin-richtext.min.js` は、同じフォルダの `tajushin.min.js` などを相対 URL
+  （`./tajushin.min.js`）で読む。** import map の URL はそれと同じにする。キャッシュ対策のクエリ（`?v=3`）を
+  付けたり、ファイルを別々のホストに置いたりすると、ブラウザは別のモジュールとして 2 回読み込む。
+  読み込みが無駄になるうえ、`Registry` や `SafeHtml` などのクラスが 2 つずつになり、正しく動く保証が無くなる。
+  キャッシュ対策はフォルダ名で行う。
 :::
 
 ### 3. import map を書く
 
 tajushin を使うページの `<head>` の、どの `<script type="module">` よりも前に書く。
 これで、スクリプトから `import { Registry } from "tajushin/core"` のように、このドキュメントと同じ名前で読める。
+名前ごとに書くが、行き先は 4 つのファイルで、同じ URL に向けた名前はブラウザが 1 つのモジュールとして 1 回だけ読む。
 
 ```html
 <script type="importmap">
   {
     "imports": {
-      "tajushin/core": "/tajushin/core.js",
-      "tajushin/renderer": "/tajushin/renderer.js",
-      "tajushin/blocks": "/tajushin/blocks.js",
-      "tajushin/blocks/html": "/tajushin/blocks/html.js",
-      "tajushin/blocks/client": "/tajushin/blocks/client.js",
-      "tajushin/editor": "/tajushin/editor.js",
-      "tajushin/preview": "/tajushin/preview.js",
-      "tajushin/richtext": "/tajushin/richtext.js",
-      "tajushin/storage": "/tajushin/storage.js"
+      "tajushin/core": "/tajushin/0.1.0/tajushin.min.js",
+      "tajushin/renderer": "/tajushin/0.1.0/tajushin.min.js",
+      "tajushin/blocks": "/tajushin/0.1.0/tajushin.min.js",
+      "tajushin/blocks/html": "/tajushin/0.1.0/tajushin.min.js",
+      "tajushin/storage": "/tajushin/0.1.0/tajushin.min.js",
+      "tajushin/blocks/client": "/tajushin/0.1.0/tajushin-client.min.js",
+      "tajushin/editor": "/tajushin/0.1.0/tajushin-editor.min.js",
+      "tajushin/preview": "/tajushin/0.1.0/tajushin-editor.min.js",
+      "tajushin/richtext": "/tajushin/0.1.0/tajushin-richtext.min.js"
     }
   }
 </script>
@@ -88,40 +95,40 @@ tajushin を使うページの `<head>` の、どの `<script type="module">` �
 CSS には import map が効かないので、URL で読む。サイトの CSS より先に読み込む（サイトの CSS で上書きできるように）。
 
 ```html
-<link rel="stylesheet" href="/tajushin/blocks/blocks.css" />
+<link rel="stylesheet" href="/tajushin/0.1.0/tajushin.css" />
 <link rel="stylesheet" href="/site.css" />
 ```
 
 ## 読み込むもの
 
-入口は、公開ページとサーバで使う **runtime** と、編集するときだけ使う **editor** に分かれる。
+| import する名前 | ファイル | 内容 |
+| --- | --- | --- |
+| `tajushin/core` | `tajushin.min.js` | Definition・Registry・Resolve（保存した JSON から描く木を作る）。編集の操作（Session）も入っている |
+| `tajushin/renderer` | `tajushin.min.js` | Renderer の契約と、HTML の文字列で描く `createHtmlRenderer`・`` html`…` ``・サニタイザ |
+| `tajushin/blocks` | `tajushin.min.js` | [基本ブロックセット](/guide/blocks)の Definition |
+| `tajushin/blocks/html` | `tajushin.min.js` | 基本ブロックセットの描き方 |
+| `tajushin/storage` | `tajushin.min.js` | 保存先（Storage・画像の保存先）の契約と localStorage 版 |
+| `tajushin/blocks/client` | `tajushin-client.min.js` | 描いた HTML に動きを付ける（`enableBlocks`） |
+| `tajushin/editor` | `tajushin-editor.min.js` | 編集画面（`mountEditor`）と確認のダイアログ |
+| `tajushin/preview` | `tajushin-editor.min.js` | プレビュー iframe の中で動く Preview Agent（`startPreviewAgent`） |
+| `tajushin/richtext` | `tajushin-richtext.min.js` | プレビューでのその場の編集（ProseMirror を含む） |
+| （CSS） | `tajushin.css` | 基本ブロックセットの CSS |
 
-### runtime（公開ページ・サーバ）
+ブラウザは import したファイルと、そのファイルが読むファイルだけを読み込む。ページごとに読む JS は次のとおり
+（大きさは gzip。どのページも、ほかに `tajushin.css` の約 2 kB を読む）。
 
-| import する名前 | 配布物のファイル | 内容 | 動く場所 |
-| --- | --- | --- | --- |
-| `tajushin/core` | `core.js` | Definition・Registry・Resolve（保存した JSON から描く木を作る）。編集の操作（Session）も入っている | ブラウザ・サーバ |
-| `tajushin/renderer` | `renderer.js` | Renderer の契約と、HTML の文字列で描く `createHtmlRenderer`・`` html`…` ``・サニタイザ | ブラウザ・サーバ |
-| `tajushin/blocks` | `blocks.js` | [基本ブロックセット](/guide/blocks)の Definition | ブラウザ・サーバ |
-| `tajushin/blocks/html` | `blocks/html.js` | 基本ブロックセットの描き方 | ブラウザ・サーバ |
-| `tajushin/blocks/client` | `blocks/client.js` | 描いた HTML に動きを付ける（`enableBlocks`） | ブラウザ |
-| （CSS） | `blocks/blocks.css` | 基本ブロックセットの CSS | ブラウザ |
+| ページ | 読むファイル | 大きさ |
+| --- | --- | --- |
+| 公開ページ（[ブラウザで描く](/guide/setup#ブラウザで描く)） | `tajushin.min.js`・`tajushin-client.min.js` | 約 14 kB |
+| 公開ページ（[サーバで描く](/guide/setup#サーバで描く)） | `tajushin-client.min.js` だけ | 約 0.4 kB |
+| 管理画面（編集画面） | `tajushin.min.js`・`tajushin-editor.min.js` | 約 31 kB |
+| プレビュー | 上の 2 つと `tajushin-richtext.min.js` | 約 104 kB |
 
-`tajushin/blocks/client` のほかは DOM を使わないので、サーバでも動く。サーバで HTML にするなら、公開ページの
-ブラウザが読むのは `blocks/client.js` と `blocks/blocks.css` だけになる（[公開ページで描く](/guide/setup#公開ページで描く)）。
-
-### editor（管理画面・プレビュー）
-
-| import する名前 | 配布物のファイル | 内容 | 動く場所 |
-| --- | --- | --- | --- |
-| `tajushin/editor` | `editor.js` | 編集画面（`mountEditor`）と確認のダイアログ | 管理画面 |
-| `tajushin/preview` | `preview.js` | プレビュー iframe の中で動く Preview Agent（`startPreviewAgent`） | プレビュー |
-| `tajushin/richtext` | `richtext.js` | プレビューでのその場の編集（ProseMirror を含む） | プレビュー |
-| `tajushin/storage` | `storage.js` | 保存先（Storage・画像の保存先）の契約と localStorage 版 | 管理画面（ブラウザで描く公開ページも、保存した内容を読むのに使う） |
-
-ブラウザは、import したモジュールと、その先の `chunks/` だけを読み込む。editor は大きい
-（`richtext.js` は ProseMirror を含めて gzip で約 73 kB）ので、「編集」を押したときなどに `import()` で読むと、
-公開ページを見るだけの人は読み込まずに済む（[クイックスタート](/guide/quick-start)の例）。
+`tajushin.min.js` は DOM を使わないので、サーバでも動く。`tajushin-client.min.js` はほかのファイルを読まない。
+`tajushin-editor.min.js` は `tajushin.min.js` を、`tajushin-richtext.min.js` はその 2 つを読む。
+編集画面とプレビューの JS は、「編集」を押したときなどに `import()` で読むと、公開ページを見るだけの人は読み込まずに済む
+（[クイックスタート](/guide/quick-start)の例）。プレビューは、管理画面で読み込み済みの `tajushin-editor.min.js` で
+先に描き始め、ProseMirror を含む `tajushin-richtext.min.js` が読めたら、その場の編集を足せる。
 
 ## サーバ（Node）で読む
 

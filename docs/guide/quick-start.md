@@ -2,7 +2,7 @@
 
 [基本ブロックセット](/guide/blocks)を使って、既存のページの 1 か所を tajushin で編集できるようにする最小の組み込み。
 バンドラは使わず、ブラウザがそのまま読む JavaScript で書く。
-[インストール](/guide/installation)を済ませ、配布物をサイトの `/tajushin/` に置いておく。保存先はブラウザの localStorage を使う（試すため）。
+[インストール](/guide/installation)を済ませ、配布物をサイトの `/tajushin/0.1.0/`（版ごとのフォルダ）に置いておく。保存先はブラウザの localStorage を使う（試すため）。
 
 作るもの（サイトのルートに置く）:
 
@@ -12,7 +12,7 @@ site.css         サイトの CSS
 definitions.js   ページの型（Definition）と Registry
 renderer.js      描き方（Renderer）
 main.js          公開ページで描く・編集画面を開く・プレビューとして動く
-tajushin/        配布物（dist/tajushin/ を写したもの）
+tajushin/0.1.0/  配布物（dist/tajushin/ の中身を写したもの）
 ```
 
 どれも静的なファイルなので、静的なファイルを返すサーバならどれでも動く（`python3 -m http.server` など。
@@ -32,19 +32,19 @@ tajushin が描く場所（`#content`）と、編集画面を置く場所（`#ed
     <script type="importmap">
       {
         "imports": {
-          "tajushin/core": "/tajushin/core.js",
-          "tajushin/renderer": "/tajushin/renderer.js",
-          "tajushin/blocks": "/tajushin/blocks.js",
-          "tajushin/blocks/html": "/tajushin/blocks/html.js",
-          "tajushin/blocks/client": "/tajushin/blocks/client.js",
-          "tajushin/editor": "/tajushin/editor.js",
-          "tajushin/preview": "/tajushin/preview.js",
-          "tajushin/richtext": "/tajushin/richtext.js",
-          "tajushin/storage": "/tajushin/storage.js"
+          "tajushin/core": "/tajushin/0.1.0/tajushin.min.js",
+          "tajushin/renderer": "/tajushin/0.1.0/tajushin.min.js",
+          "tajushin/blocks": "/tajushin/0.1.0/tajushin.min.js",
+          "tajushin/blocks/html": "/tajushin/0.1.0/tajushin.min.js",
+          "tajushin/storage": "/tajushin/0.1.0/tajushin.min.js",
+          "tajushin/blocks/client": "/tajushin/0.1.0/tajushin-client.min.js",
+          "tajushin/editor": "/tajushin/0.1.0/tajushin-editor.min.js",
+          "tajushin/preview": "/tajushin/0.1.0/tajushin-editor.min.js",
+          "tajushin/richtext": "/tajushin/0.1.0/tajushin-richtext.min.js"
         }
       }
     </script>
-    <link rel="stylesheet" href="/tajushin/blocks/blocks.css" />
+    <link rel="stylesheet" href="/tajushin/0.1.0/tajushin.css" />
     <link rel="stylesheet" href="/site.css" />
     <script type="module" src="/main.js"></script>
   </head>
@@ -58,7 +58,7 @@ tajushin が描く場所（`#content`）と、編集画面を置く場所（`#ed
 
 ## 2. CSS
 
-基本ブロックセットの CSS（`/tajushin/blocks/blocks.css`）は、ページで先に読み込んである。
+基本ブロックセットの CSS（`/tajushin/0.1.0/tajushin.css`）は、ページで先に読み込んである。
 サイトの CSS では、色にサイトの色を渡す（[見た目を変える](/guide/blocks#見た目を変える)）。
 
 ```css

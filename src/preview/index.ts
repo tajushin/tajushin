@@ -13,7 +13,7 @@ import {
   type ToPreview,
 } from "./protocol";
 
-export { BLOCK_ICON, TEMPLATE_ICON, blockIcon, type BlockKind } from "./icons";
+export { BLOCK_ICON, TEMPLATE_ICON, blockIcon, strokeIcon, type BlockKind } from "./icons";
 export { UI_ATTRIBUTE, createUiHost } from "./inline";
 export type { InlineEditor, InlineEditorOptions, InlineEditorPlugin } from "./inline";
 export { PROTOCOL, isProtocolMessage } from "./protocol";
