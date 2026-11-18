@@ -146,13 +146,37 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const style = document.createElement("style");
   style.textContent = editorCss;
 
-  const undoButton = h("button", { type: "button", title: "元に戻す (Ctrl+Z)" }, "元に戻す");
-  const redoButton = h("button", { type: "button", title: "やり直す (Ctrl+Shift+Z)" }, "やり直す");
+  // 狭い画面では文字を隠してアイコンだけにする（aria-label で読み上げは同じ）
+  const undoButton = h(
+    "button",
+    { type: "button", title: "元に戻す (Ctrl+Z)", "aria-label": "元に戻す" },
+    toolbarIcon("undo"),
+    h("span", { class: "toolbar-label" }, "元に戻す"),
+  );
+  const redoButton = h(
+    "button",
+    { type: "button", title: "やり直す (Ctrl+Shift+Z)", "aria-label": "やり直す" },
+    toolbarIcon("redo"),
+    h("span", { class: "toolbar-label" }, "やり直す"),
+  );
+  // 狭い画面で、パレット・インスペクタのドロワーを開け閉めするボタン（広い画面では出さない）
+  const paletteToggle = h(
+    "button",
+    { type: "button", class: "drawer-toggle palette-toggle", "aria-controls": "palette", "aria-expanded": "false" },
+    "＋ ブロック",
+  );
+  const inspectorToggle = h(
+    "button",
+    { type: "button", class: "drawer-toggle inspector-toggle", "aria-controls": "inspector", "aria-expanded": "false" },
+    "設定",
+  );
+  /** ドロワーを開いている間、プレビューに重ねる幕。押すとドロワーを閉じる */
+  const scrim = h("div", { class: "scrim" });
   const status = h("span", { class: "status" });
   const saveButton = h("button", { type: "button", class: "primary" }, "保存");
   const closeButton = h("button", { type: "button" }, "閉じる");
-  const palette = h("aside", { class: "palette" }, h("h2", {}, "ブロックを追加"));
-  const inspector = h("aside", { class: "inspector" });
+  const palette = h("aside", { class: "palette", id: "palette" }, h("h2", {}, "ブロックを追加"));
+  const inspector = h("aside", { class: "inspector", id: "inspector" });
   const iframe = h("iframe", { title: "プレビュー" });
   if ("src" in previewSource) iframe.src = previewSource.src;
   else iframe.srcdoc = previewSource.srcdoc;
@@ -193,29 +217,39 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     ].filter((set) => set.blocks.length > 0);
   }
 
-  shadow.append(
-    style,
+  /**
+   * 編集画面。showModal() で開き、背面のページを操作できなくする（Tab・スクリーンリーダーも Editor の中だけを回る）。
+   * 開いたらフォーカスを Editor に移し、閉じたら開く前の要素（「編集」のボタンなど）に戻す
+   */
+  const app = h(
+    "div",
+    { class: "app" },
     h(
-      "div",
-      { class: "app" },
-      h(
-        "header",
-        { class: "toolbar" },
-        h("span", { class: "brand" }, "tajushin"),
-        h("span", { class: "page-id" }, `ページ: ${session.rootId}`),
-        h("span", { class: "spacer" }),
-        status,
-        undoButton,
-        redoButton,
-        saveButton,
-        closeButton,
-      ),
-      palette,
-      h("main", { class: "stage" }, iframe),
-      inspector,
+      "header",
+      { class: "toolbar" },
+      h("span", { class: "brand" }, "tajushin"),
+      h("span", { class: "page-id" }, `ページ: ${session.rootId}`),
+      paletteToggle,
+      h("span", { class: "spacer" }),
+      status,
+      inspectorToggle,
+      undoButton,
+      redoButton,
+      saveButton,
+      closeButton,
     ),
+    palette,
+    h("main", { class: "stage" }, iframe),
+    inspector,
+    scrim,
   );
+  const screen = h("dialog", { class: "screen", "aria-label": "tajushin の編集画面" }, app);
+  shadow.append(style, screen);
   options.container.append(host);
+  const opener = document.activeElement;
+  screen.showModal();
+  screen.tabIndex = -1;
+  screen.focus();
 
   // 編集中は下のページをスクロールさせない
   const previousOverflow = document.documentElement.style.overflow;
@@ -344,7 +378,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const ok = report(
       session.apply({ ops: [{ op: "insert", ...target, node }], meta: { label: `${labels[type]}を追加` } }),
     );
-    if (ok) select(node.id, true);
+    if (!ok) return;
+    select(node.id, true);
+    if (drawer === "palette") setDrawer(null);
   }
 
   /**
@@ -652,6 +688,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     saveButton.disabled = saving || !session.dirty;
     closeButton.disabled = saving;
     status.textContent = notice ?? (session.dirty ? "未保存の変更があります" : "");
+    // 狭い画面では、保存しました・エラーなどの通知だけを出す（未保存かどうかは「保存」が押せるかで分かる）
+    status.toggleAttribute("data-notice", notice !== null);
   }
 
   /** インスペクタの入力欄（props のキーごと）。プレビューで編集した値を映すため */
@@ -1139,6 +1177,53 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     if (session.dirty) e.preventDefault();
   }
 
+  /** 閉じ終えたか（destroy の後に届いた dialog の close を無視する） */
+  let destroyed = false;
+  // Esc は「閉じる」と同じ（未保存なら確認する）。dialog の既定（そのまま閉じる）は止める
+  screen.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || confirming) return;
+    e.preventDefault();
+    if (drawer) setDrawer(null); // ドロワーを開いていたら、まずドロワーを閉じる
+    else void close();
+  });
+
+  // ───────────── 狭い画面のドロワー ─────────────
+
+  /**
+   * プレビューの上に開いているパネル。パレットは 960px 以下、インスペクタは 640px 以下でドロワーになる（editor.css）。
+   * 広い画面では data-drawer が付いていても見た目は変わらない
+   */
+  let drawer: "palette" | "inspector" | null = null;
+  function setDrawer(next: typeof drawer, moveFocus = true): void {
+    const prev = drawer;
+    drawer = next;
+    if (next) app.dataset.drawer = next;
+    else delete app.dataset.drawer;
+    paletteToggle.setAttribute("aria-expanded", String(next === "palette"));
+    inspectorToggle.setAttribute("aria-expanded", String(next === "inspector"));
+    if (!moveFocus) return;
+    // 開いたらドロワーの中へ、閉じたら開け閉めのボタンへフォーカスを移す
+    if (next) (next === "palette" ? palette : inspector).querySelector<HTMLElement>("button, summary, input, select, textarea")?.focus();
+    else if (prev) (prev === "palette" ? paletteToggle : inspectorToggle).focus();
+  }
+  paletteToggle.addEventListener("click", () => setDrawer(drawer === "palette" ? null : "palette"));
+  inspectorToggle.addEventListener("click", () => setDrawer(drawer === "inspector" ? null : "inspector"));
+  scrim.addEventListener("click", () => setDrawer(null));
+  // 画面の幅がドロワーになる境目をまたいだら閉じる
+  const drawerQueries = [matchMedia("(max-width: 960px)"), matchMedia("(max-width: 640px)")];
+  const closeDrawer = (): void => setDrawer(null, false);
+  for (const query of drawerQueries) query.addEventListener("change", closeDrawer);
+  screen.addEventListener("cancel", (e) => {
+    e.preventDefault();
+    void close();
+  });
+  // それでもブラウザが閉じた（閉じる要求を止めきれなかった）ときは、開き直して閉じる手順を踏む
+  screen.addEventListener("close", () => {
+    if (destroyed) return;
+    screen.showModal();
+    void close();
+  });
+
   undoButton.addEventListener("click", () => session.undo());
   redoButton.addEventListener("click", () => session.redo());
   saveButton.addEventListener("click", () => void save());
@@ -1148,14 +1233,18 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   addEventListener("beforeunload", onBeforeUnload);
 
   function destroy(): void {
+    destroyed = true;
     cancelAnimationFrame(renderFrame);
     clearTimeout(noticeTimer);
     unsubscribe();
     removeEventListener("message", onMessage);
     removeEventListener("keydown", onKeyDown);
     removeEventListener("beforeunload", onBeforeUnload);
+    for (const query of drawerQueries) query.removeEventListener("change", closeDrawer);
     document.documentElement.style.overflow = previousOverflow;
+    screen.close();
     host.remove();
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     assets?.destroy();
   }
 
@@ -1176,6 +1265,18 @@ const BUTTON_ICONS = {
     { strokeWidth: 1.75, size: "14" },
   ),
 };
+
+/** ツールバーのボタンのアイコン（狭い画面で文字の代わりに出す） */
+const TOOLBAR_ICONS = {
+  undo: strokeIcon('<path d="M5.5 4 2.5 7l3 3"/><path d="M2.75 7H10a3.25 3.25 0 0 1 0 6.5H8"/>', { strokeWidth: 1.75, size: "16" }),
+  redo: strokeIcon('<path d="m10.5 4 3 3-3 3"/><path d="M13.25 7H6a3.25 3.25 0 0 0 0 6.5h2"/>', { strokeWidth: 1.75, size: "16" }),
+};
+
+function toolbarIcon(name: keyof typeof TOOLBAR_ICONS): HTMLElement {
+  const icon = h("span", { class: "toolbar-icon" });
+  icon.innerHTML = TOOLBAR_ICONS[name];
+  return icon;
+}
 
 /** ブロック操作のボタンのアイコン。固定の SVG なので innerHTML で入れる */
 function buttonIcon(name: keyof typeof BUTTON_ICONS): HTMLElement {

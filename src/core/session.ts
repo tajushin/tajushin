@@ -70,6 +70,9 @@ interface HistoryItem {
   forward: Op[];
   inverse: Op[];
   merge?: string;
+  /** 適用する前と後の状態の番号。undo・redo で今の状態の番号をこれに戻す（保存した状態まで戻したら dirty でなくなる） */
+  before: number;
+  after: number;
 }
 
 /** Operation を適用できないときの理由（hard の検査に落ちた）。code は canInsert が返す理由の種類 */
@@ -107,8 +110,11 @@ export class Session {
   #redo: HistoryItem[] = [];
   /** 直前の履歴に merge で足してよいか */
   #mergeOpen = false;
-  #changeSeq = 0;
-  #savedSeq = 0;
+  /** 今の状態の番号。新しい変更のたびに新しい番号を振り、undo・redo では履歴に控えた番号に戻す */
+  #state = 0;
+  #lastState = 0;
+  /** 最後に保存した状態の番号 */
+  #savedState = 0;
   readonly #listeners = new Set<(e: ChangeEvent) => void>();
 
   constructor(registry: Registry, snapshot: RootSnapshot) {
@@ -132,13 +138,14 @@ export class Session {
     return this.#revision;
   }
 
+  /** 最後に保存した状態と違うか。変更を取り消して保存した状態に戻したら false になる */
   get dirty(): boolean {
-    return this.#changeSeq !== this.#savedSeq;
+    return this.#state !== this.#savedState;
   }
 
-  /** 変更のたびに増える番号。snapshot() と一緒に控え、保存できたら markSaved() に渡す */
+  /** 今の状態の番号。snapshot() と一緒に控え、保存できたら markSaved() に渡す */
   get version(): number {
-    return this.#changeSeq;
+    return this.#state;
   }
 
   get canUndo(): boolean {
@@ -255,12 +262,15 @@ export class Session {
     }
     const merge = tx.meta?.merge;
     const top = this.#undo.at(-1);
+    const after = ++this.#lastState;
     if (merge !== undefined && this.#mergeOpen && top?.merge === merge) {
       top.forward.push(...cloneJson(tx.ops));
       top.inverse = [...result.inverse, ...top.inverse];
+      top.after = after;
     } else {
-      this.#undo.push({ forward: cloneJson(tx.ops), inverse: result.inverse, merge });
+      this.#undo.push({ forward: cloneJson(tx.ops), inverse: result.inverse, merge, before: this.#state, after });
     }
+    this.#state = after;
     this.#mergeOpen = merge !== undefined;
     this.#redo = [];
     this.#changed(result.changed, "apply");
@@ -279,6 +289,7 @@ export class Session {
     const result = this.#tryRun(item.inverse);
     if (!result) return false;
     this.#redo.push(item);
+    this.#state = item.before;
     this.#changed(result.changed, "undo");
     return true;
   }
@@ -289,7 +300,8 @@ export class Session {
     this.#mergeOpen = false;
     const result = this.#tryRun(item.forward);
     if (!result) return false;
-    this.#undo.push({ forward: item.forward, inverse: result.inverse });
+    this.#undo.push({ forward: item.forward, inverse: result.inverse, before: item.before, after: item.after });
+    this.#state = item.after;
     this.#changed(result.changed, "redo");
     return true;
   }
@@ -308,15 +320,14 @@ export class Session {
    * 保存できたら呼ぶ。revision が次の保存の baseRevision になる。
    * version には、保存した snapshot() を取ったときの version を渡す。保存を待つ間に変えた分は dirty のまま残る
    */
-  markSaved(revision: number, version = this.#changeSeq): void {
+  markSaved(revision: number, version = this.#state): void {
     this.#revision = revision;
-    this.#savedSeq = version;
+    this.#savedState = version;
   }
 
   // ───────────── 内部 ─────────────
 
   #changed(changed: NodeId[], cause: ChangeEvent["cause"]): void {
-    this.#changeSeq++;
     for (const listener of this.#listeners) listener({ changed, cause });
   }
 

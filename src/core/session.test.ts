@@ -267,6 +267,37 @@ describe("保存の状態", () => {
     expect(s.snapshot().revision).toBe(4);
   });
 
+  it("保存した状態まで取り消すと dirty でなくなり、やり直すと戻る（保存 → 追加 → 取り消し）", () => {
+    const s = open([node("test:text", "a")]);
+    s.apply({ ops: [{ op: "setProps", id: "a", set: { text: "x" } }] });
+    s.markSaved(4);
+    s.apply({ ops: [{ op: "insert", parent: "root", slot: "main", after: "a", node: node("test:text", "b") }] });
+    expect(s.dirty).toBe(true);
+    s.undo();
+    expect(s.dirty).toBe(false);
+    s.redo();
+    expect(s.dirty).toBe(true);
+    // 保存より前まで取り消すと、保存した内容とは違うので dirty
+    s.undo();
+    s.undo();
+    expect(s.get("a")?.props.text).toBe("");
+    expect(s.dirty).toBe(true);
+  });
+
+  it("merge でまとめた入力の途中で保存しても、取り消し・やり直しで保存した内容と違えば dirty", () => {
+    const s = open([node("test:text", "a")]);
+    const type = (text: string) => s.apply({ ops: [{ op: "setProps", id: "a", set: { text } }], meta: { merge: "a.text" } });
+    type("a");
+    s.markSaved(4); // "a" で保存した
+    type("ab"); // 同じ履歴にまとまる
+    s.undo(); // 入力の前（""）に戻る
+    expect(s.dirty).toBe(true);
+    s.redo(); // "ab"
+    expect(s.dirty).toBe(true);
+    type("a"); // 新しい変更で "a" にしても、保存した状態とは別の状態として扱う
+    expect(s.dirty).toBe(true);
+  });
+
   it("未知の型の Node を含む Root も開け、そのまま保存できる", () => {
     const unknown = { id: "u", type: "other:thing", version: 9, props: { x: 1 } };
     const s = open([unknown]);

@@ -2,13 +2,32 @@
 
 :host {
   all: initial;
+}
+
+/* 編集画面（showModal() で開く dialog）。最前面（top layer）で画面全体を覆う */
+.screen {
   position: fixed;
   inset: 0;
-  z-index: 2147483000;
-  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
   font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
   color: #1f2328;
   background: #eef0f3;
+}
+
+/* 開いたときに dialog 自身にフォーカスを置く（読み上げで編集画面に入ったことが分かる）。枠は出さない */
+.screen:focus {
+  outline: none;
+}
+
+.screen::backdrop {
+  background: transparent;
 }
 
 * {
@@ -16,6 +35,7 @@
 }
 
 .app {
+  position: relative;
   display: grid;
   grid-template-rows: 48px minmax(0, 1fr);
   /* パレットは、ブロックセットの見出しで字下げしても「ディスクロージャー」が 1 行に収まる幅にする */
@@ -143,6 +163,17 @@ h2 {
 .stage {
   min-width: 0;
   padding: 16px;
+}
+
+/* 狭い画面のドロワー（下の @media）。開け閉めのボタン・幕・ツールバーのアイコンは、そのときだけ出す */
+.drawer-toggle,
+.scrim,
+.toolbar-icon {
+  display: none;
+}
+
+.toolbar-icon svg {
+  display: block;
 }
 
 .stage iframe {
@@ -457,4 +488,129 @@ input[type="range"]:focus {
   margin-left: 6px;
   background: #eaeef2;
   color: #59636e;
+}
+
+/*
+ * 狭い画面。プレビューの幅を優先し、パレット（960px 以下）とインスペクタ（640px 以下）を、
+ * ツールバーのボタンで開くドロワーにする（プレビューの上に重ね、幕を押すか Esc で閉じる）
+ */
+@media (max-width: 960px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+
+  .page-id,
+  .toolbar-label {
+    display: none;
+  }
+
+  .toolbar-icon,
+  .palette-toggle {
+    display: inline-flex;
+  }
+
+  .toolbar button:has(.toolbar-icon) {
+    padding: 4px 8px;
+  }
+
+  .palette,
+  .inspector {
+    transition:
+      transform 160ms ease,
+      visibility 160ms;
+  }
+
+  .palette {
+    position: absolute;
+    top: 48px;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    width: min(280px, calc(100% - 48px));
+    box-shadow: 4px 0 16px rgb(31 35 40 / 0.16);
+    transform: translateX(-100%);
+    visibility: hidden;
+  }
+
+  .app[data-drawer="palette"] .palette {
+    transform: none;
+    visibility: visible;
+  }
+
+  .app[data-drawer] .scrim {
+    display: block;
+    position: absolute;
+    inset: 48px 0 0;
+    z-index: 1;
+    background: rgb(31 35 40 / 0.32);
+  }
+}
+
+@media (max-width: 640px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .brand {
+    display: none;
+  }
+
+  .inspector-toggle {
+    display: inline-flex;
+  }
+
+  .toolbar {
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .toolbar button {
+    padding: 4px 8px;
+  }
+
+  .stage {
+    padding: 8px;
+  }
+
+  .inspector {
+    position: absolute;
+    top: 48px;
+    bottom: 0;
+    right: 0;
+    z-index: 2;
+    width: min(340px, calc(100% - 48px));
+    box-shadow: -4px 0 16px rgb(31 35 40 / 0.16);
+    transform: translateX(100%);
+    visibility: hidden;
+  }
+
+  .app[data-drawer="inspector"] .inspector {
+    transform: none;
+    visibility: visible;
+  }
+
+  /* 未保存かどうかは「保存」が押せるかで分かるので、保存しました・エラーなどの通知だけを、ツールバーの下に帯で出す */
+  .status {
+    display: none;
+  }
+
+  .status[data-notice] {
+    display: block;
+    position: absolute;
+    top: 48px;
+    left: 0;
+    right: 0;
+    z-index: 3;
+    margin: 0;
+    padding: 4px 12px;
+    background: #1f2328;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .palette,
+  .inspector {
+    transition: none;
+  }
 }
