@@ -32,7 +32,7 @@ await mountEditor({
 });
 ```
 
-`template` は、このテンプレートが持つブロック（[テンプレート固有ブロック](/preview/template-blocks)）を表示するためのもの。
+`template` は、このテンプレートが持つブロック（[テンプレートのブロック](/preview/template-blocks)）を表示するためのもの。
 デモの notice テンプレートには「お知らせカード」がある。
 
 ### テンプレートのページ

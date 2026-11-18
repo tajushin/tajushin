@@ -13,18 +13,31 @@ export default defineConfig({
   lastUpdated: false,
   themeConfig: {
     nav: [
-      { text: "デモの使い方", link: "/guide/demo" },
-      { text: "組み込み方", link: "/guide/setup" },
-      { text: "基本ブロックセット", link: "/guide/blocks" },
+      { text: "はじめに", link: "/guide/quick-start" },
+      { text: "組み込み", link: "/guide/setup" },
+      { text: "ブロック", link: "/guide/blocks" },
       { text: "プレビュー", link: "/preview/" },
+      { text: "デモ", link: "/guide/demo" },
     ],
     sidebar: [
       {
-        text: "ガイド",
+        text: "組み込みの流れ",
         items: [
-          { text: "デモの使い方", link: "/guide/demo" },
-          { text: "組み込みの流れ", link: "/guide/setup" },
+          {
+            text: "はじめに",
+            items: [
+              { text: "インストール", link: "/guide/installation" },
+              { text: "クイックスタート", link: "/guide/quick-start" },
+            ],
+          },
+          { text: "組み込みの詳細", link: "/guide/setup" },
+        ],
+      },
+      {
+        text: "ブロック",
+        items: [
           { text: "基本ブロックセット", link: "/guide/blocks" },
+          { text: "カスタムブロック", link: "/guide/custom-blocks" },
         ],
       },
       {
@@ -35,8 +48,12 @@ export default defineConfig({
           { text: "テンプレート（URL）", link: "/preview/template-url" },
           { text: "テンプレート（静的HTML）", link: "/preview/template-static" },
           { text: "テンプレート（動的）", link: "/preview/template-dynamic" },
-          { text: "テンプレート固有ブロック", link: "/preview/template-blocks" },
+          { text: "テンプレートのブロック", link: "/preview/template-blocks" },
         ],
+      },
+      {
+        text: "デモ",
+        items: [{ text: "デモの使い方", link: "/guide/demo" }],
       },
     ],
     outline: { level: [2, 3], label: "このページの内容" },

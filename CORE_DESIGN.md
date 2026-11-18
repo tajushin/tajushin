@@ -165,9 +165,13 @@ Core に組み込まず Trait として提供する。
 - 適用するのは Root を開いたとき（Session）と Resolve の前。保存時に新しい版で書き戻す。
 - 型を変える移行（1 つの型を 2 つに分けるなど）のために、別の型の Node を返すことも許す。
 
-### 4.6 テンプレート固有ブロック
+### 4.6 テンプレートのブロック
 
-Definition に `template: "<テンプレートの名前>"` を付けた型。テンプレートが持つブロックで、本文の途中にも置ける。
+Definition に `template: "<テンプレートの名前>"` を付けた型。そのテンプレートでだけ表示するブロックで、本文の途中にも置ける。
+`addable: true` が無ければテンプレート固有ブロック、あればテンプレートが提供するブロック（利用者が追加・削除できる。
+Editor はそのテンプレートで開いたときだけパレットに出す。追加・削除の制限が無いほかは、表示の規則は同じ）。
+
+テンプレート固有ブロック:
 
 - 利用者は追加・削除できない。Session が、その型を含む部分木の insert・remove を拒否する（hard）。
   props の変更と move はできる。ページを作るときなどに、Session を通さずにサイトが置く。
@@ -176,6 +180,8 @@ Definition に `template: "<テンプレートの名前>"` を付けた型。テ
 - Editor は表示していない Node を並べ替えで数えない。↑↓ の 1 回で見た目の位置が必ず 1 つ変わる。
 - プレビューでは、覆い・枠の色・名札のアイコンで通常のブロックと見分けられるように描く。
   どれも Overlay の層（Shadow DOM）に重ねて描き、サイトの DOM には触らない。
+- blocks の Slot を持てる。中のブロックは普通のブロックと同じく追加・削除・移動できる（insert・remove が拒否するのは、
+  テンプレート固有ブロックを含む部分木だけ）。覆いは中のブロックの部分を外して掛ける。
 
 ### 4.7 基本ブロックセットと派生
 
@@ -193,6 +199,9 @@ Definition に `template: "<テンプレートの名前>"` を付けた型。テ
   （その場で編集する要素・子のマーカーを含むため）。値の検査には派生の Definition を使う。
 - 全 Block 共通の設定（余白）は Trait（4.3）に当たる。props は `marginProps()`、全 Block 共通の値はルートの props
   （`commonMarginProps()`。`inherit` で指す）。ルートの型がその props を持たなければ、型ごとの既定を使う。
+- Editor のパレットは、ブロックセット（`BlockSet`: 名前・見出し・並べる順の Definition・`base`）ごとに見出しを付けたツリーにする。
+  順は、どのセットにも無いブロック → `mountEditor` の `blockSets`（渡した順）→ テンプレートが提供するブロック →
+  土台のセット（`base: true`。基本ブロックセット）。ブロックセットは並べるためのもので、Registry への登録とは別。
 - Definition には描き方の都合を入れない。Vue・React などの Adapter（9.2）を作るときは、同じ Definition と CSS
   （マークアップとクラス名の約束）を使い、描き方だけをフレームワークごとに用意する。区画の名前は、フレームワークの
   名前付きスロットなどと揃える。
@@ -474,6 +483,10 @@ JS の Renderer の 1 実装として、Resolved Tree（JSON）をサーバの A
 |---|---|
 | 親 → iframe | `init`（プロトコル版・文脈）、`render`（Resolved Tree・変更キー）、`select`、`hover`、`setScale` |
 | iframe → 親 | `ready`、`rendered`、`intent:select`、`intent:move`（ドロップ先）、`intent:setProps`（インライン編集の確定）、`error` |
+
+実装では、選んだブロックを動かせるか（ブロック用のツールバーの ↑↓）と、ブロックを入れる場所（ブロックの間）を、
+親が `render`・`select` で送る（`moves`・`insertion`）。プレビューは、ブロックを置ける Slot（`blockSlots`）の中の
+ブロックの間を自分で求めて示し、クリックされたら `selectInsertion` で親に送る。↑↓ のボタン・Alt+↑↓ は `command`（`moveUp`・`moveDown`）で送る。
 
 拡大縮小は、親が iframe に CSS の transform をかけて行う。
 Agent の座標は iframe 内で完結する。親の UI（iframe の外のツールバー等）に出すときだけ scale で換算する。

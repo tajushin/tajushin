@@ -7,14 +7,14 @@ hero:
   tagline: サイトの Renderer と CSS をそのまま使って、ページの内容をプレビューの中で直接編集する
   actions:
     - theme: brand
+      text: クイックスタート
+      link: /guide/quick-start
+    - theme: alt
+      text: 基本ブロックセット
+      link: /guide/blocks
+    - theme: alt
       text: デモの使い方
       link: /guide/demo
-    - theme: alt
-      text: 組み込みの流れ
-      link: /guide/setup
-    - theme: alt
-      text: プレビューの 4 つの方式
-      link: /preview/
 
 features:
   - title: サイトの描画をそのまま使う

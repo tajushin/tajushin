@@ -1,12 +1,8 @@
-# 組み込みの流れ
+# 組み込みの詳細
 
 既存のサイトに tajushin を後付けするときに、サイトが用意するものと、その書き方をまとめる。
 コード例はデモ（`demo/site/`）のものを元にしている。
-
-::: info パッケージ名
-いまは 1 つのリポジトリの中で、`tajushin/core` などを `src/core/index.ts` などに向けている（`vite.config.ts` の alias）。
-パッケージに分けたあとも、import する名前は同じにする予定。
-:::
+最小の組み込みは[クイックスタート](/guide/quick-start)に、読み込めるようにする手順は[インストール](/guide/installation)にある。
 
 ## 全体像
 
@@ -83,7 +79,7 @@ export const quote = defineType({
 export const registry = new Registry([page, ...basicBlocks, quote]);
 ```
 
-基本ブロックを元にした型（派生のブロック）は `extendType` で作る（[派生のブロックを作る](/guide/blocks#派生のブロックを作る)）。
+基本ブロックを元にした型（派生のブロック）は `extendType` で作る（[派生のブロックを作る](/guide/custom-blocks#派生のブロックを作る)）。
 
 ### props の種類
 
@@ -179,8 +175,9 @@ fr3: { kind: "boolean", label: "3列目を 1fr にする", default: true, visibl
 `html-list` は `<li style="text-align: …">` で持つ。
 どれも `sanitizeHtml` の `HTML_BLOCK`・`HTML_INLINE`・`HTML_LIST`・`HTML_DL` がそのまま通す。
 
-Definition に `template: "テンプレートの名前"` を付けると、[テンプレート固有ブロック](/preview/template-blocks)になる
-（利用者は追加・削除できず、そのテンプレートでだけ表示する）。
+Definition に `template: "テンプレートの名前"` を付けると、そのテンプレートでだけ表示する[テンプレートのブロック](/preview/template-blocks)になる。
+そのままではテンプレート固有ブロック（利用者は追加・削除できない）で、`addable: true` も付けると、
+テンプレートが提供する、利用者が追加・削除できるブロックになる。
 
 ### 入れ物のブロック（グリッド） {#containers}
 
@@ -465,7 +462,7 @@ document.querySelector("#content")!.innerHTML = await renderer.renderToString(re
 ```
 
 `resolve` に `registry` を渡すと、表示しない Node を外す。`template` を省くと
-[テンプレート固有ブロック](/preview/template-blocks)はどれも描かない。
+[テンプレートのブロック](/preview/template-blocks)はどれも描かない。
 
 `renderToString` は文字列を返すので、サーバで描く（SSR）こともできる。
 
@@ -513,7 +510,9 @@ async function openEditor(): Promise<void> {
 | `rootId` | 編集するページの ID |
 | `preview` | プレビュー iframe に読み込むもの。`{ url, origin? }` か `{ html, scripts?, stylesheets? }`（[4 つの方式](/preview/)） |
 | `assets` | 画像の保存先（`AssetDriver`）。公開する URL の頭と公開パスの決め方も持つ。省くと画像を選べない（[画像を扱う](#画像を扱う)） |
-| `template` | プレビューに読み込むテンプレートの名前。そのテンプレートの[テンプレート固有ブロック](/preview/template-blocks)だけを表示する。テンプレートを使わないときは省く |
+| `template` | プレビューに読み込むテンプレートの名前。そのテンプレートの[テンプレートのブロック](/preview/template-blocks)だけを表示する。テンプレートを使わないときは省く |
+| `templateLabel` | パレットで、テンプレートが提供するブロックの見出しにする名前。省くとテンプレートの名前 |
+| `blockSets` | パレットで見出しを付けてまとめるブロックセット（[パレットに見出しを付ける](/guide/custom-blocks#パレットに見出しを付ける)） |
 | `paletteGroups` | パレットに出す型のグループ。既定は `["block"]` |
 | `onClose` | 閉じたときに呼ぶ。`saved` は 1 度でも保存したか |
 

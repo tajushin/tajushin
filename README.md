@@ -71,8 +71,9 @@ demo/           「既存サイト」役のデモ
   templates/    URL で渡すテンプレートのページ
   site/         サイトが用意するもの（ページの Definition・Renderer・CSS・起動処理）
     callout/    基本ブロック（枠線）の派生のブロック「お知らせ枠」
+    accent-heading/  基本ブロック（見出し）の派生のブロック「装飾見出し」
     preview-entry.ts  テンプレートの中で Preview Agent を起動する入口
-    template-blocks.ts  テンプレート固有ブロック（テンプレートごとのカード）
+    template-blocks.ts  テンプレートのブロック（テンプレートごとのカードと、お知らせのテンプレートが提供する「お知らせの帯」）
     media.ts    画像の保存先（IndexedDB に入れる AssetDriver）
   public/media-sw.js  IndexedDB の画像を /media/ の URL で返す Service Worker（サーバの代わり）
   public/docs/  docs/ をビルドした HTML。git の管理外で、npm run dev・build・docs:build が作る
