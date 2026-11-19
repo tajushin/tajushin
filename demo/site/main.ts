@@ -104,12 +104,17 @@ async function loadRoot(): Promise<RootSnapshot> {
  */
 const spQuery = matchMedia("(max-width: 600px)");
 
+/** 描き始めた回数。描き終えたときに、後から描き始めたものがあれば入れない（幅を往復したときなどに、古い端末の結果で上書きしない） */
+let renderCount = 0;
+
 async function renderPage(): Promise<void> {
+  const count = ++renderCount;
   const root = await loadRoot();
   // テンプレートを使わないので、テンプレート固有ブロックは描かない。
   // ブラウザで描くので、表示条件は今の端末と日時で評価し、満たさないブロックは描かない
   const context = { device: spQuery.matches ? "sp" : "pc", now: new Date().toISOString() };
-  content.innerHTML = await renderPublished(root, { registry, renderer, context });
+  const html = await renderPublished(root, { registry, renderer, context });
+  if (count === renderCount) content.innerHTML = html;
 }
 // #endregion conditions
 

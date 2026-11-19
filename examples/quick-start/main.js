@@ -54,7 +54,9 @@ if (new URLSearchParams(location.search).get("tajushin") === "preview") {
   // 公開ページ。保存した内容を描き、ディスクロージャーの開閉などの動きを付ける
   const render = async () => {
     const root = await loadOrCreate(storage, "home", createFirstPage);
-    content.innerHTML = await renderPublished(root, { registry, renderer });
+    // 表示条件（端末・期間）は、今の端末と日時で評価する。幅 600px 以下をスマートフォン（sp）とみなす
+    const context = { device: matchMedia("(max-width: 600px)").matches ? "sp" : "pc", now: new Date().toISOString() };
+    content.innerHTML = await renderPublished(root, { registry, renderer, context });
   };
   await render();
   enableBlocks(content);

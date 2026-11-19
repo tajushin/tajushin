@@ -1,4 +1,4 @@
-import { addConditionKinds, evaluateConditions, type ConditionContext, type ConditionKind } from "../core/condition";
+import { addConditionKinds, checkContext, evaluateConditions, type ConditionContext, type ConditionKind } from "../core/condition";
 import type { Condition } from "../core/types";
 
 // 公開ページで、描いた HTML に残った表示条件を評価する（tajushin/client。CORE_DESIGN.md 7 章）。
@@ -17,7 +17,7 @@ export const CONDITION_ATTRIBUTE = "data-tajushin-when";
 
 export interface ApplyConditionsOptions {
   /**
-   * 評価する文脈。now を省くと、今の日時を使う。
+   * 評価する文脈。now を省くと（undefined でも）、今の日時を使う。now の形が違えば例外を投げる（Resolve と同じ）。
    * device を渡さないと core:device の条件は評価できず、そのブロックは出さない
    */
   context?: ConditionContext;
@@ -28,12 +28,14 @@ export interface ApplyConditionsOptions {
 /**
  * root の中の、表示条件を入れた <template> を評価する。満たせば <template> を中身に置き換え、満たさなければ消す。
  * 評価できない条件（文脈に値が無い・種類が無い）のブロックも出さない（消して、コンソールに知らせる）。
- * 中の <template>（入れ子の条件）も続けて評価する。結果の DOM は、同じ文脈で Resolve が評価して描いたものと同じになる。
+ * 中の <template>（入れ子の条件）も続けて評価する。どのブロックを出すかは、同じ文脈で Resolve が評価したときと同じになる
+ * （ただし、子の数で描き分ける部品は <template> のある状態で描かれているので、子がすべて消えると空の入れ物が残りうる）。
  * 描き直したら、もう一度呼ぶ
  */
 export function applyConditions(root: ParentNode, options: ApplyConditionsOptions = {}): void {
   const kinds = addConditionKinds(options.conditions ?? []);
-  const context: ConditionContext = { now: new Date().toISOString(), ...options.context };
+  const context: ConditionContext = { ...options.context, now: options.context?.now ?? new Date().toISOString() };
+  checkContext(context);
   const selector = `template[${CONDITION_ATTRIBUTE}]`;
   const queue = [...root.querySelectorAll<HTMLTemplateElement>(selector)];
   const pending = new Set<string>();

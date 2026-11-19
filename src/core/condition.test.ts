@@ -101,6 +101,7 @@ describe("標準の条件の種類", () => {
       { start: "2026-12-01T00:00" }, // 時差が無い（評価する場所で意味が変わる）
       { start: "2026-12-01" },
       { start: "tomorrow" },
+      { start: "2026-02-30T00:00Z" }, // 存在しない日（Date.parse は 3 月 2 日に繰り越す）
       { start: 1 },
       { start: DECEMBER.end!, end: DECEMBER.start! },
       { start: DECEMBER.start!, end: DECEMBER.start! },
@@ -194,6 +195,38 @@ describe("setWhen", () => {
     expect(s.apply({ ops: [{ op: "setWhen", id: "g", when: [SP] }] }).ok).toBe(true);
   });
 
+  it("値の崩れた条件（保存したデータ）のブロックを消しても、取り消しで戻せる", () => {
+    const broken = node("test:text", "b", { when: [{ kind: "core:period" }] });
+    const s = open([broken, node("test:text", "c")]);
+    expect(s.apply({ ops: [{ op: "remove", id: "b" }] }).ok).toBe(true);
+    expect(s.undo()).toBe(true);
+    expect(s.get("b")!.when).toEqual([{ kind: "core:period" }]);
+    expect(s.canRedo).toBe(true);
+    // 配列でない when も、setWhen の取り消しでそのまま戻る
+    const odd = open([node("test:text", "o", { when: { kind: "core:device", in: ["sp"] } as unknown as Condition[] })]);
+    expect(odd.apply({ ops: [{ op: "setWhen", id: "o", when: null }] }).ok).toBe(true);
+    expect(odd.undo()).toBe(true);
+    expect(odd.get("o")!.when).toEqual({ kind: "core:device", in: ["sp"] });
+  });
+
+  it("parts の Slot の中の並べ替えでは、保存したデータの条件で拒否しない", () => {
+    const g = node("test:grid", "g", { slots: { cells: [node("test:cell", "c1", { when: [SP] }), node("test:cell", "c2")] } });
+    const s = open([g]);
+    expect(s.apply({ ops: [{ op: "move", id: "c1", parent: "g", slot: "cells", after: "c2" }] }).ok).toBe(true);
+  });
+
+  it("テンプレート固有ブロックには付けられない（外すことはできる）", () => {
+    const fixed = defineType({ ...text, type: "test:fixed", template: "lp", editor: { label: "固定" } });
+    const reg = new Registry([page, text, fixed]);
+    const root: Node = { ...reg.createNode("test:page"), id: "root", slots: { main: [{ ...reg.createNode("test:fixed"), id: "f", when: [SP] }] } };
+    const s = new Session(reg, { format: "tajushin/1", id: "p", kind: "page", revision: 1, node: root });
+    expect(s.apply({ ops: [{ op: "setWhen", id: "f", when: [DECEMBER] }] })).toEqual({
+      ok: false,
+      error: "テンプレート固有ブロック（固定）には表示条件を付けられません",
+    });
+    expect(s.apply({ ops: [{ op: "setWhen", id: "f", when: null }] }).ok).toBe(true);
+  });
+
   it("挿入する部分木の条件も検査する", () => {
     const s = open([]);
     const insert = (n: Node) => s.apply({ ops: [{ op: "insert", parent: "root", slot: "main", after: null, node: n }] });
@@ -227,6 +260,23 @@ describe("Resolve の表示条件", () => {
     const pc = resolve(tree(), { registry, context: { device: "pc", now: "2026-11-10T00:00Z" } });
     expect(keys(pc)).toEqual(["all"]);
     expect(pc.slots.main!.every((n) => n.when === undefined)).toBe(true);
+  });
+
+  it("when が配列でなければ、その値を 1 つの条件として読む（条件の形でなければ満たさない）", () => {
+    const root = open([
+      node("test:text", "obj", { when: { kind: "core:device", in: ["sp"] } as unknown as Condition[] }),
+      node("test:text", "junk", { when: "sp" as unknown as Condition[] }),
+    ]).root;
+    expect(keys(resolve(root, { registry, context: { device: "sp" } }))).toEqual(["obj"]);
+    expect(keys(resolve(root, { registry, context: { device: "pc" } }))).toEqual([]);
+    // 文脈が無ければ（編集画面）、どちらも描いて条件を残す
+    expect(resolve(root, { registry }).slots.main!.map((n) => n.when)).toEqual([[{ kind: "core:device", in: ["sp"] }], ["sp"]]);
+    expect(nextConditionChange(root, { registry, after: "2026-01-01T00:00Z" })).toBeNull();
+  });
+
+  it("context.now の形が違えば例外を投げる", () => {
+    expect(() => resolve(tree(), { registry, context: { now: "2026-12-10T09:00:00" } })).toThrow("context.now");
+    expect(() => resolve(tree(), { registry, context: { now: new Date().toISOString() } })).not.toThrow();
   });
 
   it("isShown は Resolve と同じ判定をする", () => {

@@ -2,6 +2,8 @@ import {
   DEVICE_CONDITION,
   PERIOD_CONDITION,
   Session,
+  conditionsOf,
+  isCondition,
   isFixedTemplateBlock,
   isPropVisible,
   isShownInTemplate,
@@ -9,6 +11,7 @@ import {
   resolve,
   type BlockSet,
   type Condition,
+  type ConditionKind,
   type Definition,
   type Location as NodeLocation,
   type Node as TjNode,
@@ -774,8 +777,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       const where = spec.label ?? "中";
       inspector.append(h("p", { class: "hint note" }, `${where}は空です。左の「ブロックを追加」で選ぶと、ここに入ります。`));
     }
-    // 表示条件を付けられるのは、ブロックを置く場所の Node だけ（ルート・グリッドのマスなどは付けない）
-    if (blocksLocation(node.id)) inspector.append(conditionsSection(node));
+    // 表示条件を付けられるのは、ブロックを置く場所の Node だけ（ルート・グリッドのマスなどは付けない）。
+    // テンプレート固有ブロックは利用者が削除できないので、期間などで隠せないようにする
+    if (blocksLocation(node.id) && !isTemplate) inspector.append(conditionsSection(node));
     if (focusKey !== undefined) controls.get(focusKey)?.focus();
     const moves = movesOf(node.id);
     if (moves) {
@@ -870,28 +874,47 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   // ───────────── 表示条件 ─────────────
 
+  /** 条件の値が正しいか（形・登録された種類の check）。正しくない条件は Session が受け付けない */
+  function isValidCondition(value: unknown): value is Condition {
+    return isCondition(value) && (registry.condition(value.kind)?.check(value) ?? null) === null;
+  }
+
   /**
    * 表示条件の欄（端末・期間）。値は Node の when に入れる（props ではない）。
-   * サイト独自の条件（標準でない種類）は、ここでは変えずに残す
+   * サイト独自の条件（標準でない種類）は、ここでは変えずに残す。値の崩れた条件（保存したデータが崩れたもの）は知らせ、
+   * 端末・期間を変えたときに外す（Session が受け付けないため）
    */
   function conditionsSection(node: TjNode): HTMLElement {
-    const when = node.when ?? [];
+    const when = conditionsOf(node.when);
+    const standard = (kind: ConditionKind): Condition | undefined =>
+      when.find((c): c is Condition => isValidCondition(c) && c.kind === kind.kind);
+    const device = standard(DEVICE_CONDITION);
     const section = h("section", { class: "prop-group conditions" }, h("h2", {}, "表示条件"));
-    const device = when.find((c) => c.kind === DEVICE_CONDITION.kind);
     if (devices.length > 0 || device) section.append(deviceField(node.id, device));
-    section.append(periodField(node.id, when.find((c) => c.kind === PERIOD_CONDITION.kind)));
-    const others = when.filter((c) => c.kind !== DEVICE_CONDITION.kind && c.kind !== PERIOD_CONDITION.kind);
+    section.append(periodField(node.id, standard(PERIOD_CONDITION)));
+    const others = when.filter(
+      (c): c is Condition => isValidCondition(c) && c.kind !== DEVICE_CONDITION.kind && c.kind !== PERIOD_CONDITION.kind,
+    );
     if (others.length > 0) {
       const names = others.map((c) => registry.condition(c.kind)?.label ?? c.kind).join("・");
       section.append(h("p", { class: "hint note" }, `サイト独自の条件（${names}）も付いています。ここでは変えられません。`));
+    }
+    if (when.some((c) => !isValidCondition(c))) {
+      section.append(
+        h("p", { class: "hint error" }, "値の崩れた条件が付いているため、公開ページには表示されません。端末か期間を変えると外れます。"),
+      );
     }
     section.append(h("p", { class: "hint" }, "公開ページでは、条件をすべて満たすときだけ表示します。編集画面では、条件にかかわらず表示します。"));
     return section;
   }
 
-  /** 表示する端末のチェックボックス。すべて選ぶと端末の条件を外す（端末にかかわらず表示する） */
+  /**
+   * 表示する端末のチェックボックス。すべて選ぶと端末の条件を外す（端末にかかわらず表示する）。
+   * 選べる端末に無い名前の条件（devices を空にしたサイトの、保存した条件など）も外せるよう、外すボタンを付ける
+   */
   function deviceField(id: NodeId, current: Condition | undefined): HTMLElement {
-    const chosen = Array.isArray(current?.in) ? current.in.filter((v): v is string => typeof v === "string") : null;
+    // current は check に通った条件なので、in は端末の名前の配列
+    const chosen = current ? (current.in as string[]) : null;
     // 保存した条件に、devices に無い名前があれば、それも選べるように出す（黙って落とさない）
     const extra = (chosen ?? []).filter((name) => !devices.some((d) => d.value === name)).map((name) => ({ value: name, label: name }));
     const boxes = [...devices, ...extra].map((option) => {
@@ -910,31 +933,52 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         setCondition(id, DEVICE_CONDITION.kind, checked.length === boxes.length ? null : { kind: DEVICE_CONDITION.kind, in: checked });
       });
     }
+    const clear = h("button", { type: "button" }, "端末の条件を外す");
+    clear.addEventListener("click", () => {
+      for (const { input } of boxes) input.checked = true;
+      setCondition(id, DEVICE_CONDITION.kind, null);
+    });
     return h(
       "div",
       { class: "field" },
       h("span", {}, "表示する端末"),
       h("div", { class: "checkbox-row" }, ...boxes.map(({ option, input }) => h("label", { class: "checkbox" }, input, h("span", {}, option.label)))),
       h("p", { class: "hint" }, "すべて選ぶと、端末にかかわらず表示します。"),
+      h("div", { class: "action-buttons" }, clear),
     );
   }
 
   /** 表示する期間（開始・終了の日時）。どちらも空なら期間の条件を外す */
   function periodField(id: NodeId, current: Condition | undefined): HTMLElement {
-    const start = h("input", { type: "datetime-local" });
-    const end = h("input", { type: "datetime-local" });
-    start.value = typeof current?.start === "string" ? localDateTime(current.start) : "";
-    end.value = typeof current?.end === "string" ? localDateTime(current.end) : "";
+    // 年は 4 桁まで（datetime-local は 6 桁の年も受け付けるが、core:period の日時の形に合わない）
+    const start = h("input", { type: "datetime-local", max: MAX_DATE_TIME });
+    const end = h("input", { type: "datetime-local", max: MAX_DATE_TIME });
+    // 保存した値と、それを入力欄に出した値。変えなかった側は保存した値（秒・時差）のまま残す
+    const stored = { start: current?.start, end: current?.end };
+    const shown = {
+      start: typeof stored.start === "string" ? localDateTime(stored.start) : "",
+      end: typeof stored.end === "string" ? localDateTime(stored.end) : "",
+    };
+    start.value = shown.start;
+    end.value = shown.end;
     const error = h("p", { class: "hint error" });
+    const read = (input: HTMLInputElement, key: "start" | "end"): Json | undefined =>
+      input.value === shown[key] ? stored[key] : input.value ? zonedDateTime(input.value) : undefined;
     const apply = (): void => {
       error.textContent = "";
-      if (!start.value && !end.value) {
+      if (start.validity.rangeOverflow || end.validity.rangeOverflow) {
+        error.textContent = "日時は 9999 年 12 月 31 日までで入力してください";
+        return;
+      }
+      const from = read(start, "start");
+      const to = read(end, "end");
+      if (from === undefined && to === undefined) {
         setCondition(id, PERIOD_CONDITION.kind, null);
         return;
       }
       const condition: Condition = { kind: PERIOD_CONDITION.kind };
-      if (start.value) condition.start = zonedDateTime(start.value);
-      if (end.value) condition.end = zonedDateTime(end.value);
+      if (from !== undefined) condition.start = from;
+      if (to !== undefined) condition.end = to;
       // 入力欄の値はどれも正しい日時なので、通らないのは開始と終了の前後が逆のときだけ
       if (PERIOD_CONDITION.check(condition) !== null) {
         error.textContent = "終了は開始より後の日時にしてください";
@@ -966,15 +1010,21 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     );
   }
 
-  /** Node の表示条件のうち、kind の種類のものを condition にする（null なら外す）。ほかの種類の条件はそのまま残す */
+  /**
+   * Node の表示条件のうち、kind の種類のものを condition にする（null なら外す）。ほかの種類の条件はそのまま残す。
+   * 値の崩れた条件は Session が受け付けないので外す（外したら、知らせを消すためにインスペクタを作り直す）
+   */
   function setCondition(id: NodeId, kind: string, condition: Condition | null): void {
-    const when = session.get(id)?.when ?? [];
-    const at = when.findIndex((c) => c.kind === kind);
-    const next = when.filter((c) => c.kind !== kind);
-    if (condition) next.splice(at < 0 ? next.length : at, 0, condition);
+    const current = conditionsOf(session.get(id)?.when);
+    const at = current.findIndex((c) => isCondition(c) && c.kind === kind);
+    const next = current.filter((c) => isValidCondition(c) && c.kind !== kind);
+    if (condition) next.splice(at < 0 ? next.length : Math.min(at, next.length), 0, condition);
+    // 変わらなければ（期間の無いブロックで「期間を外す」を押したなど）、履歴に積まず、未保存にもしない
+    if (JSON.stringify(next) === JSON.stringify(current)) return;
     session.sealHistory();
     // インスペクタは作り直さない（入力欄のフォーカスを保つ）。入力欄はもう新しい値を表している
     applyFrom("inspector", { ops: [{ op: "setWhen", id, when: next }], meta: { label: "表示条件を変更" } });
+    if (selectedId === id && current.some((c) => !isValidCondition(c))) renderInspector();
   }
 
   /** 数値の props の、今使っている値。値が無ければ、ルートの共通の値（inherit）か既定 */
@@ -1436,16 +1486,26 @@ function iconSpan(svg: string, className: string): HTMLElement {
   return icon;
 }
 
-/** datetime-local の値（このブラウザの時刻帯の日時）を、時差つきの ISO 8601（core:period の形）にする */
+/** 期間の入力欄で選べる最後の日時（core:period の日時は、年が 4 桁） */
+const MAX_DATE_TIME = "9999-12-31T23:59";
+
+/**
+ * datetime-local の値（このブラウザの時刻帯の日時）を、時差つきの ISO 8601（core:period の形）にする。
+ * 夏時間の切り替えで存在しない時刻は、ブラウザが読み替えた時刻にする（時差と時刻の組がずれないように）
+ */
 function zonedDateTime(local: string): string {
-  return `${local}${offsetLabel(-new Date(local).getTimezoneOffset())}`;
+  const date = new Date(local);
+  return `${formatLocal(date)}${offsetLabel(-date.getTimezoneOffset())}`;
 }
 
 /** 時差つきの日時を、datetime-local の値（このブラウザの時刻帯）にする。読めなければ空 */
 function localDateTime(iso: string): string {
   const time = Date.parse(iso);
-  if (!Number.isFinite(time)) return "";
-  const d = new Date(time);
+  return Number.isFinite(time) ? formatLocal(new Date(time)) : "";
+}
+
+/** 日時を、このブラウザの時刻帯の datetime-local の値（"2026-12-01T09:30" の形）にする */
+function formatLocal(d: Date): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 

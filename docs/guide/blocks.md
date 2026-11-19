@@ -103,7 +103,8 @@ Vite で `src/` を読むなら、サイトの CSS の先頭で `@import` する
 import { enableBlocks } from "tajushin/blocks/client";
 import { renderPublished } from "tajushin/renderer";
 
-document.querySelector("#content")!.innerHTML = await renderPublished(root, { registry, renderer });
+// context（端末・今の日時）は表示条件の評価に使う（組み込みの詳細の「ブラウザで描く」）
+document.querySelector("#content")!.innerHTML = await renderPublished(root, { registry, renderer, context });
 enableBlocks(document.querySelector("#content")!);
 ```
 

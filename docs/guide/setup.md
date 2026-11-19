@@ -462,8 +462,8 @@ function loadRoot() {
 | 描く場所 | 公開ページのブラウザが読むもの | 向いているとき |
 | --- | --- | --- |
 | [ブラウザ](#ブラウザで描く) | runtime・`tajushin/blocks/client`・保存した内容 | サーバに手を入れずに試す（デモ・クイックスタート） |
-| [サーバ（SSR）](#サーバで描く) | `tajushin/blocks/client` だけ | サーバで Node が動く。表示が速く、検索エンジンにも本文が見える |
-| [保存するとき](#保存するときに描く) | `tajushin/blocks/client` だけ | サーバが Node でない（PHP など）。編集できる人を信頼できる |
+| [サーバ（SSR）](#サーバで描く) | `tajushin/blocks/client`・`tajushin/client`（同じファイル） | サーバで Node が動く。表示が速く、検索エンジンにも本文が見える |
+| [保存するとき](#保存するときに描く) | `tajushin/blocks/client`・`tajushin/client`（同じファイル） | サーバが Node でない（PHP など）。編集できる人を信頼できる |
 
 どの場合も、描いた HTML に動きを付けるのはブラウザ（[動きを付ける](#動きを付ける)）。
 ブロックに[表示条件](/guide/conditions)（端末・期間）を付けるなら、描く場所によって、条件を評価する文脈（`context`）の渡し方と、
@@ -477,7 +477,9 @@ function loadRoot() {
 import { renderPublished } from "tajushin/renderer";
 
 const root = await loadRoot();
-document.querySelector("#content")!.innerHTML = await renderPublished(root, { registry, renderer });
+// 表示条件は、今の端末と日時で評価する（端末の見分け方はサイトが決める）
+const context = { device: matchMedia("(max-width: 600px)").matches ? "sp" : "pc", now: new Date().toISOString() };
+document.querySelector("#content")!.innerHTML = await renderPublished(root, { registry, renderer, context });
 ```
 
 `registry` で表示しない Node を外す。`template` を省くと
@@ -588,7 +590,7 @@ Renderer は HTML の文字列を返すだけなので、描いた要素に直�
 import { enableBlocks } from "tajushin/blocks/client";
 
 const content = document.querySelector<HTMLElement>("#content")!;
-content.innerHTML = await renderPublished(root, { registry, renderer });
+content.innerHTML = await renderPublished(root, { registry, renderer, context }); // context は「ブラウザで描く」と同じ
 enableBlocks(content);
 ```
 

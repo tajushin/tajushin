@@ -123,9 +123,9 @@ CSS には import map が効かないので、URL で読む。サイトの CSS �
 | ページ | 読むファイル | 大きさ |
 | --- | --- | --- |
 | 公開ページ（[ブラウザで描く](/guide/setup#ブラウザで描く)） | `tajushin.min.js`・`tajushin-client.min.js` | 約 16 kB |
-| 公開ページ（[サーバで描く](/guide/setup#サーバで描く)） | `tajushin-client.min.js` だけ | 約 1.8 kB |
+| 公開ページ（[サーバで描く](/guide/setup#サーバで描く)） | `tajushin-client.min.js` だけ | 約 2 kB |
 | 管理画面（編集画面） | `tajushin.min.js`・`tajushin-client.min.js`・`tajushin-editor.min.js` | 約 37 kB |
-| プレビュー | 上の 3 つと `tajushin-richtext.min.js` | 約 109 kB |
+| プレビュー | 上の 3 つと `tajushin-richtext.min.js` | 約 110 kB |
 
 `tajushin.min.js` は DOM を使わないので、サーバでも動く。`tajushin-client.min.js` はほかのファイルを読まない。
 `tajushin.min.js` は `tajushin-client.min.js` を読む（表示条件の評価に、公開ページと同じ関数を使うため）。

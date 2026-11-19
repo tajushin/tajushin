@@ -119,6 +119,11 @@ export class Session {
   /** 最後に保存した状態の番号 */
   #savedState = 0;
   readonly #listeners = new Set<(e: ChangeEvent) => void>();
+  /**
+   * undo・redo と、失敗した Transaction の巻き戻しの最中か。どれも過去の状態に戻す操作なので、値（props・表示条件）の
+   * 検査を省く。保存したデータは開くときに検査しないので、検査すると、値の崩れたブロックを消した後に戻せなくなる
+   */
+  #replaying = false;
 
   constructor(registry: Registry, snapshot: RootSnapshot) {
     if (snapshot.format !== "tajushin/1") {
@@ -351,7 +356,7 @@ export class Session {
    */
   #tryRun(ops: readonly Op[]): { inverse: Op[]; changed: NodeId[] } | null {
     try {
-      return this.#run(ops);
+      return this.#replay(() => this.#run(ops));
     } catch (err) {
       if (!(err instanceof ApplyError)) throw err;
       this.#undo = [];
@@ -367,10 +372,23 @@ export class Session {
     try {
       for (const op of ops) inverse.unshift(this.#applyOp(op, changed));
     } catch (err) {
-      for (const inv of inverse) this.#applyOp(inv, new Set());
+      this.#replay(() => {
+        for (const inv of inverse) this.#applyOp(inv, new Set());
+      });
       throw err;
     }
     return { inverse, changed: [...changed] };
+  }
+
+  /** fn を、過去の状態に戻す操作として実行する（#replaying） */
+  #replay<T>(fn: () => T): T {
+    const prev = this.#replaying;
+    this.#replaying = true;
+    try {
+      return fn();
+    } finally {
+      this.#replaying = prev;
+    }
   }
 
   #applyOp(op: Op, changed: Set<NodeId>): Op {
@@ -422,7 +440,8 @@ export class Session {
       if (ancestor.id === op.id) throw new ApplyError("自分の子孫の中へは移動できません");
     }
     const sameSlot = entry.parent === op.parent && entry.slot === op.slot;
-    const target = this.#slotFor(this.#entry(op.parent).node, op.slot, entry.node, sameSlot ? 0 : 1);
+    // 同じ Slot の中の並べ替えでは、表示条件を持てる Slot かは見直さない（もう置いてある）
+    const target = this.#slotFor(this.#entry(op.parent).node, op.slot, sameSlot ? { type: entry.node.type } : entry.node, sameSlot ? 0 : 1);
     if (!sameSlot) this.#checkNesting(op.parent, entry.node);
     if (op.after !== null && !target.some((n) => n.id === op.after)) {
       throw new ApplyError(`移動先の位置の基準が見つかりません: ${op.after}`);
@@ -476,11 +495,17 @@ export class Session {
     const entry = this.#entry(op.id);
     if (entry.parent === null || entry.slot === null) throw new ApplyError("ルートの Node には表示条件を付けられません");
     const when = op.when === null ? [] : this.#checkWhen(op.when);
+    const def = this.registry.get(entry.node.type);
+    // テンプレート固有ブロックは利用者が削除できないので、期間などで隠せないようにする（外すことはできる）
+    if (def && isFixedTemplateBlock(def) && !this.#replaying && when.length > 0) {
+      throw new ApplyError(`テンプレート固有ブロック（${def.editor.label}）には表示条件を付けられません`);
+    }
     // 置き場所の型は置いたときに検査済みなので、表示条件を持てる Slot かだけを見る
     this.#checkWhenPlacement(this.#slotSpec(this.#entry(entry.parent).node, entry.slot), when);
     const inverse: Op = { op: "setWhen", id: op.id, when: entry.node.when ?? null };
-    if (when.length > 0) entry.node.when = cloneJson(when);
-    else delete entry.node.when;
+    // undo では、保存したデータの値（配列でないものも）をそのまま戻す
+    if (Array.isArray(when) && when.length === 0) delete entry.node.when;
+    else entry.node.when = cloneJson(when);
     changed.add(op.id);
     return inverse;
   }
@@ -490,6 +515,7 @@ export class Session {
    * 登録されていない種類は、形（kind が文字列のオブジェクト）だけを見てそのまま持つ（評価は Renderer・公開ページに任せる）
    */
   #checkWhen(when: unknown): Condition[] {
+    if (this.#replaying) return when as Condition[];
     if (!Array.isArray(when)) throw new ApplyError("表示条件は配列にしてください");
     for (const condition of when) {
       if (!isCondition(condition)) throw new ApplyError("表示条件は kind（文字列）を持つオブジェクトにしてください");
@@ -501,7 +527,7 @@ export class Session {
 
   /** 表示条件を持てるのは、blocks の Slot に置いた Node だけ（グリッドのマスなど、parts の Slot の子は隠せない） */
   #checkWhenPlacement(slot: SlotSpec, when: unknown): void {
-    if (slot.kind !== "blocks" && Array.isArray(when) && when.length > 0) {
+    if (!this.#replaying && slot.kind !== "blocks" && Array.isArray(when) && when.length > 0) {
       throw new ApplyError("表示条件を付けられるのは、ブロックを置く場所の Node だけです");
     }
   }
@@ -530,6 +556,7 @@ export class Session {
 
   /** props の値が Definition に合うかを検査する（無いキー・型や範囲の合わない値を拒否する） */
   #checkProps(def: Definition, props: { [key: string]: Json }): void {
+    if (this.#replaying) return;
     for (const [key, value] of Object.entries(props)) {
       const spec = def.props[key];
       if (!spec) throw new ApplyError(`${def.type} に props "${key}" はありません`);

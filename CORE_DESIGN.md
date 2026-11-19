@@ -151,6 +151,9 @@ nodeRef と rootRef は**リンク**であり、描画の中身を取り込ま�
 複数の Definition に共通する props や条件をまとめた部品。
 `core.d.ts` の `CommonSettings` のうち elementId・addClasses・attrs は、Core に組み込まず Trait として提供する。
 displayPeriod・device は props にせず、Node の表示条件（7 章）で表す。Core が評価するもので、Core は props の意味を知らないため。
+移すときは意味の違いに気を付ける。displayPeriod の end は含む（以下）が、`core:period` の end は含まない（より前）ので、
+end を 1 単位（分）後にする。パーツ（parts の Slot の子）の device・displayPeriod は表示条件にできない（7.1）ので、
+親のブロックの条件にするか、props として持ってパーツの描き方で出し分ける。
 
 ### 4.4 Registry
 
@@ -175,7 +178,8 @@ Editor はそのテンプレートで開いたときだけパレットに出す�
 テンプレート固有ブロック:
 
 - 利用者は追加・削除できない。Session が、その型を含む部分木の insert・remove を拒否する（hard）。
-  props の変更と move はできる。ページを作るときなどに、Session を通さずにサイトが置く。
+  props の変更と move はできる。表示条件は付けられない（期間などで隠すと、削除できないはずのものを消せてしまうため。7.1）。
+  ページを作るときなどに、Session を通さずにサイトが置く。
 - Resolve に `{ registry, template }` を渡すと、ほかのテンプレートのテンプレート固有ブロックを木から外す
   （表示条件の評価の一種。`template` を省くと、どれも外す）。Editor は `mountEditor` の `template` を渡す。
 - Editor は表示していない Node を並べ替えで数えない。↑↓ の 1 回で見た目の位置が必ず 1 つ変わる。
@@ -289,6 +293,7 @@ interface Condition { kind: string; [param: string]: Json }
   変更は `setWhen`（8.1）で、条件の配列をまとめて差し替える。同時編集（14 章）では `when` 全体が後勝ちの単位になる。
 - **付けられるのは blocks の Slot に置いた Node だけ**（hard）。ルートは外せないので付けない。
   parts の Slot の子（グリッドのマスなど）は親の Definition が数と位置を決めるもので、隠すと親の形が崩れるので付けない。
+  テンプレート固有ブロック（4.6）も、利用者が削除できないものなので付けない（外すことはできる）。
 - 条件の種類は Registry に登録する（`registerConditions`）。種類は `check`（値の検査。Session が使う hard の検査）・
   `evaluate`（文脈で満たすか。値が無ければ決めない）・`changesAt`（評価が変わりうる時刻。7.4）を持つ。
   端末と期間は本体が標準で登録している。
@@ -296,7 +301,10 @@ interface Condition { kind: string; [param: string]: Json }
   - `core:period` … `start` 以後・`end` より前だけ描く（どちらかは省ける）。日時は時差つきの ISO 8601 に限る。
     時差が無いと、評価する場所（サーバ・閲覧するブラウザ）の時刻帯で意味が変わるため。
 - 登録されていない種類の条件は、形（`kind` が文字列）だけを見てそのまま持つ（4.4 の未知の型と同じく、データを捨てない）。
-  評価はしない。値の不正な条件（保存したデータが崩れていたなど）は、満たさないものとして扱う。
+  評価はしない。値の不正な条件（保存したデータが崩れていたなど）は、満たさないものとして扱う。`when` が配列でないときは、
+  その値を 1 つの条件として読む。
+- 文脈の `now` も時差つきの日時に限る。形が違えば Resolve と `applyConditions` が例外を投げる
+  （黙って「値が無い」として扱うと、期間の条件のあるブロックがすべて残り、気付きにくいため）。
 
 ### 7.2 評価する場所
 
@@ -312,7 +320,9 @@ interface Condition { kind: string; [param: string]: Json }
 
 - HTML の Renderer（`createHtmlRenderer`）は、公開モードで条件の残った Node を `<template data-tajushin-when="条件の JSON">` に入れて描く。
   公開ページで `tajushin/client` の `applyConditions` が評価し、満たせば `<template>` を中身に置き換え、満たさなければ消す。
-  入れ子の条件も続けて評価する。結果の DOM は、同じ文脈で Resolve が評価して描いたものと同じになる（`<template>` は残らない）。
+  入れ子の条件も続けて評価する。どのブロックを出すかは、同じ文脈で Resolve が評価したときと同じになる（`<template>` は残らない）。
+  ただし DOM まで同じとは限らない。子の数で描き分ける部品（中身が無ければ入れ物を描かない、など）は、`<template>` のある
+  状態で描かれるので、子がすべて消えると空の入れ物が残る。同じにしたいなら、文脈を渡して Resolve で評価する。
   - 中身は JS が評価するまで表示されない。JS が動かなければ出ない（出すべきでないものを先に見せない側に倒す）。
   - 評価できない条件（文脈に値が無い・種類が無い）のブロックも、公開ページでは出さない。
   - 要素で囲むのは、評価するまでの間だけ。9.3.1 の表のとおり、要素の境界はセレクタや子の数を狂わせるので、評価した後に残さない。
@@ -384,6 +394,8 @@ session.on("change", (e) => { /* e.changed で部分再描画 */ });
 
 - Transaction は全部適用されるか、まったく適用されないかのどちらか。
 - 適用時に逆の Transaction を作る。undo / redo は Session がこれを積んで実現する。
+- undo / redo と、失敗した Transaction の巻き戻しは、過去の状態に戻す操作なので、値（props・表示条件）の検査を省く。
+  保存したデータは開くときに検査しないので、検査すると、値の崩れた Node を消した後に戻せなくなる。
 - Root を変える手段は Operation だけ。Editor も Importer もこれを通す。
 
 ## 9. Resolve と Renderer

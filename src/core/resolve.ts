@@ -1,4 +1,4 @@
-import { evaluateConditions, isCondition, type ConditionContext } from "./condition";
+import { checkContext, conditionsOf, evaluateConditions, isCondition, type ConditionContext } from "./condition";
 import { isShownInTemplate } from "./definition";
 import { cloneJson } from "./json";
 import type { Registry } from "./registry";
@@ -30,7 +30,7 @@ export interface ResolveOptions {
   template?: string;
   /**
    * 表示条件を評価する文脈（端末・今の日時など）。値のある条件だけを評価し、満たさない Node を木から外す。
-   * 評価しなかった条件は ResolvedNode.when に残す。
+   * 評価しなかった条件は ResolvedNode.when に残す。now の形が違えば例外を投げる。
    * 省くと評価しない（編集画面。条件にかかわらず、すべてのブロックを描いて編集できるようにする）
    */
   context?: ConditionContext;
@@ -42,12 +42,17 @@ export interface ResolveOptions {
  * 極小構成なので、core:ref の展開・リンクの解決はまだない
  */
 export function resolve(node: Node, options?: ResolveOptions): ResolvedNode {
+  if (options?.context) checkContext(options.context);
+  return resolveTree(node, options);
+}
+
+function resolveTree(node: Node, options: ResolveOptions | undefined): ResolvedNode {
   const slots: { [slot: string]: ResolvedNode[] } = {};
   for (const [name, children] of Object.entries(node.slots ?? {})) {
     slots[name] = children.flatMap((child) => {
       const when = pendingConditions(child, options);
       if (when === false) return [];
-      const resolved = resolve(child, options);
+      const resolved = resolveTree(child, options);
       if (when.length > 0) resolved.when = cloneJson(when);
       return [resolved];
     });
@@ -65,7 +70,7 @@ function pendingConditions(node: Node, options: ResolveOptions | undefined): fal
     const def = options.registry.get(node.type);
     if (def !== undefined && !isShownInTemplate(def, options.template)) return false;
   }
-  const when = node.when ?? [];
+  const when = conditionsOf(node.when);
   if (when.length === 0 || options?.context === undefined) return when;
   return evaluateConditions(when, (kind) => options.registry.condition(kind), options.context);
 }
@@ -85,7 +90,7 @@ export function nextConditionChange(node: Node, options: { registry: Registry; a
   if (!Number.isFinite(after)) throw new Error(`日時の形が正しくありません: ${options.after}`);
   let next = Infinity;
   const walk = (n: Node): void => {
-    for (const condition of n.when ?? []) {
+    for (const condition of conditionsOf(n.when)) {
       if (!isCondition(condition)) continue;
       const kind = options.registry.condition(condition.kind);
       if (!kind?.changesAt || kind.check(condition) !== null) continue;

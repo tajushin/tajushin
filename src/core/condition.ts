@@ -56,9 +56,25 @@ export function checkName(name: string, what: string): void {
  */
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
-/** 日時の文字列を時刻（ミリ秒）にする。形が違えば NaN */
+/**
+ * 日時の文字列を時刻（ミリ秒）にする。形が違えば NaN。
+ * 存在しない日（2 月 30 日など）も NaN にする（Date.parse は翌月に繰り越して読むため）
+ */
 function timeOf(value: Json | undefined): number {
-  return typeof value === "string" && DATE_TIME.test(value) ? Date.parse(value) : NaN;
+  if (typeof value !== "string" || !DATE_TIME.test(value)) return NaN;
+  const [year, month, day] = value.slice(0, 10).split("-").map(Number) as [number, number, number];
+  if (new Date(Date.UTC(year, month - 1, day)).getUTCDate() !== day) return NaN;
+  return Date.parse(value);
+}
+
+/**
+ * 評価する文脈を検査する。now は条件の日時と同じく時差つきに限る。
+ * 形の違う now を黙って「値が無い」として扱うと、期間の条件のあるブロックがすべて評価されずに残り、気付きにくいため
+ */
+export function checkContext(context: ConditionContext): void {
+  if (context.now !== undefined && !Number.isFinite(timeOf(context.now))) {
+    throw new Error(`context.now は時差つきの日時（"2026-12-01T00:00:00+09:00" や toISOString() の形）にしてください: ${context.now}`);
+  }
 }
 
 /** 端末で出し分ける。{ kind: "core:device", in: ["sp"] } は、端末が sp のときだけ描く */
@@ -125,6 +141,15 @@ export function addConditionKinds(
     table.set(kind.kind, kind);
   }
   return table;
+}
+
+/**
+ * Node の when（保存したデータ）を、条件の並びとして読む。無ければ空。
+ * 配列でない（データが崩れた）ときは、それを 1 つの条件として読む（条件の形でなければ、評価で満たさないものになる）
+ */
+export function conditionsOf(when: unknown): Condition[] {
+  if (when === undefined) return [];
+  return Array.isArray(when) ? when : [when as Condition];
 }
 
 /** 値が表示条件の形（kind が文字列のオブジェクト）か。値の中身は種類ごとの check で見る */
