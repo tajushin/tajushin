@@ -15,6 +15,8 @@ import { image } from "./image/definition";
 import { imageComponent } from "./image/html";
 import { list } from "./list/definition";
 import { listComponent } from "./list/html";
+import { tabPanel, tabs } from "./tabs/definition";
+import { tabPanelComponent, tabsComponent } from "./tabs/html";
 import { text } from "./text/definition";
 import { textComponent } from "./text/html";
 
@@ -30,6 +32,7 @@ export { gridCellComponent, gridComponent } from "./grid/html";
 export { headingComponent, type HeadingRegions } from "./heading/html";
 export { imageComponent, type ImageRegions } from "./image/html";
 export { listComponent } from "./list/html";
+export { tabPanelComponent, tabsComponent } from "./tabs/html";
 export { textComponent } from "./text/html";
 export {
   addAttributes,
@@ -56,6 +59,8 @@ export const basicBlockComponents: Readonly<Record<string, HtmlComponent>> = {
   [divider.type]: dividerComponent(),
   [frame.type]: frameComponent(),
   [disclosure.type]: disclosureComponent(),
+  [tabs.type]: tabsComponent(),
+  [tabPanel.type]: tabPanelComponent(),
   [grid.type]: gridComponent(),
   [gridCell.type]: gridCellComponent(),
 };

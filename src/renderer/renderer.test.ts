@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Registry, defineType, resolve, type ResolvedNode, type RootSnapshot } from "../core/index";
-import { createHtmlRenderer, escapeHtml, markerStart, renderPublished, safeUrl } from "./index";
+import { createHtmlRenderer, escapeHtml, markerStart, renderPublished, safeUrl, viewState, viewSwitch } from "./index";
 
 const tree: ResolvedNode = {
   key: "root",
@@ -31,6 +31,24 @@ describe("createHtmlRenderer", () => {
     expect(html).toContain("<!--/tj:a-->");
     expect(html).toContain("data-tajushin-unknown");
     expect(html.endsWith("</main><!--/tj:root-->")).toBe(true);
+  });
+
+  it("子の描き方には親の Node を渡す（ルートには渡さない）", async () => {
+    const seen: string[] = [];
+    const spy = createHtmlRenderer({
+      "t:page": ({ slots, parent }) => `${parent?.key ?? "-"}${slots.main}`,
+      "t:text": ({ node, parent }) => (seen.push(`${node.key}<${parent?.key}`), ""),
+    });
+    expect(await spy.renderToString(tree, { mode: "publish" })).toBe("-");
+    expect(seen).toEqual(["a<root"]);
+  });
+
+  it("編集中だけの見え方の状態と、それを切り替える属性は、編集モードでだけ使う", () => {
+    const view = new Map([["t", "1"]]);
+    expect(viewState({ mode: "edit", view }, "t")).toBe("1");
+    expect(viewState({ mode: "publish", view }, "t")).toBeUndefined();
+    expect(viewSwitch({ mode: "edit" }, "t", "2")).toBe(' data-tajushin-view="t" data-tajushin-view-value="2"');
+    expect(viewSwitch({ mode: "publish" }, "t", "2")).toBe("");
   });
 
   it("コメントを壊すキーは拒否する", () => {

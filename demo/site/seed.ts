@@ -138,6 +138,18 @@ export function createBlocksSeed(registry: Registry): Node {
       "公開ページでの初めの状態は？",
       textOf(registry, "<p>閉じているか開いているかを選べます。編集画面では、中身を編集できるよう常に開いて表示します。</p>"),
     ),
+    registry.createNode("tajushin:heading", { text: "タブで切り替えられます", level: "h2" }),
+    tabsOf(registry, [
+      [
+        "タブとは？",
+        [
+          textOf(registry, "<p>タブを押して、パネルを切り替えるブロックです。パネルにはブロックをいくつでも置けます。</p>"),
+          textOf(registry, "<p>編集画面では、プレビューでタブを押すとそのパネルに切り替わり、パネルが選ばれます。選んでからもう一度押すと、タブの文字を書き換えられます。</p>"),
+        ],
+      ],
+      ["狭い画面では", [textOf(registry, "<p>幅が 600px 以下のときは、縦に積む（アコーディオン）か、タブを横にスクロールするかを選べます。</p>")]],
+      ["JavaScript が無くても", [textOf(registry, "<p>公開ページは、タブにする前の HTML でもパネルを見出し付きで縦に並べて読めます。</p>")]],
+    ]),
     registry.createNode("tajushin:heading", { text: "端末や期間で出し分けられます", level: "h2" }),
     // 表示条件（Node の when）。公開ページでは条件を満たすものだけを描き、編集画面では両方を描く
     withConditions(
@@ -185,6 +197,17 @@ function disclosureOf(registry: Registry, title: string, content: Node): Node {
   const disclosure = registry.createNode("tajushin:disclosure", { title });
   disclosure.slots!.content = [content];
   return disclosure;
+}
+
+/** パネルごとに [タブの文字, 中身] のタブを作る */
+function tabsOf(registry: Registry, panels: [string, Node[]][]): Node {
+  const tabs = registry.createNode("tajushin:tabs", { count: panels.length });
+  tabs.slots!.panels!.forEach((panel, i) => {
+    const [title, blocks] = panels[i]!;
+    panel.props.title = title;
+    panel.slots!.content = blocks;
+  });
+  return tabs;
 }
 
 // #region addTemplateBlocks

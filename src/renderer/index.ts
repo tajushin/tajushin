@@ -83,6 +83,11 @@ export { SafeHtml, html, rawHtml, type HtmlValue } from "./template";
 
 export interface RenderContext {
   mode: "publish" | "edit";
+  /**
+   * 編集中だけの見え方の状態（Preview Agent が持つ）。Node のキー → 値。タブのどれを開いているかなど、
+   * 保存する内容ではないが、描き直しても保ちたいもの。描き方は viewState で読み、viewSwitch を付けた要素で切り替えさせる
+   */
+  view?: ReadonlyMap<string, string>;
 }
 
 /** Renderer の契約。SSR のために文字列を返す形を必須にする */
@@ -96,6 +101,8 @@ export interface HtmlComponentArgs {
   /** 子を描いた結果の HTML（Slot 名ごと）。html`…` にそのまま差し込める（エスケープされない） */
   slots: { [slot: string]: SafeHtml };
   ctx: RenderContext;
+  /** 親の Node。ルートでは無い。子の描き方が、親の props や兄弟の中の位置で描き分けるとき（タブのパネルなど）に使う */
+  parent?: ResolvedNode;
 }
 
 /** 型 1 つを HTML 文字列に描く関数。props の値のエスケープはこの関数の責任（html`…` を使えば自動でエスケープされる） */
@@ -124,17 +131,18 @@ function checkKey(key: string): string {
  * 編集モードでは条件にかかわらず描く（隠すと選べない・直せない）
  */
 export function createHtmlRenderer(components: Readonly<Record<TypeName, HtmlComponent>>): Renderer {
-  async function render(node: ResolvedNode, ctx: RenderContext): Promise<string> {
+  async function render(node: ResolvedNode, ctx: RenderContext, parent?: ResolvedNode): Promise<string> {
     const slots: { [slot: string]: SafeHtml } = {};
     for (const [name, children] of Object.entries(node.slots)) {
-      slots[name] = rawHtml((await Promise.all(children.map((child) => render(child, ctx)))).join(""));
+      slots[name] = rawHtml((await Promise.all(children.map((child) => render(child, ctx, node)))).join(""));
     }
     const component = components[node.type];
-    const html = component ? String(await component({ node, props: node.props, slots, ctx })) : unknownNode(node, ctx);
+    const args = parent ? { node, props: node.props, slots, ctx, parent } : { node, props: node.props, slots, ctx };
+    const html = component ? String(await component(args)) : unknownNode(node, ctx);
     if (ctx.mode === "edit") return markerStart(node.key) + html + markerEnd(node.key);
     return node.when?.length ? conditionalHtml(node.when, html) : html;
   }
-  return { renderToString: render };
+  return { renderToString: (tree, ctx) => render(tree, ctx) };
 }
 
 /**
@@ -154,6 +162,24 @@ export function conditionalHtml(when: readonly Condition[], html: string): strin
 export function renderPublished(snapshot: RootSnapshot, options: ResolveOptions & { renderer: Renderer }): Promise<string> {
   const { renderer, ...resolveOptions } = options;
   return renderer.renderToString(resolve(snapshot.node, resolveOptions), { mode: "publish" });
+}
+
+/** 編集中だけの見え方を切り替える要素に付ける属性。値は状態を持つ Node のキーと、切り替えた後の値 */
+export const VIEW_ATTRIBUTE = "data-tajushin-view";
+export const VIEW_VALUE_ATTRIBUTE = "data-tajushin-view-value";
+
+/** 編集中だけの見え方の状態（RenderContext.view）。公開モードと、まだ切り替えていないときは undefined */
+export function viewState(ctx: RenderContext, key: string): string | undefined {
+  return ctx.mode === "edit" ? ctx.view?.get(key) : undefined;
+}
+
+/**
+ * 押すと、編集中だけの見え方の状態（key の Node の値）を value にする要素に付ける属性を返す。編集モードのときだけ出す。
+ * Preview Agent が押されたのを見て状態を変え、描き直す。付けた要素は、その要素を描いた Node の選択にも使われる
+ * （タブの文字を押すと、パネルに切り替わり、パネルが選ばれる）
+ */
+export function viewSwitch(ctx: RenderContext, key: string, value: string): string {
+  return ctx.mode === "edit" ? ` ${VIEW_ATTRIBUTE}="${escapeHtml(key)}" ${VIEW_VALUE_ATTRIBUTE}="${escapeHtml(value)}"` : "";
 }
 
 /** その場で編集できる props の要素に付ける属性。値は props のキー */

@@ -133,10 +133,12 @@ export const storage = {
 開閉のような動きのあるブロックは、描いた HTML に動きを付けるスクリプトを公開ページで動かす。
 Renderer は HTML の文字列を返すだけなので、描いた要素に直接ではなく、描く場所でイベントを受ける（描き直しても効く）。
 サーバで描いた HTML にも、そのまま動きを付けられる（ハイドレーションは要らない）。
-基本ブロックセットの動き（ディスクロージャーの開閉）は、`tajushin/blocks/client` の `enableBlocks` で付ける。
+基本ブロックセットの動き（ディスクロージャーの開閉とタブの切り替え）は、`tajushin/blocks/client` の `enableBlocks` で付ける。
 ディスクロージャーは、公開モードでは開閉のボタンを描き、`enableBlocks` がボタンの `aria-expanded` と
 `tajushin-disclosure--open` を切り替え、`blocks.css` がそれに合わせて中身の `grid-template-rows` を `0fr` ↔ `1fr` に動かす。
-プレビュー（編集モード）ではクリックがブロックの選択に使われるので、編集モードでは開いた状態で描き、`enableBlocks` も呼ばない。
+タブは、パネルを見出し付きで縦に並べた HTML で描き、`enableBlocks` がタブにする（JavaScript が動かなくても中身が読める。
+[基本ブロックセット](/guide/blocks#公開ページの動き)）。
+プレビュー（編集モード）ではクリックがブロックの選択に使われるので、編集モードではディスクロージャーを開いた状態で描き、`enableBlocks` も呼ばない。
 
 ```ts
 import { enableBlocks } from "tajushin/blocks/client";

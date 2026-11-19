@@ -1,5 +1,5 @@
 import type { ResolvedNode } from "../core/index";
-import { EDITABLE_ATTRIBUTE, urlScheme, type Renderer } from "../renderer/index";
+import { EDITABLE_ATTRIBUTE, VIEW_ATTRIBUTE, VIEW_VALUE_ATTRIBUTE, urlScheme, type Renderer } from "../renderer/index";
 import { CONDITION_ICON, MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, type BlockKind } from "./icons";
 import { UI_ATTRIBUTE, createUiHost, type InlineAnchor, type InlineEditor, type InlineEditorPlugin } from "./inline";
 import {
@@ -135,6 +135,13 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   /** ブロックの間の位置。ブロックの位置が変わりうるとき（描き直し・スクロール・大きさの変化・動かしている間）に捨てる（layoutChanged） */
   let gapCache: Gap[] | null = null;
   let nodes = new Map<string, ResolvedNode>();
+  /** Node のキー → 親のキー（選んだ Node を見えるようにするとき、祖先をたどる） */
+  let parents = new Map<string, string>();
+  /**
+   * 編集中だけの見え方の状態（タブのどれを開いているかなど）。保存する内容ではないので、親には送らず、ここで持つ。
+   * 描くたびに Renderer に渡す（RenderContext.view）ので、描き直しても保つ
+   */
+  const view = new Map<string, string>();
   let ranges = new Map<string, MarkerRange>();
   let selected: string | null = null;
   let hovered: string | null = null;
@@ -172,7 +179,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     if (!tree || editing) return;
     const seq = ++renderSeq;
     try {
-      const html = await renderer.renderToString(tree, { mode: "edit" });
+      const html = await renderer.renderToString(tree, { mode: "edit", view });
       if (seq !== renderSeq || editing) return; // 後から来た描画と、その場での編集を優先する
       const animate =
         animateNext && (moveAnimation === "always" || (moveAnimation === "auto" && !prefersReducedMotion()));
@@ -190,6 +197,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       if (before) animateMoves(before);
       layoutChanged();
       post({ protocol: PROTOCOL, type: "rendered" });
+      // 選んでいる Node が閉じたタブの中にあれば、そのタブに切り替えて描き直す
+      if (showSelected()) requestRender();
     } catch (err) {
       reportError(err);
     }
@@ -434,6 +443,39 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     return best?.key ?? null;
   }
 
+  // ── 編集中だけの見え方（タブの切り替えなど）──
+
+  /** key の Node が描いた、見え方の切り替え（viewSwitch）の要素。中の Node が描いたものは除く */
+  function ownSwitch(key: string): Element | null {
+    if (!ranges.has(key)) return null;
+    for (const element of container.querySelectorAll(`[${VIEW_ATTRIBUTE}]`)) {
+      if (hitTest(element) === key) return element;
+    }
+    return null;
+  }
+
+  /** 切り替えの要素が示す状態にする。変わったら true（描き直す） */
+  function applySwitch(element: Element): boolean {
+    const key = element.getAttribute(VIEW_ATTRIBUTE);
+    const value = element.getAttribute(VIEW_VALUE_ATTRIBUTE);
+    if (key === null || value === null || view.get(key) === value) return false;
+    view.set(key, value);
+    return true;
+  }
+
+  /**
+   * 選んでいる Node を見えるようにする。選んだ Node と祖先のうち、描かれていて切り替えを持つもの（タブのパネル）を開く
+   * （パンくずや「元に戻す」で、閉じたタブのパネルやその中のブロックを選んだときなど）。変わったら true（描き直す）
+   */
+  function showSelected(): boolean {
+    let changed = false;
+    for (let key = selected; key !== null; key = parents.get(key) ?? null) {
+      const element = ownSwitch(key);
+      if (element && applySwitch(element)) changed = true;
+    }
+    return changed;
+  }
+
   // ── その場での編集 ──
 
   /** target を含む、key の Node のその場で編集できる要素 */
@@ -553,6 +595,15 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       return;
     }
     const key = hitTest(target);
+    // 見え方の切り替え（タブの文字）を押したら、その状態にして描き直す。選ぶのは、押した要素を描いた Node（パネル）
+    const toggle = !editing && target instanceof Element ? target.closest(`[${VIEW_ATTRIBUTE}]`) : null;
+    if (toggle && container.contains(toggle) && applySwitch(toggle)) {
+      // 親の返事を待たずに選んだことにする（描き終えたときに、前に選んでいたブロックのタブへ戻さないように）
+      selected = key;
+      requestRender();
+      post({ protocol: PROTOCOL, type: "select", key });
+      return;
+    }
     // 選択中のブロックの文字をもう一度クリックしたら、その場で編集を始める
     if (key !== null && key === selected && !editing) {
       const element = editableAt(target, key);
@@ -627,6 +678,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         moves = message.moves;
         insertion = message.insertion;
         nodes = collectNodes(message.tree);
+        parents = collectParents(message.tree);
         templateKeys = [...nodes].flatMap(([key, node]) => (templateTypes.has(node.type) ? [key] : []));
         conditionKeys = [...nodes].flatMap(([key, node]) => (node.when?.length ? [key] : []));
         const inertTypes = new Set(message.inertTypes);
@@ -650,6 +702,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         insertion = message.insertion;
         if (editing && editing.key !== selected) stopEditing();
         if (message.reveal) pendingReveal = message.key;
+        if (!editing && showSelected()) requestRender();
         updateOverlay();
         break;
     }
@@ -865,6 +918,21 @@ function collectNodes(tree: ResolvedNode): Map<string, ResolvedNode> {
   const walk = (node: ResolvedNode): void => {
     map.set(node.key, node);
     for (const children of Object.values(node.slots)) children.forEach(walk);
+  };
+  walk(tree);
+  return map;
+}
+
+/** Node のキー → 親のキー */
+function collectParents(tree: ResolvedNode): Map<string, string> {
+  const map = new Map<string, string>();
+  const walk = (node: ResolvedNode): void => {
+    for (const children of Object.values(node.slots)) {
+      for (const child of children) {
+        map.set(child.key, node.key);
+        walk(child);
+      }
+    }
   };
   walk(tree);
   return map;

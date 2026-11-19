@@ -151,9 +151,9 @@ python3 -m http.server -d dist 8000   # http://localhost:8000/
 
 ### 動き
 
-↑↓ で並べ替えたときの動きとディスクロージャーの開け閉めは、OS でアニメーションを減らす設定にしていても動かす
-（並べ替えは `startPreviewAgent` の `moveAnimation: "always"`。ディスクロージャーを設定に従わせるなら、サイトの CSS で
-`@media (prefers-reduced-motion: reduce)` のときに `--tajushin-disclosure-duration` を `0s` にする）。
+↑↓ で並べ替えたときの動きと、ディスクロージャー・狭い画面のタブの開け閉めは、OS でアニメーションを減らす設定にしていても動かす
+（並べ替えは `startPreviewAgent` の `moveAnimation: "always"`。開け閉めを設定に従わせるなら、サイトの CSS で
+`@media (prefers-reduced-motion: reduce)` のときに `--tajushin-disclosure-duration`・`--tajushin-tabs-duration` を `0s` にする）。
 
 ### 保存
 

@@ -122,14 +122,14 @@ CSS には import map が効かないので、URL で読む。サイトの CSS �
 | （CSS） | `tajushin.css` | 基本ブロックセットの CSS |
 
 ブラウザは import したファイルと、そのファイルが読むファイルだけを読み込む。ページごとに読む JS は次のとおり
-（大きさは gzip。どのページも、ほかに `tajushin.css` の約 2 kB を読む）。
+（大きさは gzip。どのページも、ほかに `tajushin.css` の約 2.5 kB を読む）。
 
 | ページ | 読むファイル | 大きさ |
 | --- | --- | --- |
-| 公開ページ（[ブラウザで描く](/guide/publish#ブラウザで描く)） | `tajushin.min.js`・`tajushin-client.min.js` | 約 21 kB |
-| 公開ページ（[サーバで描く](/guide/publish#サーバで描く)） | `tajushin-client.min.js` だけ | 約 2 kB |
-| 管理画面（編集画面） | `tajushin.min.js`・`tajushin-client.min.js`・`tajushin-editor.min.js` | 約 43 kB |
-| プレビュー | 上の 3 つと `tajushin-richtext.min.js` | 約 118 kB |
+| 公開ページ（[ブラウザで描く](/guide/publish#ブラウザで描く)） | `tajushin.min.js`・`tajushin-client.min.js` | 約 23 kB |
+| 公開ページ（[サーバで描く](/guide/publish#サーバで描く)） | `tajushin-client.min.js` だけ | 約 3 kB |
+| 管理画面（編集画面） | `tajushin.min.js`・`tajushin-client.min.js`・`tajushin-editor.min.js` | 約 46 kB |
+| プレビュー | 上の 3 つと `tajushin-richtext.min.js` | 約 120 kB |
 
 `tajushin.min.js` は DOM を使わないので、サーバでも動く。`tajushin-client.min.js` はほかのファイルを読まない。
 `tajushin.min.js` は `tajushin-client.min.js` を読む（表示条件の評価に、公開ページと同じ関数を使うため）。

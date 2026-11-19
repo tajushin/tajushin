@@ -7,6 +7,7 @@ import { grid, gridCell } from "./grid/definition";
 import { heading } from "./heading/definition";
 import { image } from "./image/definition";
 import { list } from "./list/definition";
+import { tabPanel, tabs } from "./tabs/definition";
 import { text } from "./text/definition";
 
 // 基本ブロックセットの Definition（tajushin/blocks）。描き方・DOM に依存しない（Core と、HTML を許したタグに絞る補助だけを読む）。
@@ -22,17 +23,31 @@ export { GRID_MAX_COLUMNS, GRID_MAX_ROWS, grid, gridCell } from "./grid/definiti
 export { heading } from "./heading/definition";
 export { image } from "./image/definition";
 export { list } from "./list/definition";
+export { TABS_MAX, tabPanel, tabs } from "./tabs/definition";
 export { text } from "./text/definition";
 export { lineProps, lineTitleProp } from "./shared/lines";
 export { commonMarginProps, marginProps } from "./shared/margin";
 
 /**
- * 基本ブロックセットの全 Definition。並びはパレットの順（グリッドのマスはパレットに出ない）。
+ * 基本ブロックセットの全 Definition。並びはパレットの順（グリッドのマスとタブのパネルはパレットに出ない）。
  * Registry に、サイトのページの型やカスタムブロックと一緒に渡す
  *
  *   new Registry([page, ...basicBlocks, ...customBlocks])
  */
-export const basicBlocks: readonly Definition[] = [heading, text, list, image, button, divider, frame, disclosure, grid, gridCell];
+export const basicBlocks: readonly Definition[] = [
+  heading,
+  text,
+  list,
+  image,
+  button,
+  divider,
+  frame,
+  disclosure,
+  tabs,
+  tabPanel,
+  grid,
+  gridCell,
+];
 
 /** 基本ブロックセット。Editor のパレットでは、ほかのブロックセットの下に出す（mountEditor の blockSets） */
 export const basicBlockSet: BlockSet = { name: "tajushin:basic", label: "基本ブロックセット", blocks: basicBlocks, base: true };

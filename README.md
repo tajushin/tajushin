@@ -25,7 +25,7 @@ npm run dev      # http://localhost:5173/
 デモの「既存サイト」が開く。トップはサイトのカスタムブロックを主にしたページで、上のメニューの「基本ブロック」に
 基本ブロックをひととおり並べたページ、「テンプレート」に同じ内容を骨格の違うページ（テンプレート）で編集するページがある。
 右上の「このページを編集」のボタンで tajushin の編集画面が開き、
-ブロック（見出し・テキスト・リスト・画像・ボタン・区切り線・枠線・ディスクロージャー・グリッドなど）を
+ブロック（見出し・テキスト・リスト・画像・ボタン・区切り線・枠線・ディスクロージャー・タブ・グリッドなど）を
 追加・選択・編集・並べ替え・削除して保存できる。ブロックには、表示する端末と期間の条件（表示条件）も付けられる。ブロックは tajushin が用意する**基本ブロックセット**（`src/blocks/`）で、
 デモのサイトは、それを元にしたカスタムブロック（装飾見出し・お知らせ枠）と、テンプレートごとのブロックを足している。
 テンプレートのページには、テンプレートごとに編集画面を開くボタンがある。
@@ -90,7 +90,7 @@ src/            tajushin 本体（"tajushin/<名前>" で import する）
   blocks/       基本ブロックセット。1 ブロック 1 フォルダ（definition.ts・html.ts・CSS・client.ts）
     index.ts    "tajushin/blocks"        Definition（描き方・DOM に依存しない）
     html.ts     "tajushin/blocks/html"   HTML の描き方（区画を上書きして派生のブロックを作れる）
-    client.ts   "tajushin/blocks/client" 公開ページの動き（ディスクロージャーの開閉）
+    client.ts   "tajushin/blocks/client" 公開ページの動き（ディスクロージャーの開閉・タブの切り替え）
     blocks.css  "tajushin/blocks/blocks.css"
 docs/           使い方のドキュメント（VitePress の default テーマ）
   public/figures/now-printing.svg  まだ図を入れていない場所の仮の絵（「NOW PRINTING」で探せる）

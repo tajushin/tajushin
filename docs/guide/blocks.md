@@ -17,6 +17,8 @@ tajushin が用意するブロックの集まり。サイトはそのまま使�
 | `tajushin:divider` | 区切り線 | 共通の区画・`title` |
 | `tajushin:frame` | 枠線 | 共通の区画・`title`・`content` |
 | `tajushin:disclosure` | ディスクロージャー | 共通の区画・`title`・`icon`・`content` |
+| `tajushin:tabs` | タブ | 共通の区画 |
+| `tajushin:tab-panel` | （タブのパネル。パレットには出ない） | 共通の区画 |
 | `tajushin:grid` | グリッド | 共通の区画 |
 | `tajushin:grid-cell` | （グリッドのマス。パレットには出ない） | 共通の区画 |
 
@@ -58,7 +60,7 @@ export const page = defineType({
 export const registry = new Registry([page, ...basicBlocks]);
 ```
 
-基本ブロックはどれも `"block"` グループにあり、パレットに出る。入れ物（枠線・ディスクロージャー・グリッドのマス）も
+基本ブロックはどれも `"block"` グループにあり、パレットに出る（グリッドのマスとタブのパネルは除く）。入れ物（枠線・ディスクロージャー・タブのパネル・グリッドのマス）も
 `"block"` グループの型を置けるので、サイトのカスタムブロックも `"block"` グループにすれば中に置ける。
 
 ### Renderer
@@ -96,8 +98,10 @@ Vite で `src/` を読むなら、サイトの CSS の先頭で `@import` する
 
 ### 公開ページの動き
 
-ディスクロージャーの開閉は、公開ページで `enableBlocks` を呼ぶと動く。描く場所の要素で受けるので、描き直しても効く。
-プレビュー（編集モード）では呼ばない（クリックはブロックの選択に使う。編集モードではディスクロージャーを開いて描く）。
+ディスクロージャーの開閉とタブの切り替えは、公開ページで `enableBlocks` を呼ぶと動く。描く場所の要素で受けるので、描き直しても効く
+（描き直して足されたタブも、`enableBlocks` がタブにする）。
+プレビュー（編集モード）では呼ばない（クリックはブロックの選択に使う。編集モードではディスクロージャーを開いて描き、
+タブは Preview Agent が切り替える）。
 
 ```ts
 import { enableBlocks } from "tajushin/blocks/client";
@@ -109,6 +113,17 @@ enableBlocks(document.querySelector("#content")!);
 ```
 
 <<< @/../src/blocks/disclosure/client.ts
+
+タブは、JavaScript が動かないときやサーバで描いたときにも中身が読めるよう、パネルを見出し付きで縦に並べた HTML で描く。
+`enableBlocks` が付くと、WAI-ARIA の tabs のやり方でタブにする。
+
+- タブの並びに `role="tablist"`、タブに `role="tab"` と `aria-selected`・`aria-controls`、パネルに `role="tabpanel"` と
+  `aria-labelledby` を付け、開いていないパネルは `hidden` にする。フォーカスは開いているタブにだけ止まる。
+- ←→ で前後のタブ（端では反対の端）、Home・End で最初と最後のタブへ移り、移ったタブを開く。
+- 狭い画面（600px 以下）で「縦に積む」タブは、タブにせず、見出しのボタン（`aria-expanded`）で切り替えるアコーディオンにする。
+  開くのは 1 つだけで、開いているパネルの見出しは閉じられないので `aria-disabled="true"` を付ける（WAI-ARIA の accordion のやり方）。
+  幅が変わって境目をまたぐと、開いているものを保ったまま、タブとアコーディオンを切り替える。
+- タブとして見せている間は `tajushin-tabs--tabbed`、付け終えたら `tajushin-tabs--ready` が付く。
 
 ### その場での編集
 
@@ -165,7 +180,8 @@ await mountEditor({ /* … */ blockSets: [basicBlockSet] });
 同じ詳細度で後から書けば上書きできる。設定の値（線の太さ・グリッドの列の幅など）は描き方が style の CSS の変数で渡す。
 
 - 狭い画面の切り替え（600px）はメディアクエリに書いてあり、変数では変えられない。変えるなら、サイトの CSS で上書きする。
-- ディスクロージャーの開閉のアニメーションの長さは `--tajushin-disclosure-duration`（既定 0.3s）。
+- ディスクロージャーの開閉のアニメーションの長さは `--tajushin-disclosure-duration`、狭い画面のタブ（縦に積む）の開閉は
+  `--tajushin-tabs-duration`（どちらも既定 0.3s）。
   OS の「アニメーションを減らす」に従わせるなら、`@media (prefers-reduced-motion: reduce)` の中で `0s` にする。
 - 区切り線と枠線の線の種類・太さ・色と余白は、描き方が CSS の変数（`--tajushin-divider-style`・`-width`・`-color`、
   `--tajushin-frame-style`・`-width`・`-color`・`-padding`・`-radius`）で渡し、`.tajushin-divider`・`.tajushin-frame` がそれを使う。

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { Registry, defineType, extendType, resolve, type Node } from "../core/index";
+import { Registry, Session, defineType, extendType, resolve, type Node } from "../core/index";
 import { createHtmlRenderer, html, type RenderContext } from "../renderer/index";
 import * as frameFolder from "tajushin/blocks/frame";
-import { basicBlocks, commonMarginProps, frame, grid, gridCell, heading, list, text } from "./index";
+import { basicBlocks, commonMarginProps, frame, grid, gridCell, heading, list, tabs, text } from "./index";
 import {
   addAttributes,
   basicBlockComponents,
@@ -170,5 +170,74 @@ describe("addAttributes", () => {
     expect(addAttributes("<!-- c --><div class='a \"q\"' CLASS2=x Style=x:1>", { class: "b", style: "y: 2" })).toBe(
       '<!-- c --><div class="a &quot;q&quot; b" CLASS2="x" Style="x:1; y: 2">',
     );
+  });
+});
+
+describe("タブ", () => {
+  /** count 個のパネルのタブ。titles と、パネルごとの中身のテキスト（null は空）を入れる */
+  function tabsOf(titles: string[], contents: (string | null)[] = [], props: Record<string, number | string> = {}): Node {
+    const node = registry.createNode(tabs.type, { count: titles.length, ...props });
+    node.slots!.panels!.forEach((panel, i) => {
+      panel.props.title = titles[i] ?? "";
+      const content = contents[i];
+      if (content) panel.slots!.content = [registry.createNode(text.type, { text: `<p>${content}</p>` })];
+    });
+    return node;
+  }
+
+  it("公開時は、JavaScript が付く前も読めるよう、パネルを見出し付きで全部描き、タブの並びも描いておく", async () => {
+    const node = tabsOf(["概要", "<b>料金</b>", ""], ["A", "B", null], { initial: 2, level: "h4" });
+    const out = await renderPage([node], publish);
+    const [p1, p2, p3] = node.slots!.panels!;
+    expect(out).toContain('data-tajushin-initial="1"');
+    expect(out).toContain(
+      `<button type="button" class="tajushin-tabs__tab" id="tajushin-tab-${p1!.id}" aria-controls="tajushin-tabpanel-${p1!.id}">概要</button>`,
+    );
+    // タブの文字はエスケープし、空なら番号で出す
+    expect(out).toContain("&lt;b&gt;料金&lt;/b&gt;");
+    expect(out).toContain(`id="tajushin-tab-${p3!.id}" aria-controls="tajushin-tabpanel-${p3!.id}">タブ 3</button>`);
+    expect(out).toContain(`<h4 class="tajushin-tabs__heading"><button type="button" class="tajushin-tabs__toggle" id="tajushin-tabtoggle-${p2!.id}" aria-expanded="true"`);
+    expect(out.match(/class="tajushin-tabs__panel"/g)).toHaveLength(3);
+    expect(out).toContain("<p>A</p>");
+    expect(out).toContain("<p>B</p>");
+    expect(out).not.toMatch(/\shidden[\s>=]/); // どのパネルも隠さない（aria-hidden は印のもの）
+  });
+
+  it("初めに開くタブがタブの数より大きければ、最後のタブを開く", async () => {
+    const out = await renderPage([tabsOf(["a", "b"], [], { initial: 5 })], publish);
+    expect(out).toContain('data-tajushin-initial="1"');
+  });
+
+  it("編集時は、開いているパネルの中身だけを描き、タブの文字をパネルの中でその場で編集できるようにする", async () => {
+    const node = tabsOf(["概要", "料金"], ["A", "B"]);
+    const [p1, p2] = node.slots!.panels!;
+    const out = await renderPage([node], edit);
+    expect(out).toContain("<p>A</p>");
+    expect(out).not.toContain("<p>B</p>");
+    // タブの文字はパネルのマーカーの中にある（パネルの props として編集する）
+    expect(out).toContain(
+      `<!--tj:${p2!.id}--><span class="tajushin-tabs__tab" data-tajushin-view="${node.id}" data-tajushin-view-value="1"><span class="tajushin-tabs__title" data-tj-prop="title" data-tajushin-placeholder="タブ 2">料金</span>`,
+    );
+    expect(out).toContain(`<!--tj:${p1!.id}--><span class="tajushin-tabs__tab tajushin-tabs__tab--selected"`);
+  });
+
+  it("編集時は、Preview Agent が持つ見え方の状態（RenderContext.view）のタブを開く", async () => {
+    const node = tabsOf(["概要", "料金"], ["A", null]);
+    const out = await renderPage([node], { mode: "edit", view: new Map([[node.id, "1"]]) });
+    expect(out).not.toContain("<p>A</p>");
+    expect(out).toContain('<p class="tajushin-tabs__empty">中身なし</p>');
+    // 公開時は見え方の状態を使わない
+    expect(await renderPage([node], { mode: "publish", view: new Map([[node.id, "1"]]) })).toContain('data-tajushin-initial="0"');
+  });
+
+  it("タブの数を減らすと、後ろのパネルが中身ごと消える（Editor が確かめるための dropped に入る）", () => {
+    const node = tabsOf(["a", "b", "c"], [null, null, "C"]);
+    const root = registry.createNode("t:page");
+    root.slots!.main = [node];
+    const session = new Session(registry, { format: "tajushin/1", id: "p", kind: "page", revision: 1, node: root });
+    const plan = session.planProps(node.id, { count: 2 });
+    expect(plan.dropped.map((n) => n.id)).toEqual([node.slots!.panels![2]!.id]);
+    expect(session.apply({ ops: plan.ops }).ok).toBe(true);
+    expect(session.get(node.id)!.slots!.panels).toHaveLength(2);
   });
 });
