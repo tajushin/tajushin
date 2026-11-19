@@ -532,7 +532,9 @@ input[type="range"]:focus {
     visibility: hidden;
   }
 
-  .app[data-drawer="palette"] .palette {
+  /* インスペクタは 640px 以下でだけドロワーになる（下の @media）。開いたときの見た目はパレットと同じ */
+  .app[data-drawer="palette"] .palette,
+  .app[data-drawer="inspector"] .inspector {
     transform: none;
     visibility: visible;
   }
@@ -582,11 +584,6 @@ input[type="range"]:focus {
     box-shadow: -4px 0 16px rgb(31 35 40 / 0.16);
     transform: translateX(100%);
     visibility: hidden;
-  }
-
-  .app[data-drawer="inspector"] .inspector {
-    transform: none;
-    visibility: visible;
   }
 
   /* 未保存かどうかは「保存」が押せるかで分かるので、保存しました・エラーなどの通知だけを、ツールバーの下に帯で出す */

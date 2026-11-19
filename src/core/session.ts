@@ -300,7 +300,7 @@ export class Session {
     this.#mergeOpen = false;
     const result = this.#tryRun(item.forward);
     if (!result) return false;
-    this.#undo.push({ forward: item.forward, inverse: result.inverse, before: item.before, after: item.after });
+    this.#undo.push({ ...item, inverse: result.inverse });
     this.#state = item.after;
     this.#changed(result.changed, "redo");
     return true;
