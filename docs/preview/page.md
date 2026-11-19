@@ -62,7 +62,7 @@ if (isPreview) {
 }
 ```
 
-`startPreview` は [組み込みの流れ](/guide/setup#preview-agent-を起動する) のもの（デモの `demo/site/preview.ts`）。
+`startPreview` は [組み込みの流れ](/guide/open-editor#preview-agent-を起動する) のもの（デモの `demo/site/preview.ts`）。
 
 ### ページの HTML
 

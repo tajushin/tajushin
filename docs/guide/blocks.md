@@ -5,7 +5,7 @@ tajushin が用意するブロックの集まり。サイトはそのまま使�
 
 ## ブロックの一覧
 
-並びはパレットの順。どのブロックにも「余白」の設定（[余白](#余白)）がある。props の内容は[デモの使い方](/guide/demo)にある。
+並びはパレットの順。どのブロックにも「余白」の設定（[余白](#余白)）がある。インスペクタで変えられるものは[操作](/guide/editing#インスペクタで設定を変える)にある。
 
 | 型 | パレットの名前 | 区画（上書きできる部分） |
 | --- | --- | --- |
@@ -103,17 +103,17 @@ Vite で `src/` を読むなら、サイトの CSS の先頭で `@import` する
 import { enableBlocks } from "tajushin/blocks/client";
 import { renderPublished } from "tajushin/renderer";
 
-// context（端末・今の日時）は表示条件の評価に使う（組み込みの詳細の「ブラウザで描く」）
+// context（端末・今の日時）は表示条件の評価に使う（公開ページで描くの「ブラウザで描く」）
 document.querySelector("#content")!.innerHTML = await renderPublished(root, { registry, renderer, context });
 enableBlocks(document.querySelector("#content")!);
 ```
 
 <<< @/../src/blocks/disclosure/client.ts
 
-### その場の編集
+### その場での編集
 
 見出し・テキスト・リスト・キャプション・ボタンのラベル・線や開閉の見出しは、プレビューでその場で編集する。
-Preview Agent に `tajushin/richtext` の `createRichTextEditors()` を足す（[Preview Agent を起動する](/guide/setup#preview-agent-を起動する)）。
+Preview Agent に `tajushin/richtext` の `createRichTextEditors()` を足す（[Preview Agent を起動する](/guide/open-editor#preview-agent-を起動する)）。
 
 ### 編集画面のパレット
 
@@ -167,6 +167,9 @@ await mountEditor({ /* … */ blockSets: [basicBlockSet] });
 - 狭い画面の切り替え（600px）はメディアクエリに書いてあり、変数では変えられない。変えるなら、サイトの CSS で上書きする。
 - ディスクロージャーの開閉のアニメーションの長さは `--tajushin-disclosure-duration`（既定 0.3s）。
   OS の「アニメーションを減らす」に従わせるなら、`@media (prefers-reduced-motion: reduce)` の中で `0s` にする。
+- 区切り線と枠線の線の種類・太さ・色と余白は、描き方が CSS の変数（`--tajushin-divider-style`・`-width`・`-color`、
+  `--tajushin-frame-style`・`-width`・`-color`・`-padding`・`-radius`）で渡し、`.tajushin-divider`・`.tajushin-frame` がそれを使う。
+  見出しがあるときは、区切り線は見出しを線（`<hr>`）の名前に、枠線は `role="group"` と `aria-labelledby` で見出しを枠の名前にする。
 - 線に重ねる見出しの背景は、`--tajushin-frame-title-background`・`--tajushin-divider-title-background` で個別に変えられる。
 - 編集時に空の要素に出す目印（「（空の見出し）」など）は、描き方が `data-tajushin-placeholder` 属性で文言を渡し、
   `[data-tajushin-placeholder]:empty::before` が出す。カスタムブロックも `editable(ctx, キー, 文言)`（`tajushin/blocks/html`）で同じ目印を出せる。

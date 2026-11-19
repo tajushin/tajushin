@@ -7,14 +7,14 @@ hero:
   tagline: サイトの Renderer と CSS をそのまま使って、ページの内容をプレビューの中で直接編集する
   actions:
     - theme: brand
-      text: クイックスタート
-      link: /guide/quick-start
-    - theme: alt
-      text: 基本ブロックセット
-      link: /guide/blocks
+      text: tajushin とは
+      link: /guide/overview
     - theme: alt
       text: デモの使い方
       link: /guide/demo
+    - theme: alt
+      text: クイックスタート
+      link: /guide/quick-start
 
 features:
   - title: サイトの描画をそのまま使う

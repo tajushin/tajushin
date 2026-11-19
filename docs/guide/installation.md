@@ -30,7 +30,7 @@ dist/
     tajushin.min.js            runtime: 保存した JSON を HTML にする（core・renderer・blocks・blocks/html・storage）
     tajushin-client.min.js     公開ページで表示条件を評価し、動きを付ける（client・blocks/client）
     tajushin-editor.min.js     編集画面と Preview Agent（editor・preview）
-    tajushin-richtext.min.js   プレビューでのその場の編集（richtext。ProseMirror を含む）
+    tajushin-richtext.min.js   プレビューで文字をその場で編集する UI（richtext。ProseMirror を含む）
     tajushin.css               基本ブロックセットの CSS
     types/                     型（.d.ts）。TypeScript で使うときに読む（TypeScript で使う）
     package.json               サーバ（Node）や TypeScript から読むときに使う（npm install で入れる）。版と、作ったコミットも入る
@@ -118,7 +118,7 @@ CSS には import map が効かないので、URL で読む。サイトの CSS �
 | `tajushin/blocks/client` | `tajushin-client.min.js` | 描いた HTML に動きを付ける（`enableBlocks`） |
 | `tajushin/editor` | `tajushin-editor.min.js` | 編集画面（`mountEditor`）と確認のダイアログ |
 | `tajushin/preview` | `tajushin-editor.min.js` | プレビュー iframe の中で動く Preview Agent（`startPreviewAgent`） |
-| `tajushin/richtext` | `tajushin-richtext.min.js` | プレビューでのその場の編集（ProseMirror を含む） |
+| `tajushin/richtext` | `tajushin-richtext.min.js` | プレビューで文字をその場で編集する UI（ProseMirror を含む） |
 | （CSS） | `tajushin.css` | 基本ブロックセットの CSS |
 
 ブラウザは import したファイルと、そのファイルが読むファイルだけを読み込む。ページごとに読む JS は次のとおり
@@ -126,8 +126,8 @@ CSS には import map が効かないので、URL で読む。サイトの CSS �
 
 | ページ | 読むファイル | 大きさ |
 | --- | --- | --- |
-| 公開ページ（[ブラウザで描く](/guide/setup#ブラウザで描く)） | `tajushin.min.js`・`tajushin-client.min.js` | 約 21 kB |
-| 公開ページ（[サーバで描く](/guide/setup#サーバで描く)） | `tajushin-client.min.js` だけ | 約 2 kB |
+| 公開ページ（[ブラウザで描く](/guide/publish#ブラウザで描く)） | `tajushin.min.js`・`tajushin-client.min.js` | 約 21 kB |
+| 公開ページ（[サーバで描く](/guide/publish#サーバで描く)） | `tajushin-client.min.js` だけ | 約 2 kB |
 | 管理画面（編集画面） | `tajushin.min.js`・`tajushin-client.min.js`・`tajushin-editor.min.js` | 約 43 kB |
 | プレビュー | 上の 3 つと `tajushin-richtext.min.js` | 約 118 kB |
 
@@ -136,7 +136,7 @@ CSS には import map が効かないので、URL で読む。サイトの CSS �
 `tajushin-editor.min.js` は `tajushin.min.js` を、`tajushin-richtext.min.js` はその 2 つを読む。
 編集画面とプレビューの JS は、「編集」を押したときなどに `import()` で読むと、公開ページを見るだけの人は読み込まずに済む
 （[クイックスタート](/guide/quick-start)の例）。プレビューは、管理画面で読み込み済みの `tajushin-editor.min.js` で
-先に描き始め、ProseMirror を含む `tajushin-richtext.min.js` が読めたら、その場の編集を足せる。
+先に描き始め、ProseMirror を含む `tajushin-richtext.min.js` が読めたら、その場での編集を足せる。
 
 ## サーバ（Node）で読む
 
@@ -149,7 +149,7 @@ npm install <tajushin のリポジトリ>/dist/tajushin
 
 フォルダを指すと、`node_modules/tajushin` はそのフォルダへのリンクになる。サーバへ配るときは、`dist/tajushin` で
 `npm pack` して作った `.tgz` を `npm install` してもよい。サイトの Definition と Renderer は、ブラウザと同じファイルを
-サーバでも読める。書き方は[サーバで描く](/guide/setup#サーバで描く)。
+サーバでも読める。書き方は[サーバで描く](/guide/publish#サーバで描く)。
 
 ## TypeScript で使う
 

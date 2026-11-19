@@ -11,6 +11,7 @@ tajushin が担うのは、画面の構成（Composition）と編集画面まで
 
 設計は `DESIGN_PLAN.md`（コンセプト）と `CORE_DESIGN.md`（Core の設計）にある。
 使い方は `docs/`（VitePress）にあり、ビルドしたものをデモの `/docs/`（`npm run dev` なら http://localhost:5173/docs/ ）で読める。
+初めて読むなら、しくみと用語をまとめた「tajushin とは」（`docs/guide/overview.md`）から。
 既存サイトには、`npm run build` で作る配布物（`dist/tajushin/`）を置き、`<script type="module">` と import map で読み込む
 （バンドラは要らない。`docs/guide/installation.md`）。
 
@@ -92,6 +93,7 @@ src/            tajushin 本体（"tajushin/<名前>" で import する）
     client.ts   "tajushin/blocks/client" 公開ページの動き（ディスクロージャーの開閉）
     blocks.css  "tajushin/blocks/blocks.css"
 docs/           使い方のドキュメント（VitePress の default テーマ）
+  public/figures/now-printing.svg  まだ図を入れていない場所の仮の絵（「NOW PRINTING」で探せる）
 scripts/build-lib.ts  配布物（dist/tajushin/）のビルド。役割ごとの ES モジュールと、まとめた CSS と、型。割り当てが崩れたら失敗する
 scripts/package-types-check.ts  配布物の型の検査。配布物だけを置いたプロジェクトで、import する名前ごとに型が付くか
 tsconfig.types.json  配布物の型（dist/tajushin/types/）を書き出す設定
@@ -148,7 +150,7 @@ HTML で渡すテンプレート（`srcdoc`）は常に管理画面と同じオ�
 | `richText`・`format: "html-dl"` | 説明リストの用語と説明 | `html-block` と同じ（揃えは無い） | `sanitizeText(値, HTML_DL_FORMAT, ctx.mode)` | 説明へ移る・説明を足す |
 | `string`・`inline: true` | 装飾の無い文字（ボタンのラベル） | なし | `escapeHtml(値)` | 編集を終える |
 
-形式は `tajushin/renderer` の `defineTextFormat` で宣言し、描き方の許可リストとその場の編集の両方をそこから作る。
+形式は `tajushin/renderer` の `defineTextFormat` で宣言し、描き方の許可リストとその場での編集の両方をそこから作る。
 サイトは自分の形式や装飾を足せる。見た目の装飾は class で書き、見た目は CSS 変数で変える
 （`docs/guide/richtext.md`・`CORE_DESIGN.md` 13.1）。
 
@@ -168,9 +170,9 @@ HTML で渡すテンプレート（`srcdoc`）は常に管理画面と同じオ�
 - **ブロックエディタ（構想）** … 独自のブロックを画面の上で作る道具。ブロックの定義を JSON で保存し、
   読み込むときに登録する。まずは既存のブロックを元にした派生ブロックから。AI に作らせたブロックを確かめて直す場所にもなる
   （`DESIGN_PLAN.md` 14 章）。
-- **ProseMirror に依存しない、その場の編集（先の予定）** … `tajushin/richtext` の中身を自前の編集部品に入れ替える。
+- **ProseMirror に依存しない、その場での編集（先の予定）** … `tajushin/richtext` の中身を自前の編集部品に入れ替える。
   保存するのは HTML の文字列で、ProseMirror を使うのは `src/richtext/` だけなので、保存した内容の移行は要らない。
-  先に、その場の編集の振る舞いのテストと、IME で確かめる手順を用意する。そのうえで、装飾の無い文字（`string`・`inline: true`）→
+  先に、その場での編集の振る舞いのテストと、IME で確かめる手順を用意する。そのうえで、装飾の無い文字（`string`・`inline: true`）→
   見出し（`html-inline`）→ 本文（`html-block`）の順に入れ替える。
 
 ## 後回しにしているもの

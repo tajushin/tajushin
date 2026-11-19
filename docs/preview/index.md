@@ -1,6 +1,6 @@
 # プレビューの 4 つの方式
 
-編集画面のプレビュー iframe に何を読み込むかは、`mountEditor` の `preview` で選ぶ。
+[編集画面](/guide/editor)の中央のプレビュー（iframe）に何を読み込むかは、`mountEditor` の `preview` で選ぶ。
 どの方式でも編集する内容（Root）は同じで、違うのは**内容のまわりに何が見えるか**だけ。
 
 | 方式 | `preview` | プレビューに見えるもの | 向いている場面 |
@@ -14,7 +14,7 @@
 
 プレビューのページ（テンプレート）には、次の 3 つがそろっている必要がある。
 
-1. **Preview Agent を起動するスクリプト** … `startPreviewAgent` を呼ぶもの（[組み込みの流れ](/guide/setup#preview-agent-を起動する)）。
+1. **Preview Agent を起動するスクリプト** … `startPreviewAgent` を呼ぶもの（[Preview Agent を起動する](/guide/open-editor#preview-agent-を起動する)）。
 2. **内容を描く場所** … その要素に `data-tajushin-root` を付ける。`startPreviewAgent` に `container` を渡すなら要らない。
 3. **サイトの CSS** … 公開ページと同じ見た目にするため。
 

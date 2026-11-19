@@ -12,8 +12,8 @@ main.js          ページの型と描き方を決め、公開ページで描く
 tajushin/0.1.0/  配布物（dist/tajushin/ の中身を写したもの）
 ```
 
-どれも静的なファイルなので、静的なファイルを返すサーバならどれでも動く（`python3 -m http.server`・`npx http-server`・
-`php -S` など）。HTML のファイルをダブルクリックして開く（`file://` で開く）と、ブラウザが ES モジュールを読まないので動かない。
+どれも静的なファイルなので、静的なファイルを返すサーバならどれでも動く（`npx http-server`・`php -S`・
+`python3 -m http.server` など）。HTML のファイルをダブルクリックして開く（`file://` で開く）と、ブラウザが ES モジュールを読まないので動かない。
 
 :::: tip 先に動かして見る
 このページの `index.html`・`main.js` は、リポジトリの `examples/quick-start/` にある。
@@ -22,16 +22,16 @@ tajushin/0.1.0/  配布物（dist/tajushin/ の中身を写したもの）
 
 ::: code-group
 
-```sh [Python]
-python3 -m http.server -d dist/quick-start 8000
-```
-
 ```sh [Node.js]
 npx http-server dist/quick-start -p 8000 -c-1   # -c-1 はキャッシュを切る（ビルドし直したファイルをすぐ読む）
 ```
 
 ```sh [PHP]
 php -S localhost:8000 -t dist/quick-start
+```
+
+```sh [Python]
+python3 -m http.server -d dist/quick-start 8000
 ```
 
 :::
@@ -63,6 +63,12 @@ tajushin が描く場所（`#content`）と、編集画面を置く場所（`#ed
 
 <<< @/../examples/quick-start/main.js
 
+::: info 図（NOW PRINTING）
+![NOW PRINTING](/figures/now-printing.svg)
+
+入れる図: 出来上がりのスクリーンショット 2 枚。公開ページ（「ようこそ」の見出しと文章、「編集」のボタン）と、「編集」を押して開いた編集画面。
+:::
+
 開くと「ようこそ」の見出しと文章が描かれる。「編集」を押すと編集画面が開く。左のパレットからブロックを足し、
 プレビューで選んで文字をもう一度クリックすると、その場で書き換えられる。保存して閉じると、公開ページが描き直される。
 
@@ -74,12 +80,14 @@ CSS の変数で渡す（[見た目を変える](/guide/blocks#見た目を変�
 サイトが大きくなったら、Definition（`definitions.js`）・Renderer（`renderer.js`）を
 別のファイルにし、`main.js` からは `import { registry } from "./definitions.js"` のように読む
 （拡張子まで書く。ブラウザは拡張子を補わない）。
-[サーバで描く](/guide/setup#サーバで描く)ときは、Definition と Renderer をサーバでも読むので、分けておく必要がある。
+[サーバで描く](/guide/publish#サーバで描く)ときは、Definition と Renderer をサーバでも読むので、分けておく必要がある。
 
 ## 次に読むもの
 
-- [組み込みの詳細](/guide/setup) … それぞれの部品の書き方と、サーバに保存する Storage・画像の保存先
-- [公開ページで描く](/guide/setup#公開ページで描く) … サーバで描く（SSR）・保存するときに描く
+- [組み込みの流れ](/guide/setup) … サイトが用意するものと、それぞれの書き方のページ
+- [保存先と画像](/guide/storage) … サーバに保存する Storage・画像の保存先
+- [公開ページで描く](/guide/publish) … サーバで描く（SSR）・保存するときに描く
+- [編集画面](/guide/editor)・[操作](/guide/editing) … パレット・プレビュー・インスペクタに何が出るか、どう操作するか
 - [表示条件](/guide/conditions) … 端末・期間でブロックを出し分ける
 - [基本ブロックセット](/guide/blocks) … ブロックの一覧・CSS の上書き
 - [カスタムブロック](/guide/custom-blocks) … サイトのブロックを足す・基本ブロックを元に作る

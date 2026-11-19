@@ -31,26 +31,31 @@ export default defineConfig({
   markdown: { anchor: { slugify } },
   themeConfig: {
     nav: [
-      { text: "はじめに", link: "/guide/quick-start" },
+      { text: "はじめに", link: "/guide/overview" },
       { text: "組み込み", link: "/guide/setup" },
       { text: "ブロック", link: "/guide/blocks" },
-      { text: "プレビュー", link: "/preview/" },
-      { text: "デモ", link: "/guide/demo" },
+      { text: "編集画面", link: "/guide/editor" },
     ],
+    // 上のメニューは左のメニューのまとまりと揃える。まとまりは初めて読む人の順（tajushin とは → デモ → 最小の組み込み → 組み込みの各部品 → ブロック → 編集画面）
     sidebar: [
       {
-        text: "組み込みの流れ",
+        text: "はじめに",
         items: [
-          {
-            text: "はじめに",
-            items: [
-              { text: "インストール", link: "/guide/installation" },
-              { text: "クイックスタート", link: "/guide/quick-start" },
-            ],
-          },
-          { text: "組み込みの詳細", link: "/guide/setup" },
-          { text: "表示条件", link: "/guide/conditions" },
-          { text: "リッチテキストの形式", link: "/guide/richtext" },
+          { text: "tajushin とは", link: "/guide/overview" },
+          { text: "デモの使い方", link: "/guide/demo" },
+          { text: "インストール", link: "/guide/installation" },
+          { text: "クイックスタート", link: "/guide/quick-start" },
+        ],
+      },
+      {
+        text: "組み込み",
+        items: [
+          { text: "組み込みの流れ", link: "/guide/setup" },
+          { text: "Definition を書く", link: "/guide/definition" },
+          { text: "Renderer を書く", link: "/guide/renderer" },
+          { text: "保存先と画像", link: "/guide/storage" },
+          { text: "公開ページで描く", link: "/guide/publish" },
+          { text: "編集画面を開く", link: "/guide/open-editor" },
         ],
       },
       {
@@ -58,22 +63,22 @@ export default defineConfig({
         items: [
           { text: "基本ブロックセット", link: "/guide/blocks" },
           { text: "カスタムブロック", link: "/guide/custom-blocks" },
+          { text: "表示条件", link: "/guide/conditions" },
+          { text: "リッチテキストの形式", link: "/guide/richtext" },
         ],
       },
       {
-        text: "プレビューの読み込み方",
+        text: "編集画面",
         items: [
-          { text: "4 つの方式", link: "/preview/" },
+          { text: "画面の構成", link: "/guide/editor" },
+          { text: "操作", link: "/guide/editing" },
+          { text: "プレビューの 4 つの方式", link: "/preview/" },
           { text: "ページ全体", link: "/preview/page" },
           { text: "テンプレート（URL）", link: "/preview/template-url" },
           { text: "テンプレート（静的HTML）", link: "/preview/template-static" },
           { text: "テンプレート（動的）", link: "/preview/template-dynamic" },
           { text: "テンプレートのブロック", link: "/preview/template-blocks" },
         ],
-      },
-      {
-        text: "デモ",
-        items: [{ text: "デモの使い方", link: "/guide/demo" }],
       },
     ],
     outline: { level: [2, 3], label: "このページの内容" },
