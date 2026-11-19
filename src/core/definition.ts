@@ -1,3 +1,4 @@
+import { checkName } from "./condition";
 import type { Json, TypeName } from "./types";
 
 // CORE_DESIGN.md 4.1 の叩き台のうち、極小構成で使う部分だけを実装している
@@ -224,17 +225,11 @@ export function isFixedTemplateBlock(def: Definition): boolean {
   return def.template !== undefined && def.addable !== true;
 }
 
-const TYPE_NAME = /^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/;
 const TEMPLATE_NAME = /^[a-z][a-z0-9-]*$/;
 
 /** Definition を検査して返す。型推論のために const 型引数で受ける */
 export function defineType<const D extends Definition>(def: D): D {
-  if (!TYPE_NAME.test(def.type)) {
-    throw new Error(`型名は "名前空間:名前" の形にしてください: ${def.type}`);
-  }
-  if (def.type.startsWith("core:")) {
-    throw new Error(`"core:" は本体が予約しています: ${def.type}`);
-  }
+  checkName(def.type, "型名");
   if (def.template !== undefined && !TEMPLATE_NAME.test(def.template)) {
     throw new Error(`${def.type}: template は英小文字・数字・"-" の名前にしてください: ${def.template}`);
   }

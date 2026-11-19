@@ -438,10 +438,16 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   /** id のブロックの後ろ。置けなければ（マスなどの Part の後ろ・埋まった Slot も）null */
   function afterTarget(id: NodeId, type: TypeName): InsertionPoint | null {
-    const loc = session.locate(id);
-    const parentType = loc && session.get(loc.parent)?.type;
-    if (!loc || !parentType || !isBlocksSlot(parentType, loc.slot) || session.canInsert(loc.parent, loc.slot, type) !== null) return null;
+    const loc = blocksLocation(id);
+    if (!loc || session.canInsert(loc.parent, loc.slot, type) !== null) return null;
     return { parent: loc.parent, slot: loc.slot, after: id };
+  }
+
+  /** id の Node が、ブロックを置く（blocks の）Slot にあれば、その位置。ルート・マスなどの Part は null */
+  function blocksLocation(id: NodeId): NodeLocation | null {
+    const loc = session.locate(id);
+    const parent = loc && session.get(loc.parent);
+    return parent && isBlocksSlot(parent.type, loc.slot) ? loc : null;
   }
 
   /**
@@ -768,7 +774,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       const where = spec.label ?? "中";
       inspector.append(h("p", { class: "hint note" }, `${where}は空です。左の「ブロックを追加」で選ぶと、ここに入ります。`));
     }
-    if (canHaveConditions(node.id)) inspector.append(conditionsSection(node));
+    // 表示条件を付けられるのは、ブロックを置く場所の Node だけ（ルート・グリッドのマスなどは付けない）
+    if (blocksLocation(node.id)) inspector.append(conditionsSection(node));
     if (focusKey !== undefined) controls.get(focusKey)?.focus();
     const moves = movesOf(node.id);
     if (moves) {
@@ -863,13 +870,6 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   // ───────────── 表示条件 ─────────────
 
-  /** 表示条件を付けられる Node か。ブロックを置く場所（blocks の Slot）の Node だけ（ルート・グリッドのマスなどは付けない） */
-  function canHaveConditions(id: NodeId): boolean {
-    const loc = session.locate(id);
-    const parent = loc && session.get(loc.parent);
-    return !!parent && isBlocksSlot(parent.type, loc.slot);
-  }
-
   /**
    * 表示条件の欄（端末・期間）。値は Node の when に入れる（props ではない）。
    * サイト独自の条件（標準でない種類）は、ここでは変えずに残す
@@ -935,7 +935,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       const condition: Condition = { kind: PERIOD_CONDITION.kind };
       if (start.value) condition.start = zonedDateTime(start.value);
       if (end.value) condition.end = zonedDateTime(end.value);
-      if (start.value && end.value && Date.parse(condition.start as string) >= Date.parse(condition.end as string)) {
+      // 入力欄の値はどれも正しい日時なので、通らないのは開始と終了の前後が逆のときだけ
+      if (PERIOD_CONDITION.check(condition) !== null) {
         error.textContent = "終了は開始より後の日時にしてください";
         return;
       }
@@ -973,7 +974,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     if (condition) next.splice(at < 0 ? next.length : at, 0, condition);
     session.sealHistory();
     // インスペクタは作り直さない（入力欄のフォーカスを保つ）。入力欄はもう新しい値を表している
-    applyFrom("inspector", { ops: [{ op: "setWhen", id, when: next.length > 0 ? next : null }], meta: { label: "表示条件を変更" } });
+    applyFrom("inspector", { ops: [{ op: "setWhen", id, when: next }], meta: { label: "表示条件を変更" } });
   }
 
   /** 数値の props の、今使っている値。値が無ければ、ルートの共通の値（inherit）か既定 */

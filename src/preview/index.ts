@@ -306,7 +306,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     overlay.place("selected", selectedRect, {
       text: label && editing ? `${label}を編集中` : label,
       kind: kindOf(selected),
-      conditional: selected !== null && conditionKeys.includes(selected),
+      conditional: selected !== null && !!nodes.get(selected)?.when?.length,
       editing: editing !== null,
       // その場で編集している間は、文字のツールバーと重ならないよう出さない
       moves: editing ? null : moves,
@@ -735,6 +735,23 @@ function collectNodes(tree: ResolvedNode): Map<string, ResolvedNode> {
   return map;
 }
 
+/** 表示条件のあるブロックの印の中身（ブロックの外の札と、選択中の名札の中） */
+const CONDITION_BADGE = `${CONDITION_ICON}表示条件`;
+
+/**
+ * container の子を rects と同じ数にそろえ（足りなければ create で作り、多ければ後ろから消す）、i 番目の子を rects[i] に置く
+ */
+function syncChildren(
+  container: HTMLElement,
+  rects: readonly DOMRect[],
+  create: () => HTMLElement,
+  place: (child: HTMLElement, rect: DOMRect) => void,
+): void {
+  while (container.children.length < rects.length) container.append(create());
+  while (container.children.length > rects.length) container.lastElementChild!.remove();
+  rects.forEach((rect, i) => place(container.children[i] as HTMLElement, rect));
+}
+
 /**
  * 選択とホバーの枠と、テンプレート固有ブロックの覆いと、表示条件のあるブロックの印（Overlay）。
  * サイトの CSS（body > :last-child など）に影響させず、サイトの CSS にも影響されないよう、createUiHost に置く。
@@ -808,7 +825,7 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
       <div class="badges"></div>
       <div class="box hover" hidden></div>
       <div class="box selected" hidden>
-        <span class="label"><span class="icon"></span><span class="text"></span><span class="cond" hidden>${CONDITION_ICON}表示条件</span></span>
+        <span class="label"><span class="icon"></span><span class="text"></span><span class="cond" hidden>${CONDITION_BADGE}</span></span>
         <span class="tools" hidden>
           <button type="button" class="up" title="上へ (Alt+↑)" aria-label="ブロックを上へ">${MOVE_UP_ICON}</button>
           <button type="button" class="down" title="下へ (Alt+↓)" aria-label="ブロックを下へ">${MOVE_DOWN_ICON}</button>
@@ -892,23 +909,19 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
     },
     /** テンプレート固有ブロックの覆いを、渡した位置に置き直す */
     tint(rects: readonly DOMRect[]): void {
-      while (tints.children.length < rects.length) tints.append(Object.assign(document.createElement("div"), { className: "box tint" }));
-      while (tints.children.length > rects.length) tints.lastElementChild!.remove();
-      rects.forEach((rect, i) => setRect(tints.children[i] as HTMLElement, rect));
+      syncChildren(tints, rects, () => Object.assign(document.createElement("div"), { className: "box tint" }), setRect);
     },
     /** 表示条件のあるブロックの印を、渡した位置（ブロックの矩形）の外の右上に置き直す */
     badges(rects: readonly DOMRect[]): void {
-      while (badges.children.length < rects.length) {
-        const badge = Object.assign(document.createElement("span"), { className: "badge" });
-        badge.innerHTML = `${CONDITION_ICON}表示条件`;
-        badges.append(badge);
-      }
-      while (badges.children.length > rects.length) badges.lastElementChild!.remove();
-      rects.forEach((rect, i) => {
-        const badge = badges.children[i] as HTMLElement;
-        badge.style.left = `${rect.right}px`;
-        badge.style.top = `${rect.top}px`;
-      });
+      syncChildren(
+        badges,
+        rects,
+        () => Object.assign(document.createElement("span"), { className: "badge", innerHTML: CONDITION_BADGE }),
+        (badge, rect) => {
+          badge.style.left = `${rect.right}px`;
+          badge.style.top = `${rect.top}px`;
+        },
+      );
     },
     destroy(): void {
       host.remove();

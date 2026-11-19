@@ -1,4 +1,4 @@
-import { CONDITION_KIND_NAME, STANDARD_CONDITIONS, type ConditionKind } from "./condition";
+import { addConditionKinds, type ConditionKind } from "./condition";
 import { fillCount, type Definition, type SlotSpec } from "./definition";
 import { newId } from "./id";
 import type { Json, Node, TypeName } from "./types";
@@ -7,7 +7,7 @@ import type { Json, Node, TypeName } from "./types";
 export class Registry {
   readonly #defs = new Map<TypeName, Definition>();
   /** 表示条件の種類。端末と期間は最初から入っている */
-  readonly #conditions = new Map<string, ConditionKind>(STANDARD_CONDITIONS.map((kind) => [kind.kind, kind]));
+  #conditions: ReadonlyMap<string, ConditionKind> = addConditionKinds([]);
 
   constructor(defs: readonly Definition[] = []) {
     this.register(...defs);
@@ -39,14 +39,7 @@ export class Registry {
    * 名前が正しくないか、二重に登録したら、どれも登録せずに例外を投げる
    */
   registerConditions(...kinds: ConditionKind[]): void {
-    const adding = new Set<string>();
-    for (const { kind } of kinds) {
-      if (!CONDITION_KIND_NAME.test(kind)) throw new Error(`表示条件の種類は "名前空間:名前" の形にしてください: ${kind}`);
-      if (kind.startsWith("core:")) throw new Error(`"core:" は本体が予約しています: ${kind}`);
-      if (this.#conditions.has(kind) || adding.has(kind)) throw new Error(`表示条件の種類が二重に登録されています: ${kind}`);
-      adding.add(kind);
-    }
-    for (const kind of kinds) this.#conditions.set(kind.kind, kind);
+    this.#conditions = addConditionKinds(kinds, this.#conditions);
   }
 
   /** 表示条件の種類を引く。登録されていなければ undefined（その条件は評価しない） */

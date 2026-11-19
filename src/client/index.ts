@@ -1,4 +1,4 @@
-import { STANDARD_CONDITIONS, evaluateConditions, isCondition, type ConditionContext, type ConditionKind } from "../core/condition";
+import { addConditionKinds, evaluateConditions, type ConditionContext, type ConditionKind } from "../core/condition";
 import type { Condition } from "../core/types";
 
 // 公開ページで、描いた HTML に残った表示条件を評価する（tajushin/client。CORE_DESIGN.md 7 章）。
@@ -21,7 +21,7 @@ export interface ApplyConditionsOptions {
    * device を渡さないと core:device の条件は評価できず、そのブロックは出さない
    */
   context?: ConditionContext;
-  /** サイト独自の表示条件の種類（Registry.registerConditions に渡したもの） */
+  /** サイト独自の表示条件の種類（Registry.registerConditions に渡したもの）。名前の検査も Registry と同じ */
   conditions?: readonly ConditionKind[];
 }
 
@@ -32,7 +32,7 @@ export interface ApplyConditionsOptions {
  * 描き直したら、もう一度呼ぶ
  */
 export function applyConditions(root: ParentNode, options: ApplyConditionsOptions = {}): void {
-  const kinds = new Map([...STANDARD_CONDITIONS, ...(options.conditions ?? [])].map((kind) => [kind.kind, kind]));
+  const kinds = addConditionKinds(options.conditions ?? []);
   const context: ConditionContext = { now: new Date().toISOString(), ...options.context };
   const selector = `template[${CONDITION_ATTRIBUTE}]`;
   const queue = [...root.querySelectorAll<HTMLTemplateElement>(selector)];
@@ -58,11 +58,14 @@ export function applyConditions(root: ParentNode, options: ApplyConditionsOption
   }
 }
 
-/** 属性の値（条件の並びの JSON）を読む。形が崩れていれば null（そのブロックは出さない） */
+/**
+ * 属性の値（条件の並びの JSON）を読む。配列でなければ null（そのブロックは出さない）。
+ * 中の条件の形は evaluateConditions が見る（崩れた条件は満たさないものとする）
+ */
 function parseConditions(value: string | null): Condition[] | null {
   try {
     const parsed: unknown = JSON.parse(value ?? "");
-    return Array.isArray(parsed) && parsed.every(isCondition) ? parsed : null;
+    return Array.isArray(parsed) ? (parsed as Condition[]) : null;
   } catch {
     return null;
   }

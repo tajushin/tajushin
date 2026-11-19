@@ -38,8 +38,17 @@ export interface ConditionKind {
   changesAt?(condition: Condition): readonly string[];
 }
 
-/** 種類の名前の形（型名と同じ） */
-export const CONDITION_KIND_NAME = /^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/;
+/** 型名・表示条件の種類の名前の形 */
+const NAMESPACED_NAME = /^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/;
+
+/**
+ * 型名・表示条件の種類の名前を検査する。"名前空間:名前" の形にし、"core:" は本体が予約している。
+ * what は例外の文に入れる名前の呼び方（"型名" など）
+ */
+export function checkName(name: string, what: string): void {
+  if (!NAMESPACED_NAME.test(name)) throw new Error(`${what}は "名前空間:名前" の形にしてください: ${name}`);
+  if (name.startsWith("core:")) throw new Error(`"core:" は本体が予約しています: ${name}`);
+}
 
 /**
  * 日時の形。時差（Z か ±hh:mm）を必ず付ける。付けないと、評価する場所（サーバ・閲覧するブラウザ）の時刻帯で
@@ -75,16 +84,14 @@ export const DEVICE_CONDITION: ConditionKind = {
 export const PERIOD_CONDITION: ConditionKind = {
   kind: "core:period",
   label: "期間",
-  check(condition) {
-    const { start, end } = condition;
+  check({ start, end }) {
     if (start === undefined && end === undefined) return "start と end のどちらかを指定してください";
-    for (const [name, value] of [["start", start], ["end", end]] as const) {
-      if (value !== undefined && !Number.isFinite(timeOf(value))) {
-        return `${name} は時差つきの日時（"2026-12-01T00:00+09:00" の形）にしてください`;
-      }
+    const from = timeOf(start);
+    const to = timeOf(end);
+    for (const [name, value, time] of [["start", start, from], ["end", end, to]] as const) {
+      if (value !== undefined && !Number.isFinite(time)) return `${name} は時差つきの日時（"2026-12-01T00:00+09:00" の形）にしてください`;
     }
-    if (start !== undefined && end !== undefined && timeOf(start) >= timeOf(end)) return "end は start より後にしてください";
-    return null;
+    return from >= to ? "end は start より後にしてください" : null;
   },
   evaluate(condition, context) {
     const now = timeOf(context.now);
@@ -99,6 +106,26 @@ export const PERIOD_CONDITION: ConditionKind = {
 
 /** 本体が標準で持つ条件の種類。Registry は最初から登録している */
 export const STANDARD_CONDITIONS: readonly ConditionKind[] = [DEVICE_CONDITION, PERIOD_CONDITION];
+
+const STANDARD_TABLE: ReadonlyMap<string, ConditionKind> = new Map(STANDARD_CONDITIONS.map((kind) => [kind.kind, kind]));
+
+/**
+ * 種類の表（base。省くと標準の種類だけ）に、サイト独自の種類を足した表を返す（base は変えない）。
+ * 名前の形・"core:"・二重の登録を検査し、どれかが正しくなければ例外を投げる。
+ * Registry（Resolve）と applyConditions（公開ページ）が同じ規則で表を作り、同じ種類で評価するため
+ */
+export function addConditionKinds(
+  kinds: readonly ConditionKind[],
+  base: ReadonlyMap<string, ConditionKind> = STANDARD_TABLE,
+): Map<string, ConditionKind> {
+  const table = new Map(base);
+  for (const kind of kinds) {
+    checkName(kind.kind, "表示条件の種類");
+    if (table.has(kind.kind)) throw new Error(`表示条件の種類が二重に登録されています: ${kind.kind}`);
+    table.set(kind.kind, kind);
+  }
+  return table;
+}
 
 /** 値が表示条件の形（kind が文字列のオブジェクト）か。値の中身は種類ごとの check で見る */
 export function isCondition(value: unknown): value is Condition {

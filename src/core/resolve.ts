@@ -1,5 +1,6 @@
 import { evaluateConditions, isCondition, type ConditionContext } from "./condition";
 import { isShownInTemplate } from "./definition";
+import { cloneJson } from "./json";
 import type { Registry } from "./registry";
 import type { Condition, Json, Node, NodeId, TypeName } from "./types";
 
@@ -41,27 +42,18 @@ export interface ResolveOptions {
  * 極小構成なので、core:ref の展開・リンクの解決はまだない
  */
 export function resolve(node: Node, options?: ResolveOptions): ResolvedNode {
-  // ルートは外せないので、ルートの表示条件は使わない（Session も付けさせない）
-  return resolveNode(node, options, []);
-}
-
-function resolveNode(node: Node, options: ResolveOptions | undefined, when: Condition[]): ResolvedNode {
   const slots: { [slot: string]: ResolvedNode[] } = {};
   for (const [name, children] of Object.entries(node.slots ?? {})) {
     slots[name] = children.flatMap((child) => {
-      const pending = pendingConditions(child, options);
-      return pending === false ? [] : [resolveNode(child, options, pending)];
+      const when = pendingConditions(child, options);
+      if (when === false) return [];
+      const resolved = resolve(child, options);
+      if (when.length > 0) resolved.when = cloneJson(when);
+      return [resolved];
     });
   }
-  const resolved: ResolvedNode = {
-    key: node.id,
-    id: node.id,
-    type: node.type,
-    props: JSON.parse(JSON.stringify(node.props)) as ResolvedNode["props"],
-    slots,
-  };
-  if (when.length > 0) resolved.when = JSON.parse(JSON.stringify(when)) as Condition[];
-  return resolved;
+  // ルートは外せないので、ルートの表示条件は使わない（Session も付けさせない）
+  return { key: node.id, id: node.id, type: node.type, props: cloneJson(node.props), slots };
 }
 
 /**

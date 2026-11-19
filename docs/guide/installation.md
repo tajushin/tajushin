@@ -123,7 +123,7 @@ CSS には import map が効かないので、URL で読む。サイトの CSS �
 | ページ | 読むファイル | 大きさ |
 | --- | --- | --- |
 | 公開ページ（[ブラウザで描く](/guide/setup#ブラウザで描く)） | `tajushin.min.js`・`tajushin-client.min.js` | 約 16 kB |
-| 公開ページ（[サーバで描く](/guide/setup#サーバで描く)） | `tajushin-client.min.js` だけ | 約 1.6 kB |
+| 公開ページ（[サーバで描く](/guide/setup#サーバで描く)） | `tajushin-client.min.js` だけ | 約 1.8 kB |
 | 管理画面（編集画面） | `tajushin.min.js`・`tajushin-client.min.js`・`tajushin-editor.min.js` | 約 37 kB |
 | プレビュー | 上の 3 つと `tajushin-richtext.min.js` | 約 109 kB |
 
