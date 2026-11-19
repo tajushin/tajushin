@@ -9,13 +9,17 @@ Core の具体的な設計（データモデル・Operation・Renderer の契約
 **既存のRenderer、既存のコンポーネント、既存の管理画面を活かしながら、フレームワークに依存しないビジュアル編集を提供する。**
 
 tajushinは、既存のWebアプリケーションやWebサイトに
-後付けで導入できる、CompositionベースのCMS基盤である。
+後付けするビジュアル編集である。
+その中核として、画面の構成（Composition）とその編集を担う。
 
 既存システムを専用CMSに移行したり、
 コンポーネントや管理画面を作り直したりすることを前提としない。
 
 コンテンツの構造と操作をCompositionとして独立させ、
 RendererとEditorを差し替え可能にする。
+
+コンテンツの管理（保存先・版の履歴・認証・権限・公開の流れ・URLと階層）は、tajushinの外に置く。
+別のリポジトリでCMSとして作る予定で、tajushinとは保存の契約（RootSnapshot・StorageAdapter・AssetDriver）でつなぐ。
 
 既存サイトのHTMLを、構造化されたCompositionへ移行することも目的に含める。
 
@@ -88,6 +92,9 @@ Editorは、管理画面側のEditor UIと、
 Composition Root単位で読み書きし、
 保存時はrevisionによる楽観ロックで衝突を検出する。
 
+tajushinが持つのは読み書きの契約（StorageAdapter・AssetDriver）と、開発用のlocalStorage版だけ。
+実際の保存先は、CMSか利用者が用意する。
+
 ### Importer
 
 既存HTMLをCompositionへ変換する。
@@ -101,6 +108,8 @@ Composition Root単位で読み書きし、
 Composition Rootを、Organization・Service・Pageなどの階層に配置する。
 
 Compositionの外にある層で、URL・階層上の位置・公開状態を扱う。
+コンテンツの管理にあたるので、tajushinではなくCMS（別のリポジトリ）が担う。
+tajushinはRootのIDだけを知り、階層・URL・公開状態には関わらない。
 
 ## 4. Compositionモデル
 
@@ -329,9 +338,14 @@ tajushinの特徴は、以下の組み合わせにある。
 - Part編集UI
 - Coreへの変更要求
 
-### Storage / Catalog
-- Rootの永続化と版
-- 階層・URL・公開状態
+### Storage（契約）
+- Rootの読み書きの契約
+- revisionによる楽観ロック
+
+### CMS（別のリポジトリ）
+- Rootの永続化と版の履歴
+- 階層・URL・公開状態（Catalog）
+- 認証・権限・公開の流れ
 
 この境界を守ることが、
 フレームワーク非依存性と
@@ -404,6 +418,7 @@ adjust・fillを使うBlock（グリッドなど）は、一から作る段階�
 
 ## 一文で表すtajushin
 
-**tajushinは、既存のRenderer、コンポーネント、
-管理画面を再利用しながら、フレームワークに依存しない
-Compositionとビジュアル編集を後付けできるCMS基盤である。**
+**tajushinは、既存のサイトに後付けするビジュアル編集である。
+既存のRenderer、コンポーネント、管理画面を再利用しながら、
+フレームワークに依存しない画面の構成（Composition）と、その編集を担う。
+コンテンツの管理は、別のリポジトリのCMSが担う。**

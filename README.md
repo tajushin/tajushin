@@ -1,6 +1,14 @@
 # tajushin
 Framework-agnostic visual editing for existing web applications.
 
+**既存のサイトに後付けするビジュアル編集。** サイトの Renderer と CSS をそのまま使い、ページの内容をプレビューの中で直接編集する。
+編集できるのはサイトが型（Definition）で決めたブロックだけで、保存する内容は型に沿った JSON になる。
+バンドラもフレームワークも要らず、既存のページの 1 区画から組み込める（`docs/guide/quick-start.md`）。
+
+tajushin が担うのは、画面の構成（Composition）と編集画面まで。コンテンツの管理（保存先・版の履歴・認証・権限・
+公開の流れ・URL と階層）は持たない。それは別のリポジトリで作る予定の CMS が担い、tajushin とは保存の契約
+（`RootSnapshot`・`StorageAdapter`・`AssetDriver`）でつなぐ。
+
 設計は `DESIGN_PLAN.md`（コンセプト）と `CORE_DESIGN.md`（Core の設計）にある。
 使い方は `docs/`（VitePress）にあり、ビルドしたものをデモの `/docs/`（`npm run dev` なら http://localhost:5173/docs/ ）で読める。
 既存サイトには、`npm run build` で作る配布物（`dist/tajushin/`）を置き、`<script type="module">` と import map で読み込む
