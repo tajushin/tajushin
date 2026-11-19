@@ -178,6 +178,7 @@ fr3: { kind: "boolean", label: "3列目を 1fr にする", default: true, visibl
 Definition に `template: "テンプレートの名前"` を付けると、そのテンプレートでだけ表示する[テンプレートのブロック](/preview/template-blocks)になる。
 そのままではテンプレート固有ブロック（利用者は追加・削除できない）で、`addable: true` も付けると、
 テンプレートが提供する、利用者が追加・削除できるブロックになる。
+テンプレート固有ブロックに `movable: false` を付けると、利用者は動かせなくなる（テンプレートの骨格の並びを保つとき）。
 
 ### 入れ物のブロック（グリッド） {#containers}
 

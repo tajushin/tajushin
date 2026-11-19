@@ -367,9 +367,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     send({ protocol: PROTOCOL, type: "select", key: selectedId, reveal, moves: movesOf(selectedId), insertion });
   }
 
-  /** ブロックを、表示している兄弟の前・後ろへ動かせるか。動かせない Node（ルート・グリッドのマス）は null */
+  /**
+   * ブロックを、表示している兄弟の前・後ろへ動かせるか。動かせない Node（ルート・グリッドのマス・
+   * 動かせないテンプレート固有ブロック（movable: false）とそれを含むブロック）は null
+   */
   function movesOf(id: NodeId | null): BlockMoves {
-    if (id === null || isFillChild(id)) return null;
+    if (id === null || isFillChild(id) || session.canMove(id) !== null) return null;
     const visible = visibleSiblings(id);
     if (!visible || visible.index < 0) return null;
     return { up: visible.index > 0, down: visible.index < visible.siblings.length - 1 };
@@ -760,7 +763,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     }
     if (isTemplate) {
       inspector.append(
-        h("p", { class: "hint note" }, "テンプレート固有ブロックです。設定の変更と移動はできますが、追加・削除はできません。"),
+        h(
+          "p",
+          { class: "hint note" },
+          def.movable === false
+            ? "テンプレート固有ブロックです。設定の変更はできますが、移動・追加・削除はできません。"
+            : "テンプレート固有ブロックです。設定の変更と移動はできますが、追加・削除はできません。",
+        ),
       );
     }
     // 組（group）の props は、組でない props の後ろに、組ごとに見出しを付けてまとめる

@@ -93,7 +93,7 @@ class ApplyError extends Error {
 type Placed = Pick<Node, "type" | "when">;
 
 /** テンプレート固有ブロック（を含む部分木）は、利用者の操作では追加・削除できない */
-function templateBlockError(label: string, action: "追加" | "削除"): string {
+function templateBlockError(label: string, action: "追加" | "削除" | "移動"): string {
   return `テンプレート固有ブロック（${label}）は${action}できません`;
 }
 
@@ -179,6 +179,14 @@ export class Session {
   ancestors(id: NodeId): Node[] {
     const parent = this.#index.get(id)?.parent ?? null;
     return parent === null ? [] : [...this.#lineage(parent)];
+  }
+
+  /**
+   * id の Node を動かせるか。動かせるなら null、動かせなければ理由を返す（Root は変えない）。
+   * ルートと、動かせないテンプレート固有ブロック（movable: false）を含む部分木は動かせない。Editor が ↑↓ を出すかに使う
+   */
+  canMove(id: NodeId): string | null {
+    return this.#refusal(() => this.#rejectImmovable(this.#entry(id)))?.message ?? null;
   }
 
   /**
@@ -434,7 +442,7 @@ export class Session {
 
   #move(op: Extract<Op, { op: "move" }>, changed: Set<NodeId>): Op {
     const entry = this.#entry(op.id);
-    if (entry.parent === null || entry.slot === null) throw new ApplyError("ルートの Node は移動できません");
+    this.#rejectImmovable(entry);
     if (op.after === op.id) throw new ApplyError("自分自身の後ろには移動できません");
     for (const ancestor of this.#lineage(op.parent)) {
       if (ancestor.id === op.id) throw new ApplyError("自分の子孫の中へは移動できません");
@@ -645,6 +653,17 @@ export class Session {
       }
     };
     walk(node);
+  }
+
+  /** ルートと、動かせないテンプレート固有ブロック（movable: false）を含む部分木は動かせない */
+  #rejectImmovable(entry: Entry): asserts entry is Entry & { parent: NodeId; slot: string } {
+    if (entry.parent === null || entry.slot === null) throw new ApplyError("ルートの Node は移動できません");
+    const walk = (node: Node): void => {
+      const def = this.registry.get(node.type);
+      if (def?.movable === false) throw new ApplyError(templateBlockError(def.editor.label, "移動"));
+      for (const children of Object.values(node.slots ?? {})) children.forEach(walk);
+    };
+    walk(entry.node);
   }
 
   /** テンプレート固有ブロック（を含む部分木）は削除できない。追加できないことは #validateSubtree で検査する */

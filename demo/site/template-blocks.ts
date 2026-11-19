@@ -45,12 +45,13 @@ export const noticeCards = defineType({
 });
 // #endregion noticeCards
 
-/** テンプレート（静的HTML）の「ほかの特集」 */
+/** テンプレート（静的HTML）の「ほかの特集」。テンプレートの骨格として、利用者が動かせないようにする（movable: false） */
 export const lpCards = defineType({
   type: "demo:lp-cards",
   version: 1,
   groups: ["block"],
   template: TEMPLATES.lp,
+  movable: false,
   props: {
     title: titleProp("ほかの特集"),
     columns: {

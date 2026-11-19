@@ -190,7 +190,8 @@ export interface Definition {
   ): { set?: { [key: string]: Json }; confirm?: string } | null;
   /**
    * そのテンプレートのブロックにする。値はテンプレートの名前。Resolve でテンプレートを指定したとき、そのテンプレートのものだけを描く。
-   * addable を付けなければテンプレート固有ブロック（テンプレートが置き、利用者は追加・削除できない。props の設定と移動はできる）
+   * addable を付けなければテンプレート固有ブロック（テンプレートが置き、利用者は追加・削除できない。props の設定と移動はできる。
+   * movable: false で移動もできなくなる）
    */
   template?: string;
   /**
@@ -198,6 +199,12 @@ export interface Definition {
    * Editor は、そのテンプレートで開いたときだけパレットに出す
    */
   addable?: boolean;
+  /**
+   * テンプレート固有ブロックを、利用者が動かせるか。false にすると、Session がそのブロック（を含む部分木）の move を拒否し、
+   * Editor は ↑↓ を出さない（テンプレートの骨格の並びを保つ）。ほかのブロックがその前後へ移るのはできる。
+   * 省くと動かせる。テンプレート固有ブロック（template を付け、addable を付けない型）にだけ書ける
+   */
+  movable?: boolean;
 }
 
 /**
@@ -235,6 +242,9 @@ export function defineType<const D extends Definition>(def: D): D {
   }
   if (def.addable && def.template === undefined) {
     throw new Error(`${def.type}: addable は template と一緒に書いてください`);
+  }
+  if (def.movable !== undefined && !isFixedTemplateBlock(def)) {
+    throw new Error(`${def.type}: movable はテンプレート固有ブロック（template を付け、addable を付けない型）に書いてください`);
   }
   if (!Number.isInteger(def.version) || def.version < 1) {
     throw new Error(`${def.type}: version は 1 以上の整数にしてください`);

@@ -355,6 +355,33 @@ describe("テンプレート固有ブロック", () => {
     expect(ids(s)).toEqual(["t", "a", "b"]);
   });
 
+  it("movable: false なら、そのブロックと、それを含むブロックを動かせない。ほかのブロックはその前後へ移れる", () => {
+    const pinned = defineType({ ...cards, type: "test:pinned", movable: false, editor: { label: "骨格" } });
+    const reg = new Registry([page, box, text, pinned]);
+    const n = (type: string, id: string, extra: Partial<Node> = {}) => node(type, id, extra, reg);
+    const s = open([n("test:text", "a"), n("test:pinned", "p"), n("test:box", "x", { slots: { body: [n("test:pinned", "q")] } }), n("test:text", "b")], reg);
+    expect(s.apply({ ops: [{ op: "move", id: "p", parent: "root", slot: "main", after: null }] })).toEqual({
+      ok: false,
+      error: "テンプレート固有ブロック（骨格）は移動できません",
+    });
+    expect(s.apply({ ops: [{ op: "move", id: "x", parent: "root", slot: "main", after: null }] }).ok).toBe(false);
+    expect(s.canMove("p")).toBe("テンプレート固有ブロック（骨格）は移動できません");
+    expect(s.canMove("x")).not.toBeNull();
+    expect(s.canMove("root")).not.toBeNull();
+    expect(s.canMove("a")).toBeNull();
+    // ほかのブロックは、動かせないブロックをまたいで移れる
+    expect(s.apply({ ops: [{ op: "move", id: "b", parent: "root", slot: "main", after: "a" }] }).ok).toBe(true);
+    expect(ids(s)).toEqual(["a", "b", "p", "x"]);
+    // movable を省いた固有ブロックは、今のとおり動かせる
+    expect(openWithCards().canMove("t")).toBeNull();
+  });
+
+  it("movable はテンプレート固有ブロックにだけ書ける", () => {
+    expect(() => defineType({ ...text, type: "t:m", movable: false })).toThrow("movable");
+    expect(() => defineType({ ...cards, type: "t:m", addable: true, movable: false })).toThrow("movable");
+    expect(defineType({ ...cards, type: "t:m", movable: true }).movable).toBe(true);
+  });
+
   it("Resolve は、指定したテンプレートのものだけを描く", () => {
     const s = openWithCards();
     const keys = (template?: string) =>
