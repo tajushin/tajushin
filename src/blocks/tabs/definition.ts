@@ -1,4 +1,5 @@
 import { defineType, type Json } from "../../core/index";
+import { headingLevelProp } from "../shared/choices";
 import { marginProps } from "../shared/margin";
 
 /** タブの数の上限 */
@@ -28,10 +29,7 @@ export const tabs = defineType({
       hint: "タブの数より大きいときは、最後のタブを開きます。編集画面では、タブを押して切り替えます。",
     },
     level: {
-      kind: "enum",
-      label: "見出しのレベル",
-      options: [2, 3, 4, 5, 6].map((n) => ({ value: `h${n}`, label: `H${n}` })),
-      default: "h3",
+      ...headingLevelProp(),
       hint: "タブの文字を見出しとして出すとき（狭い画面で縦に積むときと、JavaScript が動かないとき）のレベルです。",
     },
     narrow: {

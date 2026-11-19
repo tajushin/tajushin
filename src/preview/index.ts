@@ -1,5 +1,5 @@
 import type { ResolvedNode } from "../core/index";
-import { EDITABLE_ATTRIBUTE, VIEW_ATTRIBUTE, VIEW_VALUE_ATTRIBUTE, urlScheme, type Renderer } from "../renderer/index";
+import { EDITABLE_ATTRIBUTE, urlScheme, type Renderer } from "../renderer/index";
 import { CONDITION_ICON, MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, type BlockKind } from "./icons";
 import { UI_ATTRIBUTE, createUiHost, type InlineAnchor, type InlineEditor, type InlineEditorPlugin } from "./inline";
 import {
@@ -138,10 +138,13 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   /** Node のキー → 親のキー（選んだ Node を見えるようにするとき、祖先をたどる） */
   let parents = new Map<string, string>();
   /**
-   * 編集中だけの見え方の状態（タブのどれを開いているかなど）。保存する内容ではないので、親には送らず、ここで持つ。
-   * 描くたびに Renderer に渡す（RenderContext.view）ので、描き直しても保つ
+   * 編集中だけの見え方（RenderContext.view）。親のキー → その親の子のうち、最後に選んだ子のキー。選ぶたびに、選んだ Node の
+   * 祖先をたどって入れる（showPath）。タブは、これで開くパネルを決める（閉じたタブの中を選べば、そのタブが開く）。
+   * 保存する内容ではないので、親には送らず、ここで持つ。描くたびに Renderer に渡すので、描き直しても保つ
    */
   const view = new Map<string, string>();
+  /** 前の描画で、描き方が見え方を読んだ親のキー。ここに無い親の見え方は描いた結果に効かないので、変わっても描き直さない */
+  let viewRead = new Set<string>();
   let ranges = new Map<string, MarkerRange>();
   let selected: string | null = null;
   let hovered: string | null = null;
@@ -179,8 +182,14 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     if (!tree || editing) return;
     const seq = ++renderSeq;
     try {
-      const html = await renderer.renderToString(tree, { mode: "edit", view });
+      // 描き方が読んだ見え方の親を覚えておく（その親の見え方が変わったときだけ描き直す。showPath）
+      const read = new Set<string>();
+      const html = await renderer.renderToString(tree, {
+        mode: "edit",
+        view: { get: (key) => (read.add(key), view.get(key)) },
+      });
       if (seq !== renderSeq || editing) return; // 後から来た描画と、その場での編集を優先する
+      viewRead = read;
       const animate =
         animateNext && (moveAnimation === "always" || (moveAnimation === "auto" && !prefersReducedMotion()));
       animateNext = false;
@@ -197,8 +206,6 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       if (before) animateMoves(before);
       layoutChanged();
       post({ protocol: PROTOCOL, type: "rendered" });
-      // 選んでいる Node が閉じたタブの中にあれば、そのタブに切り替えて描き直す
-      if (showSelected()) requestRender();
     } catch (err) {
       reportError(err);
     }
@@ -445,33 +452,20 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
 
   // ── 編集中だけの見え方（タブの切り替えなど）──
 
-  /** key の Node が描いた、見え方の切り替え（viewSwitch）の要素。中の Node が描いたものは除く */
-  function ownSwitch(key: string): Element | null {
-    if (!ranges.has(key)) return null;
-    for (const element of container.querySelectorAll(`[${VIEW_ATTRIBUTE}]`)) {
-      if (hitTest(element) === key) return element;
-    }
-    return null;
-  }
-
-  /** 切り替えの要素が示す状態にする。変わったら true（描き直す） */
-  function applySwitch(element: Element): boolean {
-    const key = element.getAttribute(VIEW_ATTRIBUTE);
-    const value = element.getAttribute(VIEW_VALUE_ATTRIBUTE);
-    if (key === null || value === null || view.get(key) === value) return false;
-    view.set(key, value);
-    return true;
-  }
-
   /**
-   * 選んでいる Node を見えるようにする。選んだ Node と祖先のうち、描かれていて切り替えを持つもの（タブのパネル）を開く
-   * （パンくずや「元に戻す」で、閉じたタブのパネルやその中のブロックを選んだときなど）。変わったら true（描き直す）
+   * key の Node と祖先を、それぞれの親で最後に選んだ子にする（view）。描き方が読む親（タブ）の見え方が変わったら true（描き直す）。
+   * ほかの親（ページ・枠線など）の見え方も覚えるが、描いた結果には効かないので描き直さない（選ぶたびに描き直さないように）
    */
-  function showSelected(): boolean {
+  function showPath(key: string | null): boolean {
     let changed = false;
-    for (let key = selected; key !== null; key = parents.get(key) ?? null) {
-      const element = ownSwitch(key);
-      if (element && applySwitch(element)) changed = true;
+    for (let child = key; child !== null; ) {
+      const parent = parents.get(child);
+      if (parent === undefined) break;
+      if (view.get(parent) !== child) {
+        view.set(parent, child);
+        if (viewRead.has(parent)) changed = true;
+      }
+      child = parent;
     }
     return changed;
   }
@@ -595,20 +589,13 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       return;
     }
     const key = hitTest(target);
-    // 見え方の切り替え（タブの文字）を押したら、その状態にして描き直す。選ぶのは、押した要素を描いた Node（パネル）
-    const toggle = !editing && target instanceof Element ? target.closest(`[${VIEW_ATTRIBUTE}]`) : null;
-    if (toggle && container.contains(toggle) && applySwitch(toggle)) {
-      // 親の返事を待たずに選んだことにする（描き終えたときに、前に選んでいたブロックのタブへ戻さないように）
-      selected = key;
-      requestRender();
-      post({ protocol: PROTOCOL, type: "select", key });
-      return;
-    }
     // 選択中のブロックの文字をもう一度クリックしたら、その場で編集を始める
     if (key !== null && key === selected && !editing) {
       const element = editableAt(target, key);
       if (element && startEditing(key, element, { x: e.clientX, y: e.clientY })) return;
     }
+    // 閉じたタブの文字（パネル）を押したら、親の返事を待たずにそのタブを開く
+    if (!editing && showPath(key)) requestRender();
     post({ protocol: PROTOCOL, type: "select", key });
   };
   const onPointerDown = (): void => {
@@ -677,8 +664,9 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         blockSlots = message.blockSlots;
         moves = message.moves;
         insertion = message.insertion;
-        nodes = collectNodes(message.tree);
-        parents = collectParents(message.tree);
+        ({ nodes, parents } = collectNodes(message.tree));
+        // 無くなった Node の見え方は捨てる
+        for (const key of view.keys()) if (!nodes.has(key)) view.delete(key);
         templateKeys = [...nodes].flatMap(([key, node]) => (templateTypes.has(node.type) ? [key] : []));
         conditionKeys = [...nodes].flatMap(([key, node]) => (node.when?.length ? [key] : []));
         const inertTypes = new Set(message.inertTypes);
@@ -692,6 +680,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
           break;
         }
         selected = message.selected;
+        showPath(selected); // この後に描き直すので、変わったかは見ない
         if (editing) stopEditing(); // 描き直しもここで頼む
         else requestRender();
         break;
@@ -702,7 +691,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         insertion = message.insertion;
         if (editing && editing.key !== selected) stopEditing();
         if (message.reveal) pendingReveal = message.key;
-        if (!editing && showSelected()) requestRender();
+        if (showPath(selected) && !editing) requestRender();
         updateOverlay();
         break;
     }
@@ -913,29 +902,21 @@ function isOwnUi(e: Event): boolean {
   return e.composedPath().some((target) => target instanceof Element && target.hasAttribute(UI_ATTRIBUTE));
 }
 
-function collectNodes(tree: ResolvedNode): Map<string, ResolvedNode> {
-  const map = new Map<string, ResolvedNode>();
+/** 木の Node（キー → Node）と、親（キー → 親のキー）を、1 回たどって集める */
+function collectNodes(tree: ResolvedNode): { nodes: Map<string, ResolvedNode>; parents: Map<string, string> } {
+  const nodes = new Map<string, ResolvedNode>();
+  const parents = new Map<string, string>();
   const walk = (node: ResolvedNode): void => {
-    map.set(node.key, node);
-    for (const children of Object.values(node.slots)) children.forEach(walk);
-  };
-  walk(tree);
-  return map;
-}
-
-/** Node のキー → 親のキー */
-function collectParents(tree: ResolvedNode): Map<string, string> {
-  const map = new Map<string, string>();
-  const walk = (node: ResolvedNode): void => {
+    nodes.set(node.key, node);
     for (const children of Object.values(node.slots)) {
       for (const child of children) {
-        map.set(child.key, node.key);
+        parents.set(child.key, node.key);
         walk(child);
       }
     }
   };
   walk(tree);
-  return map;
+  return { nodes, parents };
 }
 
 /** 表示条件のあるブロックの印の中身（ブロックの外の札と、選択中の名札の中） */

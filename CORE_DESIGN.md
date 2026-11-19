@@ -441,7 +441,7 @@ interface RenderHandle {
 }
 interface RenderContext {
   mode: "publish" | "edit";
-  view?: ReadonlyMap<string, string>;  // 編集中だけの見え方の状態（Node のキー → 値）。Preview Agent が持つ
+  view?: ReadonlyMap<string, string>;  // 編集中だけの見え方（親のキー → 最後に中を選んだ子のキー）。Preview Agent が持つ
 }
 ```
 
@@ -450,10 +450,11 @@ Renderer が受け取るのは、評価しなかった条件（`ResolvedNode.whe
 
 - Vue / React / Svelte の Adapter は「型名 → コンポーネント」の対応表と、props の受け渡しを提供する。
 - 公開画面と Editor は同じ Renderer を使う。違いは `mode` と、編集モードの `view` だけ。
-- `view` は、保存する内容ではないが、編集画面で切り替えて描き直しても保ちたい状態（タブのどれを開いているかなど）。
-  描き方は切り替える要素に印（`data-tajushin-view`・`data-tajushin-view-value`）を付け、Agent が押されたのを見て状態を変え、描き直す。
-  選んだ Node が描かれていなければ、Agent は祖先の切り替えを使って見えるようにする。状態は親（Editor）に送らず、保存もしない。
-- HTML の Adapter は、描き方に親の Node（`parent`）も渡す。子が親の props や兄弟の中の位置で描き分ける（タブのパネル）ため。
+- `view` は、保存する内容ではないが、編集画面で描き直しても保ちたい見え方（タブのどれを開いているかなど）。
+  Agent が、選ばれた Node の祖先をたどって、親ごとに最後に中を選んだ子を入れる。子を 1 つだけ見せる描き方は、
+  それで見せる子を決める（閉じたタブの中を選べば、そのタブが開く）。親（Editor）には送らず、保存もしない。
+- HTML の Adapter は、描き方に親の Node（`parent`）と、Slot の中の位置（`index`）も渡す。
+  子が親の props や位置で描き分ける（タブのパネル）ため。
 
 ### 9.3 編集モードのマーカー
 

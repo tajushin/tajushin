@@ -18,10 +18,18 @@
   display: none;
 }
 
-.tajushin-tabs--tabbed > .tajushin-tabs__list {
+/*
+ * タブの並び。編集時は、タブの文字とパネルが同じ入れ物に並ぶので、入れ物ごと同じ並べ方にする
+ * （パネルを flex の order で後ろに回し、幅いっぱいにして次の行へ送る。下の「編集時」）
+ */
+.tajushin-tabs--tabbed > .tajushin-tabs__list,
+.tajushin-tabs--edit {
   display: flex;
   flex-wrap: wrap;
   column-gap: 4px;
+}
+
+.tajushin-tabs--tabbed > .tajushin-tabs__list {
   border-bottom: 1px solid var(--tajushin-color-line);
 }
 
@@ -48,13 +56,13 @@ button.tajushin-tabs__tab {
 }
 
 button.tajushin-tabs__tab:focus-visible,
-button.tajushin-tabs__toggle:focus-visible {
+button.tajushin-tabs__toggle:focus-visible,
+.tajushin-tabs__panel:focus-visible {
   outline: 2px solid var(--tajushin-color-accent);
   outline-offset: 2px;
 }
 
 .tajushin-tabs__panel:focus-visible {
-  outline: 2px solid var(--tajushin-color-accent);
   outline-offset: 4px;
 }
 
@@ -81,12 +89,6 @@ button.tajushin-tabs__toggle:focus-visible {
 }
 
 /* 編集時。タブの文字を先に 1 行に並べ、開いているパネルをその下に置く。線はパネルの上に引く（公開時のタブの並びの下の線と同じ位置） */
-.tajushin-tabs--edit {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 4px;
-}
-
 .tajushin-tabs--edit > .tajushin-tabs__panel {
   order: 1;
   flex-basis: 100%;
@@ -204,7 +206,10 @@ button.tajushin-tabs__toggle:focus-visible {
   background: currentColor;
 }
 
-/* 編集時の狭い画面の「縦に積む」。タブの文字を見出しのボタンと同じ見た目にし、開いているパネルをその下に置く */
+/*
+ * 編集時の狭い画面の「縦に積む」。タブの文字を見出しのボタン（.tajushin-tabs__heading・__toggle）と同じ見た目にし、
+ * 開いているパネルをその下に置く。@media の中なので、見出しのボタンのルールとは別に書く（値は揃える）
+ */
 @media (max-width: 600px) {
   .tajushin-tabs--stack.tajushin-tabs--edit {
     display: block;

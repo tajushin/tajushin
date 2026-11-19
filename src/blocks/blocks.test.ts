@@ -214,20 +214,23 @@ describe("タブ", () => {
     const out = await renderPage([node], edit);
     expect(out).toContain("<p>A</p>");
     expect(out).not.toContain("<p>B</p>");
-    // タブの文字はパネルのマーカーの中にある（パネルの props として編集する）
+    // タブの文字はパネルのマーカーの中にある（パネルの props として編集する。押すとパネルが選ばれる）
     expect(out).toContain(
-      `<!--tj:${p2!.id}--><span class="tajushin-tabs__tab" data-tajushin-view="${node.id}" data-tajushin-view-value="1"><span class="tajushin-tabs__title" data-tj-prop="title" data-tajushin-placeholder="タブ 2">料金</span>`,
+      `<!--tj:${p2!.id}--><span class="tajushin-tabs__tab"><span class="tajushin-tabs__title" data-tj-prop="title" data-tajushin-placeholder="タブ 2">料金</span>`,
     );
     expect(out).toContain(`<!--tj:${p1!.id}--><span class="tajushin-tabs__tab tajushin-tabs__tab--selected"`);
   });
 
-  it("編集時は、Preview Agent が持つ見え方の状態（RenderContext.view）のタブを開く", async () => {
+  it("編集時は、Preview Agent が持つ見え方（RenderContext.view。最後に中を選んだパネル）のタブを開く", async () => {
     const node = tabsOf(["概要", "料金"], ["A", null]);
-    const out = await renderPage([node], { mode: "edit", view: new Map([[node.id, "1"]]) });
+    const view = new Map([[node.id, node.slots!.panels![1]!.id]]);
+    const out = await renderPage([node], { mode: "edit", view });
+    // 無くなったパネルを指していれば、初めに開くタブ
+    expect(await renderPage([node], { mode: "edit", view: new Map([[node.id, "gone"]]) })).toContain("<p>A</p>");
     expect(out).not.toContain("<p>A</p>");
     expect(out).toContain('<p class="tajushin-tabs__empty">中身なし</p>');
     // 公開時は見え方の状態を使わない
-    expect(await renderPage([node], { mode: "publish", view: new Map([[node.id, "1"]]) })).toContain('data-tajushin-initial="0"');
+    expect(await renderPage([node], { mode: "publish", view })).toContain('data-tajushin-initial="0"');
   });
 
   it("タブの数を減らすと、後ろのパネルが中身ごと消える（Editor が確かめるための dropped に入る）", () => {

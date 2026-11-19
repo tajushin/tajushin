@@ -1,4 +1,5 @@
 import { defineType } from "../../core/index";
+import { alignProp } from "../shared/choices";
 import { marginProps } from "../shared/margin";
 
 /** 画像。キャプションはプレビューで直接編集する */
@@ -13,16 +14,7 @@ export const image = defineType({
     // 本文の幅に対する %（の上限）。画面の幅が変わっても同じ比率で収まる。元の画像より大きくはしない
     width: { kind: "number", label: "横幅", default: 100, min: 10, max: 100, step: 5, unit: "%", slider: true },
     // 本文の幅より狭いときに、どちらに寄せるか
-    align: {
-      kind: "enum",
-      label: "配置",
-      options: [
-        { value: "left", label: "左" },
-        { value: "center", label: "中央" },
-        { value: "right", label: "右" },
-      ],
-      default: "left",
-    },
+    align: alignProp(),
     // 改行・太字・斜体・色・背景色を持てる HTML（リンクは無い）
     caption: { kind: "richText", format: "html-inline", label: "キャプション", default: "" },
     ...marginProps(),

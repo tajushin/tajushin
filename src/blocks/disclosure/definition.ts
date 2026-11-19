@@ -1,4 +1,5 @@
 import { defineType } from "../../core/index";
+import { headingLevelProp } from "../shared/choices";
 import { marginProps } from "../shared/margin";
 
 /**
@@ -12,12 +13,7 @@ export const disclosure = defineType({
   props: {
     // 改行・太字・斜体・色・背景色を持てる HTML（リンクは無い。ボタンの中に置くため）。プレビューで直接編集する
     title: { kind: "richText", format: "html-inline", label: "見出し", default: "見出し" },
-    level: {
-      kind: "enum",
-      label: "見出しのレベル",
-      options: [2, 3, 4, 5, 6].map((n) => ({ value: `h${n}`, label: `H${n}` })),
-      default: "h3",
-    },
+    level: headingLevelProp(),
     initial: {
       kind: "enum",
       label: "公開ページでの初めの状態",

@@ -1,5 +1,6 @@
 import type { Definition } from "../../core/index";
 import { HTML_INLINE_FORMAT, html, rawHtml, type HtmlComponent, type SafeHtml } from "../../renderer/index";
+import { headingTag } from "../shared/choices";
 import { blockComponent, region, type CommonRegions, type Region } from "../shared/component";
 import { editable, propSpecs, richText, valid } from "../shared/props";
 import { disclosure } from "./definition";
@@ -12,8 +13,6 @@ export interface DisclosureRegions extends CommonRegions {
   /** 中身。base は中のブロックを描いた HTML（編集時、中身が空なら「中身なし」の目印） */
   content?: Region;
 }
-
-const TAGS = new Set(["h2", "h3", "h4", "h5", "h6"]);
 
 /**
  *   <div class="tajushin-disclosure">
@@ -31,8 +30,7 @@ export function disclosureComponent(def: Definition = disclosure, regions: Discl
     def,
     (args) => {
       const { node, props, slots, ctx } = args;
-      const level = valid(specs.level, props.level);
-      const tag = TAGS.has(level) ? level : "h3";
+      const tag = headingTag(valid(specs.level, props.level));
       const value = richText(props.title, HTML_INLINE_FORMAT, ctx);
       const icon = region(regions.icon, args, html`<span class="tajushin-disclosure__icon" aria-hidden="true"></span>`);
       // 中身。外側（panel）の grid-template-rows を 0fr ↔ 1fr で切り替え、内側（inner）を overflow: hidden で切り取る
