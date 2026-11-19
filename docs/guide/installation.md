@@ -33,7 +33,7 @@ dist/
     tajushin-richtext.min.js   プレビューでのその場の編集（richtext。ProseMirror を含む）
     tajushin.css               基本ブロックセットの CSS
     types/                     型（.d.ts）。TypeScript で使うときに読む（TypeScript で使う）
-    package.json               サーバ（Node）や TypeScript から読むときに使う（npm install で入れる）
+    package.json               サーバ（Node）や TypeScript から読むときに使う（npm install で入れる）。版と、作ったコミットも入る
     LICENSE・THIRD_PARTY_LICENSES.md
                                tajushin と、中に含めた ProseMirror などのライセンス
   index.html・site/・templates/ ほか
@@ -48,6 +48,9 @@ JS は役割ごとの 4 つの ES モジュールで、圧縮してある（`.ma
 ### 2. サイトに置く
 
 `dist/tajushin/` の中身を、版（`dist/tajushin/package.json` の `version`）ごとのフォルダに、構成を変えずに写す。
+写した配布物がどの版かは `package.json` の `version` で、どのコミットから作ったかは `build.commit` で分かる。
+JS・CSS の先頭のコメント（`/*! tajushin 0.1.0 (15c837661f6c) | MIT License */`）にも入っている。
+コミットに `-dirty` が付いていたら（`build.dirty` が `true`）、コミットしていない変更を含んで作ったもの。
 このドキュメントの例では `/tajushin/0.1.0/` に置いている。
 
 ::: warning 版ごとのフォルダに置き、URL にクエリを付けない

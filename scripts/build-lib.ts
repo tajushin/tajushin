@@ -18,6 +18,8 @@ import { CSS_FILES, PACKAGE_DIR, PACKAGE_FILES, ROOT, type PackageFile } from ".
 //   （SSR）ときは npm install dist/tajushin でこれを入れ、ブラウザと同じ名前で読む
 // - LICENSE と、中に含めたパッケージのライセンスを置く（MIT は写しに表示を含めることを求める）
 // - 型（.d.ts）を types/ に置き、package.json の exports の types から import する名前ごとに指す（tsconfig.types.json）
+// - 版（ルートの package.json の version）と、作ったコミットを入れる（package.json の version・build と、各ファイルの先頭のコメント）。
+//   写した配布物がどの版・どのコミットのものかを、写した先で分かるようにする
 //
 // 最後に割り当てが守られているかを検査し、崩れていれば失敗にする（どれも、崩れても動いて見えるもの）:
 // - どのソースも 1 つのファイルにだけ入っている（2 つに写しが入ると、クラスが二重になる）
@@ -51,6 +53,25 @@ interface BuiltFile {
 }
 
 const rootPackage = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { name: string; version: string };
+
+/**
+ * 配布物を作ったコミット。dirty は、作業ツリーにコミットしていない変更があったか（追跡していないファイルは見ない）。
+ * git が無い・リポジトリでない（展開したアーカイブで作った）ときは null
+ */
+function buildCommit(): { commit: string; dirty: boolean } | null {
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  try {
+    return { commit: git("rev-parse", "HEAD"), dirty: git("status", "--porcelain", "--untracked-files=no") !== "" };
+  } catch {
+    return null;
+  }
+}
+
+const builtFrom = buildCommit();
+/** 各ファイル（JS・CSS）の先頭に入れるコメント。圧縮しても残る形（/*!）にする */
+const banner = `/*! ${rootPackage.name} ${rootPackage.version}${
+  builtFrom ? ` (${builtFrom.commit.slice(0, 12)}${builtFrom.dirty ? "-dirty" : ""})` : ""
+} | MIT License */`;
 
 /** 前に並べたファイルに入ったソース → そのファイル */
 const ownerOf = new Map<string, string>();
@@ -104,6 +125,7 @@ async function buildFile(file: PackageFile): Promise<BuiltFile> {
           handler(level, log);
         },
         output: {
+          postBanner: banner, // 圧縮の後に入れる（banner は圧縮で落ちる）
           minify: true,
           paths: Object.fromEntries(PACKAGE_FILES.map((f) => [`${EXTERNAL_PREFIX}${f.file}`, `./${f.file}`])),
         },
@@ -181,6 +203,8 @@ function packageJson(): string {
     private: true, // npm にはまだ公開しない（dist/tajushin/ で npm publish してしまわないように）
     type: "module",
     exports,
+    // 作ったコミット。dirty が true なら、コミットしていない変更を含む
+    ...(builtFrom ? { build: builtFrom } : {}),
   };
   return `${JSON.stringify(pkg, null, 2)}\n`;
 }
@@ -197,7 +221,7 @@ const errors = checkLayout(built);
 if (errors.length) throw new Error(`配布物の割り当てが崩れている:\n- ${errors.join("\n- ")}`);
 
 for (const [name, file] of Object.entries(CSS_FILES)) {
-  await writeFile(join(outDir, file), bundle({ filename: sourceOf(name), minify: true }).code);
+  await writeFile(join(outDir, file), `${banner}\n${bundle({ filename: sourceOf(name), minify: true }).code}`);
 }
 /** tsc を動かす（リポジトリの typescript を、いま動いている Node で） */
 function tsc(...args: string[]): void {

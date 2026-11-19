@@ -54,6 +54,16 @@ npm run dev      # http://localhost:5173/
 | `npm run docs:dev` | 使い方のドキュメント（VitePress）の開発サーバ |
 | `npm run docs:build` | ドキュメントを `demo/public/docs/` にビルドする（デモの `/docs/` で読める）。`dev`・`build` が自動で実行する |
 
+### 版
+
+配布物の版は、ルートの `package.json` の `version`。配布物の `package.json` の `version` と、各ファイル（JS・CSS）の
+先頭のコメント（`/*! tajushin 0.1.0 (コミット) | MIT License */`）に入る。作ったコミットも、配布物の `package.json` の
+`build`（`commit`・`dirty`）と先頭のコメントに入る。コミットしていない変更を含んで作ると `dirty` が `true` になり、
+コメントのコミットに `-dirty` が付くので、配る配布物はコミットしてから作る。
+
+0.x の間は、公開 API（import する名前・その形・保存の形式）を変えたら 2 桁目を、直しだけなら 3 桁目を上げる。
+上げたら `npm run build` で作り直す。
+
 ### HMR
 
 - `demo/site/renderer.ts`（サイトの Renderer）と、そこから読み込む描き方（`src/blocks/*/html.ts`・
