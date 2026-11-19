@@ -49,7 +49,7 @@ npm run dev      # http://localhost:5173/
 | `npm run typecheck` | 型検査。Core が DOM に依存していないことも `tsconfig.core.json` で検査する |
 | `npm test` | 単体テスト（Vitest） |
 | `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを import map で読むバンドラ無しのデモを作る（ドキュメントも `dist/docs/` に入る） |
-| `npm run build:lib` | 配布物（`dist/tajushin/`）だけを作る。バンドラを使わないサイトが `<script type="module">` と import map で読む、役割ごとの 4 つの ES モジュール（runtime・client・editor・richtext）と CSS |
+| `npm run build:lib` | 配布物（`dist/tajushin/`）だけを作る。バンドラを使わないサイトが `<script type="module">` と import map で読む、役割ごとの 4 つの ES モジュール（runtime・client・editor・richtext）と CSS、型（`types/`） |
 | `npm run preview` | `npm run build` で作った `dist/` を http://localhost:4173/ で配信する |
 | `npm run docs:dev` | 使い方のドキュメント（VitePress）の開発サーバ |
 | `npm run docs:build` | ドキュメントを `demo/public/docs/` にビルドする（デモの `/docs/` で読める）。`dev`・`build` が自動で実行する |
@@ -79,7 +79,9 @@ src/            tajushin 本体（"tajushin/<名前>" で import する）
     client.ts   "tajushin/blocks/client" 公開ページの動き（ディスクロージャーの開閉）
     blocks.css  "tajushin/blocks/blocks.css"
 docs/           使い方のドキュメント（VitePress の default テーマ）
-scripts/build-lib.ts  配布物（dist/tajushin/）のビルド。役割ごとの ES モジュールと、まとめた CSS。割り当てが崩れたら失敗する
+scripts/build-lib.ts  配布物（dist/tajushin/）のビルド。役割ごとの ES モジュールと、まとめた CSS と、型。割り当てが崩れたら失敗する
+scripts/package-types-check.ts  配布物の型の検査。配布物だけを置いたプロジェクトで、import する名前ごとに型が付くか
+tsconfig.types.json  配布物の型（dist/tajushin/types/）を書き出す設定
 scripts/package-layout.ts  配布物のファイル（ビルドする順）と、そこに入る入口・読んでよいファイル
 scripts/build-demo.ts  デモを、配布物を import map で読むバンドラ無しの静的サイトにして dist/ に出す
 demo/           「既存サイト」役のデモ

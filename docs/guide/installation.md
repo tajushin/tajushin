@@ -32,7 +32,8 @@ dist/
     tajushin-editor.min.js     編集画面と Preview Agent（editor・preview）
     tajushin-richtext.min.js   プレビューでのその場の編集（richtext。ProseMirror を含む）
     tajushin.css               基本ブロックセットの CSS
-    package.json               サーバ（Node）から読むときに使う（npm install で入れる）
+    types/                     型（.d.ts）。TypeScript で使うときに読む（TypeScript で使う）
+    package.json               サーバ（Node）や TypeScript から読むときに使う（npm install で入れる）
     LICENSE・THIRD_PARTY_LICENSES.md
                                tajushin と、中に含めた ProseMirror などのライセンス
   index.html・site/・templates/ ほか
@@ -146,6 +147,41 @@ npm install <tajushin のリポジトリ>/dist/tajushin
 フォルダを指すと、`node_modules/tajushin` はそのフォルダへのリンクになる。サーバへ配るときは、`dist/tajushin` で
 `npm pack` して作った `.tgz` を `npm install` してもよい。サイトの Definition と Renderer は、ブラウザと同じファイルを
 サーバでも読める。書き方は[サーバで描く](/guide/setup#サーバで描く)。
+
+## TypeScript で使う
+
+配布物には型（`types/` の `.d.ts`）が入っている。配布物の `package.json` の `exports` が、import する名前ごとに型を指すので、
+配布物をパッケージとして入れれば、`import { Registry } from "tajushin/core"` と書くだけで型が付く。
+`tsconfig.json` の `moduleResolution` は、`Bundler`（Vite のひな形の既定）でも `NodeNext` でもよい。
+
+```sh
+npm install <tajushin のリポジトリ>/dist/tajushin
+```
+
+配布物をサイトのリポジトリに写して使う（`vendor/tajushin/` など）ときも、サイトの `package.json` の `dependencies` に
+`"tajushin": "file:./vendor/tajushin"` と書いて `npm install` すれば、同じように読める（バンドラの alias も要らない）。
+
+バンドラの alias で読むまま型だけを付けるなら、`tsconfig.json` の `paths` で型を指す。`tajushin/blocks/html`・
+`tajushin/blocks/client` はフォルダの中のファイルなので、別に書く（ほかの名前より先に当たる）。
+
+```json
+{
+  "compilerOptions": {
+    "paths": {
+      "tajushin/*": ["./vendor/tajushin/types/*/index.d.ts"],
+      "tajushin/blocks/html": ["./vendor/tajushin/types/blocks/html.d.ts"],
+      "tajushin/blocks/client": ["./vendor/tajushin/types/blocks/client.d.ts"]
+    }
+  }
+}
+```
+
+`tajushin/richtext` の型は ProseMirror の型を参照する。`tajushin/richtext` を使うなら、ProseMirror のパッケージ
+（`prosemirror-model`・`prosemirror-state`・`prosemirror-view`）も開発用に入れるか、`skipLibCheck: true`
+（Vite のひな形の既定）にする。ほかの名前の型は、ほかのパッケージの型を参照しない。
+
+`npm run build:lib` は、配布物だけを置いたプロジェクト（`Bundler` と `NodeNext`）で、import する名前ごとに型が付くかを確かめる
+（`scripts/package-types-check.ts`）。型が付かなければ、ビルドが失敗する。
 
 ## コード例の読み方
 

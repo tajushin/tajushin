@@ -1,0 +1,16 @@
+{
+  // 配布物の型（dist/tajushin/types/）を書き出す。npm run build:lib（scripts/build-lib.ts）が使う。
+  // src/ と同じ並びで .d.ts を置き、配布物の package.json の exports の types から、import する名前ごとに指す
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "src",
+    "outDir": "dist/tajushin/types",
+    // CSS の ?inline の import（編集画面）を読むためだけに Vite の型を使う。node の型は使わない（配布物の型が参照しないように）
+    "types": ["vite/client"]
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
+}

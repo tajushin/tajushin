@@ -1,6 +1,8 @@
-import { readFileSync } from "node:fs";
-import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
 import { bundle } from "lightningcss";
 import { build, parseSync, type Plugin, type Rolldown } from "vite";
 import { tajushinAliases } from "../vite.config.ts";
@@ -15,12 +17,14 @@ import { CSS_FILES, PACKAGE_DIR, PACKAGE_FILES, ROOT, type PackageFile } from ".
 // - package.json の exports は import map と同じ名前にする。Node は import map を読まないので、サーバで描く
 //   （SSR）ときは npm install dist/tajushin でこれを入れ、ブラウザと同じ名前で読む
 // - LICENSE と、中に含めたパッケージのライセンスを置く（MIT は写しに表示を含めることを求める）
+// - 型（.d.ts）を types/ に置き、package.json の exports の types から import する名前ごとに指す（tsconfig.types.json）
 //
 // 最後に割り当てが守られているかを検査し、崩れていれば失敗にする（どれも、崩れても動いて見えるもの）:
 // - どのソースも 1 つのファイルにだけ入っている（2 つに写しが入ると、クラスが二重になる）
 // - import するのは許したファイルだけで、import する名前はそのファイルが export している
 // - Rolldown の警告が無い（入口を export * でまとめたとき、ぶつかった名前は警告を出して消える）
 // - process.env が残っていない（ブラウザには無い）
+// - 配布物だけを置いた、リポジトリの外のプロジェクトで、import する名前ごとに型が付く（scripts/package-types-check.ts）
 
 const outDir = join(ROOT, "dist", PACKAGE_DIR);
 /** 入口のモジュール（ファイルごとに、そのファイルの入口を export * でまとめたもの）を書く場所 */
@@ -63,6 +67,11 @@ const layoutPlugin: Plugin = {
     return owner ? { id: `${EXTERNAL_PREFIX}${owner}`, external: true } : resolved;
   },
 };
+
+/** import する名前の型（.d.ts）の、配布物の中の場所（"./types/core/index.d.ts" など）。ソースと同じ並びに書き出す */
+function typesOf(name: string): string {
+  return `./types/${relative(join(ROOT, "src"), sourceOf(`tajushin/${name}`)).replace(/\.ts$/, "")}.d.ts`;
+}
 
 /** import する名前のソース（vite.config.ts の tajushinAliases で解決する） */
 function sourceOf(name: string): string {
@@ -160,7 +169,7 @@ function thirdPartyLicenses(built: BuiltFile[]): string {
 
 function packageJson(): string {
   const exports = Object.fromEntries([
-    ...PACKAGE_FILES.flatMap(({ file, names }) => names.map((name) => [`./${name}`, `./${file}`])),
+    ...PACKAGE_FILES.flatMap(({ file, names }) => names.map((name) => [`./${name}`, { types: typesOf(name), default: `./${file}` }])),
     ...Object.entries(CSS_FILES).flatMap(([name, file]) => [[`./${file}`, `./${file}`], [name.replace(/^tajushin\//, "./"), `./${file}`]]),
     ["./package.json", "./package.json"],
   ]);
@@ -190,8 +199,75 @@ if (errors.length) throw new Error(`配布物の割り当てが崩れている:\
 for (const [name, file] of Object.entries(CSS_FILES)) {
   await writeFile(join(outDir, file), bundle({ filename: sourceOf(name), minify: true }).code);
 }
+/** tsc を動かす（リポジトリの typescript を、いま動いている Node で） */
+function tsc(...args: string[]): void {
+  execFileSync(process.execPath, [join(ROOT, "node_modules", "typescript", "bin", "tsc"), ...args], { stdio: "inherit" });
+}
+
+/** 型（.d.ts）の相対 import の指す先（"../core/index"） */
+const RELATIVE_SPECIFIER = /(\bfrom\s*|\bimport\()"(\.{1,2}\/[^"]+)"/g;
+
+/**
+ * 書き出した型の相対 import に .js を付ける（"../core/index" → "../core/index.js"）。moduleResolution が NodeNext の
+ * プロジェクトは、拡張子の無い相対 import を引けないため（Bundler は .js 付きも引ける）。指す先の .d.ts が無ければ失敗にする
+ */
+async function addTypeExtensions(): Promise<void> {
+  const typesDir = join(outDir, "types");
+  for (const file of await readdir(typesDir, { recursive: true })) {
+    if (!file.endsWith(".d.ts")) continue;
+    const path = join(typesDir, file);
+    const source = await readFile(path, "utf8");
+    const rewritten = source.replace(RELATIVE_SPECIFIER, (_, head: string, specifier: string) => {
+      if (!existsSync(join(dirname(path), `${specifier}.d.ts`))) {
+        throw new Error(`types/${file}: "${specifier}" の型が無い（相対 import はファイルを指す。フォルダは指さない）`);
+      }
+      return `${head}"${specifier}.js"`;
+    });
+    if (rewritten !== source) await writeFile(path, rewritten);
+  }
+}
+
+/**
+ * 配布物だけを node_modules/tajushin に置いた、リポジトリの外（一時フォルダ）のプロジェクトで型検査する。
+ * moduleResolution の Bundler（Vite など）と NodeNext（サーバの TypeScript）の両方で確かめる。
+ * リポジトリの node_modules が見えないので、配布物の型が node・Vite の型やソースを指していれば失敗する。
+ * richtext の型は ProseMirror の型を参照するので、それだけはリポジトリの node_modules から読ませる
+ */
+async function checkTypes(): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), "tajushin-types-"));
+  try {
+    await cp(outDir, join(dir, "node_modules", PACKAGE_DIR), { recursive: true });
+    await copyFile(join(ROOT, "scripts", "package-types-check.ts"), join(dir, "check.ts"));
+    await writeFile(join(dir, "package.json"), `${JSON.stringify({ type: "module" })}\n`);
+    for (const resolution of ["Bundler", "NodeNext"]) {
+      const tsconfig = {
+        compilerOptions: {
+          strict: true,
+          noEmit: true,
+          target: "ES2022",
+          module: resolution === "Bundler" ? "ESNext" : "NodeNext",
+          moduleResolution: resolution,
+          lib: ["ES2023", "DOM", "DOM.Iterable"],
+          types: [],
+          skipLibCheck: false,
+          // NodeNext はパッケージのフォルダを指しても型を引かないので、型のファイルを指す（どのパッケージも dist/index.d.ts）
+          paths: { "prosemirror-*": [join(ROOT, "node_modules", "prosemirror-*", "dist", "index.d.ts")] },
+        },
+        files: ["check.ts"],
+      };
+      await writeFile(join(dir, "tsconfig.json"), JSON.stringify(tsconfig, null, 2));
+      tsc("-p", join(dir, "tsconfig.json"));
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+tsc("-p", join(ROOT, "tsconfig.types.json"));
+await addTypeExtensions();
 await writeFile(join(outDir, "package.json"), packageJson());
 await copyFile(join(ROOT, "LICENSE"), join(outDir, "LICENSE"));
 await writeFile(join(outDir, "THIRD_PARTY_LICENSES.md"), thirdPartyLicenses(built));
+await checkTypes();
 
 console.log(`配布物を dist/${PACKAGE_DIR}/ に出した（${[...PACKAGE_FILES.map((f) => f.file), ...Object.values(CSS_FILES)].join("・")}）`);
