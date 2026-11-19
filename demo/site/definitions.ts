@@ -20,6 +20,6 @@ export const page = defineType({
 });
 
 /** サイトのカスタムブロックセット（基本ブロックの派生）。パレットでは、基本ブロックセットより上に出す（mountEditor の blockSets） */
-export const siteBlockSet: BlockSet = { name: "demo:site", label: "サンプルサイトのブロック", blocks: [accentHeading, callout] };
+export const siteBlockSet: BlockSet = { name: "demo:site", label: "サイトのブロック", blocks: [accentHeading, callout] };
 
 export const registry = new Registry([page, ...siteBlockSet.blocks, ...basicBlocks, ...templateBlocks, ...templateProvidedBlocks]);

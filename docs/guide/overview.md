@@ -134,7 +134,7 @@ Editor とプレビューは postMessage だけでやり取りする。プレビ
 
 ## このドキュメントの読み方
 
-1. [デモを動かす](/guide/demo)（tajushin を後付けしたサンプルサイトで、編集画面を触る）
+1. [デモを動かす](/guide/demo)（tajushin を後付けしたデモサイトで、編集画面を触る）
 2. [インストール](/guide/installation)・[クイックスタート](/guide/quick-start)（最小の組み込み）
 3. [組み込み](/guide/setup)（Definition・Renderer・保存先・公開ページで描く・編集画面を開く）
 4. [編集画面](/guide/editor)（画面の構成・[操作](/guide/editing)・プレビューの読み込み方）

@@ -13,7 +13,7 @@ export function createHomeSeed(registry: Registry): Node {
     registry.createNode("demo:accent-heading", { text: "既存のサイトに、あとから編集を", eyebrow: "SAMPLE SITE", level: "h1" }),
     textOf(
       registry,
-      "<p>このサンプルサイトは、<strong><span class=\"tajushin-highlight-marker tajushin-highlight-bold\">tajushin</span></strong> を後付けした「既存のサイト」です。" +
+      "<p>このデモサイトは、<strong><span class=\"tajushin-highlight-marker tajushin-highlight-bold\">tajushin</span></strong> を後付けした「既存のサイト」です。" +
         "右上の「このページを編集」から、このページの内容をその場で変えられます。</p>",
     ),
     frameOf(registry, "demo:callout", "このページのブロック", [

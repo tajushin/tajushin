@@ -79,7 +79,7 @@ async function buildCampaignTemplate(): Promise<string> {
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <title>キャンペーン — サンプルサイト</title>
+    <title>キャンペーン — デモサイト</title>
     <style>
       .campaign { padding: 16px 24px; background: hsl(${hue} 70% 92%); border-bottom: 4px solid hsl(${hue} 60% 45%); }
       .campaign strong { color: hsl(${hue} 60% 30%); }

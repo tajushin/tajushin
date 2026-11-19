@@ -42,7 +42,7 @@ await mountEditor({
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <title>お知らせ — サンプルサイト</title>
+    <title>お知らせ — デモサイト</title>
     <!-- サイトの CSS と、Preview Agent の入口を自分で読み込む -->
     <link rel="stylesheet" href="/site/site.css" />
     <script type="module" src="/site/preview-entry.ts"></script>
@@ -53,7 +53,7 @@ await mountEditor({
   </head>
   <body>
     <header class="notice-header">
-      <h1>サンプルサイトからのお知らせ</h1>
+      <h1>デモサイトからのお知らせ</h1>
     </header>
     <!-- 中身を描く場所 -->
     <article class="notice-body" data-tajushin-root></article>
