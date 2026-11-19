@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>テンプレート — サンプルサイト</title>
+    <link rel="stylesheet" href="/site/site.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <p class="site-title"><a class="site-title-link" href="./"><span class="site-title-brand">tajushin</span>サンプルサイト</a></p>
+      <nav class="site-nav">
+        <a href="./">ホーム</a>
+        <a href="blocks.html">基本ブロック</a>
+        <a href="layouts.html" aria-current="page">テンプレート</a>
+      </nav>
+      <div class="edit-buttons" id="tajushin-edit" data-demo-control>
+        <a class="header-link" href="/docs/">ドキュメント</a>
+        <button type="button" class="reset-button" id="reset-demo">初期の内容に戻す</button>
+        <!-- このページの内容は、下のテンプレートごとのボタンで編集する。ほかのページと並びを揃えるため、ボタンは残して押せなくする -->
+        <button type="button" class="edit-button" data-preview="page" disabled title="このページは、下のテンプレートごとのボタンで編集します">このページを編集</button>
+      </div>
+    </header>
+
+    <!--
+      テンプレートの解説と、テンプレートごとに編集画面を開くボタン。サイトの HTML で、tajushin の内容ではない（編集できない）。
+      テンプレートは、mountEditor の preview（何を読み込むか）と template（テンプレートの名前）で渡す
+    -->
+    <section class="content layouts" aria-labelledby="layouts-title">
+      <h1 id="layouts-title">テンプレートで編集する</h1>
+      <p>
+        同じ内容を、別のページの<strong>テンプレート</strong>（ヘッダーや枠などの、ページの骨格）に入れて編集できます。
+        お知らせ・特集・キャンペーンのように、骨格の違うページに同じ内容を載せるときに使います。
+      </p>
+      <p>
+        どのテンプレートで開いても、編集して保存するのは同じ内容で、保存したものは下の「保存した内容」に出ます。
+        テンプレートによっては、そのテンプレートにだけあるブロック（本文の途中のカードなど）が加わります。
+      </p>
+      <ul class="layout-list" data-demo-control>
+        <li class="layout-item">
+          <div class="layout-text">
+            <h2>お知らせのテンプレート</h2>
+            <p>「NOTICE」の見出しと、中央の白い枠を持つテンプレートです。本文の途中に「ほかのお知らせ」のカードが加わり、パレットに「お知らせの帯」が増えます。</p>
+            <p class="layout-how">読み込み方: テンプレートのページ（<code>/templates/notice.html</code>）を URL で読み込む</p>
+          </div>
+          <button type="button" class="edit-button" data-preview="url">お知らせのテンプレートで編集</button>
+        </li>
+        <li class="layout-item">
+          <div class="layout-text">
+            <h2>特集のテンプレート</h2>
+            <p>上に特集の帯を持つテンプレートです。本文の途中に「ほかの特集」のカードが加わります。このカードはテンプレートの骨格なので、動かせません。</p>
+            <p class="layout-how">読み込み方: このページの <code>&lt;template&gt;</code> の HTML を渡す</p>
+          </div>
+          <button type="button" class="edit-button" data-preview="static">特集のテンプレートで編集</button>
+        </li>
+        <li class="layout-item">
+          <div class="layout-text">
+            <h2>キャンペーンのテンプレート</h2>
+            <p>開いた月で色の変わる帯を持つテンプレートです。本文の途中に「キャンペーン対象の商品」のカードが加わります。</p>
+            <p class="layout-how">読み込み方: 開くときに JavaScript で HTML を作る</p>
+          </div>
+          <button type="button" class="edit-button" data-preview="dynamic">キャンペーンのテンプレートで編集</button>
+        </li>
+      </ul>
+      <div class="layouts-sample-head">
+        <h2>保存した内容</h2>
+        <p>テンプレートで編集して保存すると、ここに反映されます。テンプレートごとのカードは、そのテンプレートで開いたときだけ出るので、ここには出ません。</p>
+      </div>
+    </section>
+
+    <!-- tajushin が描く場所。data-root は、このページの内容を保存する単位（Root）の名前 -->
+    <main class="content layouts-sample" id="content" data-root="layouts"></main>
+
+    <!--
+      静的な HTML で渡すテンプレート。中身を描く場所に data-tajushin-root を付ける。
+      サイトの CSS と Preview Agent の入口は、ビルドでファイル名が変わるので Editor に足してもらう
+    -->
+    <template id="tajushin-template">
+      <style>
+        .lp-hero {
+          padding: 48px 24px;
+          background: linear-gradient(135deg, #1d2433, #3b4a6b);
+          color: #fff;
+          text-align: center;
+        }
+        .lp-hero p {
+          margin: 0;
+          font-size: 28px;
+          font-weight: 700;
+        }
+        .lp-hero small {
+          opacity: 0.7;
+        }
+      </style>
+      <section class="lp-hero">
+        <p>特集ページ</p>
+        <small>特集のテンプレート（静的HTML）: layouts.html の &lt;template id="tajushin-template"&gt;</small>
+      </section>
+      <main class="content" data-tajushin-root></main>
+    </template>
+
+    <!-- tajushin の Editor を置く場所 -->
+    <div id="tajushin-editor"></div>
+
+    <script type="module" src="./site/main.ts"></script>
+  </body>
+</html>

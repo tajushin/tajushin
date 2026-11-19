@@ -4,7 +4,7 @@
 プレビュー iframe に読み込む。サイトの CSS と Preview Agent の入口は、`stylesheets`・`scripts` で URL を渡し、
 Editor に HTML の `<head>` へ足してもらう。
 
-デモでは「編集: テンプレート（静的HTML）」のボタンがこの方式で、`demo/index.html` の
+デモでは、テンプレートのページの「特集のテンプレートで編集」のボタンがこの方式で、`demo/layouts.html` の
 `<template id="tajushin-template">` の中身を渡す。
 
 ## しくみ
@@ -96,5 +96,5 @@ HTML に自分で `<script>` や `<link>` を書いてあれば、`scripts`・`s
 - `html` は Editor を開くときに読む。開いたあとに `<template>` を書き換えても、開いているプレビューは変わらない。
 
 ::: details デモのファイル
-<<< @/../demo/index.html
+<<< @/../demo/layouts.html
 :::

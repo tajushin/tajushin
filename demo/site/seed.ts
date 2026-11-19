@@ -1,17 +1,94 @@
-import type { Condition, Node, Registry, TypeName } from "tajushin/core";
+import type { Condition, Json, Node, Registry, TypeName } from "tajushin/core";
 import { templateBlocks } from "./template-blocks";
 
-/** 保存されたデータが無いときの初期内容（ページの Node） */
-export function createSeed(registry: Registry): Node {
+// 保存されたデータが無いときの初期内容（ページの Node）。ページごとに 1 つ:
+//   トップ（index.html）            … サイトのカスタムブロックを主にした、サイトらしいページ
+//   基本ブロック（blocks.html）      … tajushin の基本ブロックセットをひととおり並べた見本
+//   テンプレート（layouts.html）     … テンプレートで開いて編集する内容。テンプレート固有ブロックを持つ
+
+/** トップの初期内容。カスタムブロック（装飾見出し・お知らせ枠）を主にし、基本ブロックをサイトの CSS で混ぜて使う */
+export function createHomeSeed(registry: Registry): Node {
+  const page = registry.createNode("demo:page");
+  page.slots!.main!.push(
+    registry.createNode("demo:accent-heading", { text: "既存のサイトに、あとから編集を", eyebrow: "SAMPLE SITE", level: "h1" }),
+    textOf(
+      registry,
+      "<p>このサンプルサイトは、<strong><span class=\"tajushin-highlight-marker tajushin-highlight-bold\">tajushin</span></strong> を後付けした「既存のサイト」です。" +
+        "右上の「このページを編集」から、このページの内容をその場で変えられます。</p>",
+    ),
+    frameOf(registry, "demo:callout", "このページのブロック", [
+      textOf(
+        registry,
+        "<p>装飾見出しとこのお知らせ枠は、サイトが基本ブロックを元に作ったカスタムブロックです。" +
+          "見出しの線の色や、枠の種類（お知らせ・注意）を変えられます。" +
+          "基本ブロックをひととおり並べたページは、上のメニューの「基本ブロック」にあります。</p>",
+      ),
+    ]),
+    registry.createNode("demo:accent-heading", { text: "サイトの見た目のまま編集できます", eyebrow: "FEATURES", level: "h2" }),
+    gridOf(registry, 3, [
+      textOf(registry, "<p><strong>サイトの CSS で描く</strong><br>プレビューは、公開ページと同じ Renderer と CSS で描きます。</p>"),
+      textOf(registry, "<p><strong>決めたブロックだけ</strong><br>編集できるのは、サイトが型で決めたブロックだけ。デザインは崩れません。</p>"),
+      textOf(registry, "<p><strong>ビルドが要らない</strong><br>既存のページの 1 区画に、ファイルを置くだけで組み込めます。</p>"),
+    ]),
+    registry.createNode("demo:accent-heading", { text: "テンプレートでも編集できます", eyebrow: "TEMPLATES", level: "h2" }),
+    textOf(
+      registry,
+      "<p>同じ内容を、お知らせ・特集・キャンペーンのように骨格の違うページに入れて編集できます。" +
+        "説明と編集のボタンは、上のメニューの「テンプレート」のページにあります。</p>",
+    ),
+    frameOf(
+      registry,
+      "demo:callout",
+      "保存先について",
+      [
+        textOf(
+          registry,
+          "<p>このデモの保存先は、お使いのブラウザ（localStorage と IndexedDB）です。ほかの人には見えません。" +
+            "右上の「初期の内容に戻す」で、すべてのページが初めの内容に戻ります。</p>",
+        ),
+      ],
+      { tone: "warning", lineColor: "#fdba74" },
+    ),
+  );
+  return page;
+}
+
+/**
+ * テンプレートのページの初期内容。どのテンプレートで開いても、本文の場所にこの内容が入る。
+ * テンプレート固有ブロック（テンプレートごとのカード）は本文の途中に置き、そのテンプレートで開いたときだけ描かれる
+ */
+export function createLayoutsSeed(registry: Registry): Node {
+  const page = registry.createNode("demo:page");
+  page.slots!.main!.push(
+    registry.createNode("demo:accent-heading", { text: "新しいサービスを始めました", eyebrow: "NEWS", level: "h2" }),
+    textOf(
+      registry,
+      "<p>この内容は、上のボタンで選んだテンプレートの本文の場所に入ります。テンプレートを変えても、編集して保存する内容は同じです。</p>",
+    ),
+    frameOf(registry, "demo:callout", "テンプレートごとのカード", [
+      textOf(
+        registry,
+        "<p>テンプレートで開くと、この枠の上に、そのテンプレートにだけあるカードが出ます。編集画面では薄い灰色の覆いが掛かり、" +
+          "設定の変更はできますが、追加と削除はできません。このページで見ているときは出ません。</p>",
+      ),
+    ]),
+    registry.createNode("tajushin:button", { label: "詳しく見る", href: "#" }),
+  );
+  addTemplateBlocks(registry, page);
+  return page;
+}
+
+/** 基本ブロックのページの初期内容。基本ブロックセットをひととおり並べる */
+export function createBlocksSeed(registry: Registry): Node {
   const page = registry.createNode("demo:page");
   page.slots!.main!.push(
     registry.createNode("tajushin:heading", {
-      text: 'tajushin で<span style="color: #c2410c">ページを編集</span>する',
+      text: 'tajushin の<span style="color: #c2410c">基本ブロック</span>',
       level: "h1",
     }),
     registry.createNode("tajushin:text", {
       text:
-        "<p>tajushin のデモページです。<br>右上の「編集」から、このページの内容を変更できます。</p>" +
+        "<p>tajushin が用意する基本ブロックセットを並べたページです。<br>右上の「このページを編集」から、このページの内容を変更できます。</p>" +
         "<p>編集画面でテキストを選び、もう一度クリックすると、その場で書き換えたり" +
         '<strong>重要</strong>・<span class="tajushin-italic">斜体</span>・' +
         '<span style="color: #dc2626">文字の色</span>・<span class="tajushin-color-accent">色の役割</span>・' +
@@ -25,7 +102,7 @@ export function createSeed(registry: Registry): Node {
     }),
     registry.createNode("tajushin:button", { label: "詳しく見る", href: "#" }),
     registry.createNode("tajushin:heading", { text: "グリッドで並べられます", level: "h2" }),
-    gridOf(registry, [
+    gridOf(registry, 2, [
       registry.createNode("tajushin:text", {
         text: "<p>グリッドは横 4 列・縦 10 行まで。マスごとにブロックを 1 つ置けます。</p>",
       }),
@@ -51,13 +128,9 @@ export function createSeed(registry: Registry): Node {
     registry.createNode("tajushin:divider"),
     frameOf(registry, "tajushin:frame", "枠線", [
       registry.createNode("tajushin:text", {
-        text: "<p>枠線の中にはブロックをいくつでも置けます。区切り線と枠線は、線の種類・太さ・色と余白を指定できます。</p>",
-      }),
-    ]),
-    registry.createNode("demo:accent-heading", { text: "見出しも装飾できます", eyebrow: "CUSTOM BLOCK", level: "h2" }),
-    frameOf(registry, "demo:callout", "お知らせ枠", [
-      registry.createNode("tajushin:text", {
-        text: "<p>基本ブロックの枠線を元に、サイトが作ったブロックです。種類（お知らせ・注意）の設定を足し、背景色と見出しの前の印を付けています。</p>",
+        text:
+          "<p>枠線の中にはブロックをいくつでも置けます。区切り線と枠線は、線の種類・太さ・色と余白を指定できます。</p>" +
+          "<p>枠線を元にサイトが作ったお知らせ枠（カスタムブロック）は、トップのページにあります。</p>",
       }),
     ]),
     registry.createNode("tajushin:heading", { text: "ディスクロージャーで開け閉めできます", level: "h2" }),
@@ -93,8 +166,12 @@ export function createSeed(registry: Registry): Node {
       text: "<p>編集画面では、条件にかかわらずどちらも表示し、右上に「表示条件」の印を付けます。選ぶと、インスペクタの「表示条件」で端末と期間を変えられます。</p>",
     }),
   );
-  addTemplateBlocks(registry, page);
   return page;
+}
+
+/** text（HTML）のテキストのブロックを作る */
+function textOf(registry: Registry, text: string): Node {
+  return registry.createNode("tajushin:text", { text });
 }
 
 /** node に表示条件を付けて返す */
@@ -102,9 +179,9 @@ function withConditions(node: Node, when: Condition[]): Node {
   return { ...node, when };
 }
 
-/** 2 列 1 行のグリッドを作り、マスに左から blocks を入れる */
-function gridOf(registry: Registry, blocks: Node[]): Node {
-  const grid = registry.createNode("tajushin:grid", { columns: 2, rows: 1 });
+/** columns 列 1 行のグリッドを作り、マスに左から blocks を入れる */
+function gridOf(registry: Registry, columns: number, blocks: Node[]): Node {
+  const grid = registry.createNode("tajushin:grid", { columns, rows: 1 });
   grid.slots!.cells!.forEach((cell, i) => {
     const block = blocks[i];
     if (block) cell.slots!.content = [block];
@@ -112,9 +189,9 @@ function gridOf(registry: Registry, blocks: Node[]): Node {
   return grid;
 }
 
-/** 中身が blocks の枠線（か、その派生）を作る */
-function frameOf(registry: Registry, type: TypeName, title: string, blocks: Node[]): Node {
-  const frame = registry.createNode(type, { title });
+/** 中身が blocks の枠線（か、その派生）を作る。props で見出しのほかの設定も変える */
+function frameOf(registry: Registry, type: TypeName, title: string, blocks: Node[], props: Record<string, Json> = {}): Node {
+  const frame = registry.createNode(type, { ...props, title });
   frame.slots!.content = blocks;
   return frame;
 }

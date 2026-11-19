@@ -116,7 +116,9 @@ for (const name of await readdir(join(demoDir, "site"), { recursive: true })) {
   else if (/\.\w+$/.test(name)) throw new Error(`${path(file)}: 扱い方を決めていないファイル`);
 }
 
-for (const name of ["index.html", ...(await readdir(join(demoDir, "templates"))).map((n) => `templates/${n}`)]) {
+// サイトのページ（demo/ 直下の .html）と、テンプレートのページ
+const pages = (await readdir(demoDir)).filter((n) => n.endsWith(".html"));
+for (const name of [...pages, ...(await readdir(join(demoDir, "templates"))).map((n) => `templates/${n}`)]) {
   const file = join(demoDir, name);
   if (name.endsWith(".html")) await writeOut(join(outDir, name), buildHtml(await readFile(file, "utf8"), file));
 }

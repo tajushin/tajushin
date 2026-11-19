@@ -52,10 +52,34 @@ body {
   font-weight: 700;
 }
 
+/* サイト名。押すとホームへ戻る */
+.site-title-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+/*
+ * サイト名の上の小さな「tajushin」。このサイトが tajushin のデモであることを示す。
+ * 隣のメニュー（灰色）の項目に見えないよう、アクセントの色にする
+ */
+.site-title-brand {
+  display: block;
+  color: var(--site-accent);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1;
+}
+
+/*
+ * メニューは項目の途中で折り返さない。幅が足りなくなったら、メニューごと次の行へ送る
+ * （伸ばすが縮めない。狭い画面では、サイト名・メニュー・右上の操作の 3 行になる）
+ */
 .site-nav {
   display: flex;
   gap: 16px;
-  flex: 1;
+  flex: 1 0 auto;
+  white-space: nowrap;
 }
 
 .site-nav a {
@@ -63,13 +87,27 @@ body {
   text-decoration: none;
 }
 
+.site-nav a[aria-current="page"] {
+  color: var(--site-ink);
+  font-weight: 700;
+}
+
+/* 右上のデモの操作。ドキュメントへのリンク・初期の内容に戻す・編集のボタン */
 .edit-buttons {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px 12px;
   color: var(--site-muted);
   font-size: 13px;
+}
+
+.header-link {
+  color: var(--site-muted);
+}
+
+.header-link:hover {
+  color: var(--site-ink);
 }
 
 .edit-button {
@@ -83,10 +121,84 @@ body {
   cursor: pointer;
 }
 
+/* 押せない編集のボタン（テンプレートのページの「このページを編集」） */
+.edit-button:disabled {
+  border-color: var(--site-line);
+  background: var(--site-line);
+  color: var(--site-muted);
+  cursor: not-allowed;
+}
+
 .content {
   max-width: 720px;
   margin: 0 auto;
   padding: 40px 24px 64px;
+}
+
+/* テンプレートのページ（layouts.html）。解説はサイトの HTML で、その下に tajushin が描く「保存した内容」を続ける */
+.layouts {
+  padding-bottom: 0;
+}
+
+.layout-list {
+  display: grid;
+  gap: 12px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.layout-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 16px 20px;
+  border: 1px solid var(--site-line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.layout-text {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.layout-text h2 {
+  margin: 0 0 4px;
+  font-size: 17px;
+}
+
+.layout-text p {
+  margin: 0;
+}
+
+.layout-text .layout-how {
+  margin-top: 6px;
+  color: var(--site-muted);
+  font-size: 13px;
+}
+
+.layouts-sample-head {
+  margin-top: 40px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--site-line);
+  color: var(--site-muted);
+}
+
+.layouts-sample-head h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.layouts-sample-head p {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+
+.layouts-sample {
+  padding-top: 16px;
 }
 
 /* #region cards */
@@ -193,7 +305,7 @@ body {
   background: #eff6ff;
 }
 
-/* 下のフッター。上メニューと同じく、スクロールしても下に残す */
+/* 下の帯。お知らせのテンプレート（templates/notice.html）で使う。上メニューと同じく、スクロールしても下に残す */
 .site-footer {
   position: sticky;
   bottom: 0;
@@ -206,12 +318,24 @@ body {
   text-align: center;
 }
 
-.site-footer a,
-.site-footer button {
-  border: 0;
-  background: none;
-  color: inherit;
+/* 初期の内容に戻す。保存した内容を消すので、リンクではなく控えめな（枠線だけの）ボタンにする */
+.reset-button {
+  padding: 4px 12px;
+  border: 1px solid var(--site-line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--site-muted);
   font: inherit;
-  text-decoration: underline;
+  font-size: 13px;
   cursor: pointer;
+}
+
+.reset-button:hover {
+  border-color: var(--site-muted);
+  color: var(--site-ink);
+}
+
+.reset-button:focus-visible {
+  outline: 2px solid var(--site-ink);
+  outline-offset: 2px;
 }

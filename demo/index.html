@@ -8,55 +8,21 @@
   </head>
   <body>
     <header class="site-header">
-      <p class="site-title">サンプルサイト</p>
+      <p class="site-title"><a class="site-title-link" href="./"><span class="site-title-brand">tajushin</span>サンプルサイト</a></p>
       <nav class="site-nav">
-        <a href="/">ホーム</a>
-        <a href="#">お知らせ</a>
-        <a href="#">お問い合わせ</a>
+        <a href="./" aria-current="page">ホーム</a>
+        <a href="blocks.html">基本ブロック</a>
+        <a href="layouts.html">テンプレート</a>
       </nav>
-      <div class="edit-buttons" id="tajushin-edit">
-        <span>編集:</span>
-        <button type="button" class="edit-button" data-preview="page" title="このページをそのままプレビューに使う">このページ</button>
-        <button type="button" class="edit-button" data-preview="url" title="テンプレートのページを URL で読み込む">テンプレート（URL）</button>
-        <button type="button" class="edit-button" data-preview="static" title="このページの &lt;template&gt; の HTML を使う">テンプレート（静的HTML）</button>
-        <button type="button" class="edit-button" data-preview="dynamic" title="開くときに JavaScript で作った HTML を使う">テンプレート（動的）</button>
+      <div class="edit-buttons" id="tajushin-edit" data-demo-control>
+        <a class="header-link" href="/docs/">ドキュメント</a>
+        <button type="button" class="reset-button" id="reset-demo">初期の内容に戻す</button>
+        <button type="button" class="edit-button" data-preview="page" title="このページをそのままプレビューに使う">このページを編集</button>
       </div>
     </header>
 
-    <!-- tajushin が描く場所 -->
-    <main class="content" id="content"></main>
-
-    <footer class="site-footer">
-      tajushin 開発用デモ ・ <a href="/docs/">使い方</a><span id="reset-demo-item"> ・ <button type="button" id="reset-demo">初期の内容に戻す</button></span>
-    </footer>
-
-    <!--
-      静的な HTML で渡すテンプレート。中身を描く場所に data-tajushin-root を付ける。
-      サイトの CSS と Preview Agent の入口は、ビルドでファイル名が変わるので Editor に足してもらう
-    -->
-    <template id="tajushin-template">
-      <style>
-        .lp-hero {
-          padding: 48px 24px;
-          background: linear-gradient(135deg, #1d2433, #3b4a6b);
-          color: #fff;
-          text-align: center;
-        }
-        .lp-hero p {
-          margin: 0;
-          font-size: 28px;
-          font-weight: 700;
-        }
-        .lp-hero small {
-          opacity: 0.7;
-        }
-      </style>
-      <section class="lp-hero">
-        <p>特集ページ</p>
-        <small>テンプレート（静的HTML）: index.html の &lt;template id="tajushin-template"&gt;</small>
-      </section>
-      <main class="content" data-tajushin-root></main>
-    </template>
+    <!-- tajushin が描く場所。data-root は、このページの内容を保存する単位（Root）の名前 -->
+    <main class="content" id="content" data-root="home"></main>
 
     <!-- tajushin の Editor を置く場所 -->
     <div id="tajushin-editor"></div>

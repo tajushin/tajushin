@@ -1,5 +1,5 @@
 import { enableBlocks } from "tajushin/blocks/client";
-import type { RootSnapshot } from "tajushin/core";
+import type { Node, Registry, RootSnapshot } from "tajushin/core";
 import type { PreviewSource } from "tajushin/editor";
 import { renderPublished } from "tajushin/renderer";
 import { createLocalStorageAdapter, loadOrCreate } from "tajushin/storage";
@@ -7,22 +7,37 @@ import { basicBlockSet } from "tajushin/blocks";
 import { registry, siteBlockSet } from "./definitions";
 import { clearMedia, createMediaDriver, startMediaServer } from "./media";
 import { renderer as initialRenderer } from "./renderer";
-import { addTemplateBlocks, createSeed } from "./seed";
+import { addTemplateBlocks, createBlocksSeed, createHomeSeed, createLayoutsSeed } from "./seed";
 import { TEMPLATES, campaignHue } from "./template-blocks";
 
 // サイトの CSS は index.html の <link> で読む。HTML で渡すテンプレートにも足すので URL を求めておく
 // （バンドラを使わない npm run build のデモでも同じコードで動くように、Vite の ?url を使わない）
 const siteCssUrl = new URL("./site.css", import.meta.url).href;
 
-// 既存サイトのページに tajushin を後付けする部分。
+// 既存サイトのページに tajushin を後付けする部分。サイトのどのページ（index.html・blocks.html・layouts.html）も読み込む。
 // 同じページが 2 通りに動く:
 //   通常       … 保存された内容を公開モードで描き、「編集」の各ボタンで Editor を開く
 //   ?tajushin=preview … Editor のプレビュー iframe として、Preview Agent を起動する
 
-const ROOT_ID = "home";
+/**
+ * ページごとの、内容を保存する単位（Root）。名前は描く場所（#content）の data-root に書く。
+ * seed は保存が無いときの初期内容。templateBlocks は、テンプレートで開けるページか。
+ * テンプレートで開くボタンはテンプレートのページにだけあるので、テンプレート固有ブロックもそのページにだけ置く
+ */
+const PAGES: Record<string, { seed: (registry: Registry) => Node; templateBlocks: boolean }> = {
+  home: { seed: createHomeSeed, templateBlocks: false },
+  blocks: { seed: createBlocksSeed, templateBlocks: false },
+  layouts: { seed: createLayoutsSeed, templateBlocks: true },
+};
 
 const storage = createLocalStorageAdapter({ prefix: "tajushin-demo:" });
 const content = document.querySelector<HTMLElement>("#content")!;
+const ROOT_ID = content.dataset.root ?? "";
+const PAGE = PAGES[ROOT_ID] ?? throwError(`#content の data-root（${ROOT_ID}）が、PAGES に無い`);
+
+function throwError(message: string): never {
+  throw new Error(message);
+}
 const isPreview = new URLSearchParams(location.search).get("tajushin") === "preview";
 let renderer = initialRenderer;
 
@@ -37,7 +52,7 @@ async function previewSource(mode: PreviewMode): Promise<{ preview: PreviewSourc
   switch (mode) {
     case "page":
       // このページそのもの。サイト全体の中で、tajushin が描く場所（#content）だけを差し替える。テンプレートは使わない
-      return { preview: { url: "/?tajushin=preview" } };
+      return { preview: { url: `${location.pathname}?tajushin=preview` } };
     case "url":
       // テンプレートのページ。サイトの CSS と Preview Agent の入口はページ自身が読み込む
       // このテンプレートは、利用者が追加できるブロック（お知らせの帯）も提供する。パレットでは templateLabel の見出しの下に出る
@@ -77,7 +92,7 @@ async function buildCampaignTemplate(): Promise<string> {
   <body>
     <div class="campaign">
       <strong>${now.getMonth() + 1}月のキャンペーン</strong>
-      <small>テンプレート（動的）: ${date} に JavaScript で作った HTML</small>
+      <small>キャンペーンのテンプレート（動的）: ${date} に JavaScript で作った HTML</small>
     </div>
     <main class="content" data-tajushin-root></main>
   </body>
@@ -86,10 +101,10 @@ async function buildCampaignTemplate(): Promise<string> {
 // #endregion buildCampaignTemplate
 
 async function loadRoot(): Promise<RootSnapshot> {
-  let snapshot = await loadOrCreate(storage, ROOT_ID, () => createSeed(registry));
+  let snapshot = await loadOrCreate(storage, ROOT_ID, () => PAGE.seed(registry));
   // テンプレート固有ブロックより前に保存したデータには、それを足して保存し直す。
   // ほかのタブが先に保存していたら、その版に足し直す
-  while (addTemplateBlocks(registry, snapshot.node)) {
+  while (PAGE.templateBlocks && addTemplateBlocks(registry, snapshot.node)) {
     const result = await storage.save(snapshot, snapshot.revision);
     if (result.ok) return { ...snapshot, revision: result.revision };
     snapshot = result.conflict;
@@ -161,9 +176,8 @@ async function openEditor(mode: PreviewMode): Promise<void> {
 }
 
 if (isPreview) {
-  // プレビューでは押しても動かない、デモの操作（編集のボタン・初期の内容に戻す）だけを消す。上メニューとフッターは残す
-  document.querySelector("#tajushin-edit")?.remove();
-  document.querySelector("#reset-demo-item")?.remove();
+  // プレビューでは押しても動かない、デモの操作（data-demo-control。右上のリンクとボタン・テンプレートごとのボタン）だけを消す。上メニューは残す
+  for (const control of document.querySelectorAll("[data-demo-control]")) control.remove();
   const { startPreview } = await import("./preview");
   await startPreview(content);
 } else {
@@ -176,7 +190,7 @@ if (isPreview) {
   enableBlocks(content); // 基本ブロックの動き（ディスクロージャーの開閉）。描き直しても効く
   // 端末の境目をまたいだら、表示条件を評価し直して描き直す
   spQuery.addEventListener("change", () => void renderPage());
-  for (const button of document.querySelectorAll<HTMLButtonElement>("#tajushin-edit [data-preview]")) {
+  for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-preview]")) {
     button.addEventListener("click", () => void openEditor(button.dataset.preview as PreviewMode));
   }
   document.querySelector("#reset-demo")!.addEventListener("click", async () => {
@@ -184,13 +198,14 @@ if (isPreview) {
     const { confirmDialog } = await import("tajushin/editor");
     const reset = await confirmDialog({
       title: "初期の内容に戻しますか？",
-      message: "保存した内容と画像を消して、デモの初期の内容に戻します。この操作は取り消せません。",
+      message: "すべてのページについて、保存した内容と画像を消して、デモの初期の内容に戻します。この操作は取り消せません。",
       confirmLabel: "初期の内容に戻す",
       danger: true,
     });
     if (!reset) return;
     // 画像を消せなくても（IndexedDB を使えないなど）、内容を消したら描き直す
-    const results = await Promise.allSettled([storage.remove(ROOT_ID), clearMedia()]);
+    // 画像はすべてのページで 1 つの保存先を使うので、内容もすべてのページを消す
+    const results = await Promise.allSettled([...Object.keys(PAGES).map((id) => storage.remove(id)), clearMedia()]);
     for (const result of results) if (result.status === "rejected") console.error(result.reason);
     await renderPage();
   });

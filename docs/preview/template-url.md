@@ -4,7 +4,7 @@
 テンプレートのページは、サイトの CSS と Preview Agent の入口を自分で読み込み、
 内容を描く場所に `data-tajushin-root` を付けておく。
 
-デモでは「編集: テンプレート（URL）」のボタンがこの方式で、`demo/templates/notice.html` を読み込む。
+デモでは、テンプレートのページの「お知らせのテンプレートで編集」のボタンがこの方式で、`demo/templates/notice.html` を読み込む。
 
 ## しくみ
 
