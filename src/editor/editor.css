@@ -494,7 +494,18 @@ input[type="range"]:focus {
   color: #59636e;
 }
 
-.prop-group h2 {
+/* 組の props と表示条件は、見出しを押して開け閉めする（初めは閉じている） */
+.prop-group > summary {
+  color: #59636e;
+  cursor: pointer;
+}
+
+.prop-group > summary h2 {
+  display: inline;
+  margin: 0;
+}
+
+.prop-group[open] > summary {
   margin-bottom: 10px;
 }
 

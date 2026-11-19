@@ -172,6 +172,11 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   }
 
   let selectedId: NodeId | null = null;
+  /**
+   * インスペクタで開いている、開け閉めできる欄（組の props・表示条件）の名前。初めは閉じている。
+   * インスペクタは選び直すたびに作り直すので、開け閉めはここに覚えておき、別のブロックを選んでもそのままにする
+   */
+  const openSections = new Set<string>();
   /** 選んでいる、ブロックを入れる場所（プレビューでブロックの間を選んだとき）。ブロックを選ぶと外れる */
   let insertion: InsertionPoint | null = null;
   let previewReady = false;
@@ -845,7 +850,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    * ルートの値を使う数値（inherit）があり、ルートの型がその props を持てば「全ブロックをこの〇〇に揃える」を付ける（ルートそのものには付けない）
    */
   function propGroup(node: TjNode, name: string, entries: [string, PropSpec][]): HTMLElement {
-    const section = h("section", { class: "prop-group" }, h("h2", {}, name));
+    const section = disclosure(`group:${name}`, name, "prop-group");
     for (const [key, spec] of entries) section.append(field(node, key, spec));
     const buttons = h("div", { class: "action-buttons" });
     const optional = entries.flatMap(([key, spec]) => (spec.kind === "number" && spec.optional ? [key] : []));
@@ -912,6 +917,20 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     report(session.apply({ ops, meta: { label: `全ブロックの${name}を揃える` } }));
   }
 
+  /**
+   * インスペクタの、開け閉めできる欄。見出しの title を押すと開け閉めする。初めは閉じていて、
+   * 開け閉めは key ごとに openSections に覚える（別のブロックを選んで作り直しても、同じ key の欄は同じ状態で出る）
+   */
+  function disclosure(key: string, title: string, className: string): HTMLDetailsElement {
+    const section = h("details", { class: className }, h("summary", {}, h("h2", {}, title)));
+    section.open = openSections.has(key);
+    section.addEventListener("toggle", () => {
+      if (section.open) openSections.add(key);
+      else openSections.delete(key);
+    });
+    return section;
+  }
+
   // ───────────── 表示条件 ─────────────
 
   /** 条件の値が正しいか（Session と同じ規則）。正しくない条件は Session が受け付けない */
@@ -929,7 +948,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const standard = (kind: ConditionKind): Condition | undefined =>
       when.find((c): c is Condition => isValidCondition(c) && c.kind === kind.kind);
     const device = standard(DEVICE_CONDITION);
-    const section = h("section", { class: "prop-group conditions" }, h("h2", {}, "表示条件"));
+    const section = disclosure("conditions", "表示条件", "prop-group conditions");
     if (devices.length > 0 || device) section.append(deviceField(node.id, device));
     section.append(periodField(node.id, standard(PERIOD_CONDITION)));
     const others = when.filter(
