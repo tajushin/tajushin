@@ -24,6 +24,11 @@ interface PropBase {
    * 組の中に値の無い props（optional）があれば「既定に戻す」を、inherit（ルートの型が持つもの）があれば「全ブロックに揃える」のボタンを付ける
    */
   group?: string;
+  /**
+   * インスペクタに入力欄を出さない（移行データの属性など、編集画面では直さないが落とせない値）。
+   * 値の持ち方は変えない（検査・保持・保存はほかの props と同じ）。その場の編集は、描き方が editableProp を付けたときだけ
+   */
+  hidden?: boolean;
 }
 
 export interface StringProp extends PropBase {
@@ -189,11 +194,12 @@ export interface Definition {
     next: Readonly<Record<string, Json>>,
   ): { set?: { [key: string]: Json }; confirm?: string } | null;
   /**
-   * そのテンプレートのブロックにする。値はテンプレートの名前。Resolve でテンプレートを指定したとき、そのテンプレートのものだけを描く。
+   * そのテンプレートのブロックにする。値はテンプレートの名前か、その配列（同じ形のブロックを、いくつものテンプレートで使うとき）。
+   * Resolve でテンプレートを指定したとき、そのテンプレートのものだけを描く。
    * addable を付けなければテンプレート固有ブロック（テンプレートが置き、利用者は追加・削除できない。props の設定と移動はできる。
    * movable: false で移動もできなくなる）
    */
-  template?: string;
+  template?: string | readonly string[];
   /**
    * テンプレートが提供する、利用者が追加・削除できるブロックにする（template と一緒に書く）。
    * Editor は、そのテンプレートで開いたときだけパレットに出す
@@ -231,7 +237,13 @@ export interface BlockSet {
 
 /** template（mountEditor・resolve に渡すテンプレートの名前。省くとテンプレートを使わない）で表示する型か */
 export function isShownInTemplate(def: Definition, template: string | undefined): boolean {
-  return def.template === undefined || def.template === template;
+  return def.template === undefined || (template !== undefined && templatesOf(def).includes(template));
+}
+
+/** Definition の template を、テンプレートの名前の配列にする（template が無ければ空） */
+export function templatesOf(def: Definition): readonly string[] {
+  if (def.template === undefined) return [];
+  return typeof def.template === "string" ? [def.template] : def.template;
 }
 
 /** テンプレート固有ブロック（テンプレートが置き、利用者は追加・削除できない）か */
@@ -244,8 +256,12 @@ const TEMPLATE_NAME = /^[a-z][a-z0-9-]*$/;
 /** Definition を検査して返す。型推論のために const 型引数で受ける */
 export function defineType<const D extends Definition>(def: D): D {
   checkName(def.type, "型名");
-  if (def.template !== undefined && !TEMPLATE_NAME.test(def.template)) {
-    throw new Error(`${def.type}: template は英小文字・数字・"-" の名前にしてください: ${def.template}`);
+  if (def.template !== undefined) {
+    const names = templatesOf(def);
+    const bad = names.find((name) => typeof name !== "string" || !TEMPLATE_NAME.test(name));
+    if (names.length === 0 || bad !== undefined) {
+      throw new Error(`${def.type}: template は英小文字・数字・"-" の名前（か、その 1 つ以上の配列）にしてください: ${String(bad ?? "[]")}`);
+    }
   }
   if (def.addable && def.template === undefined) {
     throw new Error(`${def.type}: addable は template と一緒に書いてください`);

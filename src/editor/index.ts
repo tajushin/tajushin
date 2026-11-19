@@ -569,7 +569,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   function shownProps(id: NodeId): string {
     const node = session.get(id);
     const def = node && registry.get(node.type);
-    return def ? Object.keys(def.props).filter((key) => isPropVisible(def, key, node.props)).join() : "";
+    return def ? Object.keys(def.props).filter((key) => !def.props[key]!.hidden && isPropVisible(def, key, node.props)).join() : "";
   }
 
   /**
@@ -798,7 +798,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       // 組（group）の props は、組でない props の後ろに、組ごとに見出しを付けてまとめる
       const groups = new Map<string, [string, PropSpec][]>();
       for (const [key, spec] of Object.entries(def.props)) {
-        if (!isPropVisible(def, key, node.props) || toggleKeys[def.type]?.has(key)) continue;
+        // hidden の props は出さない。数値の欄の中に描く真偽値（toggle）も、単独の欄は出さない
+        if (spec.hidden || !isPropVisible(def, key, node.props) || toggleKeys[def.type]?.has(key)) continue;
         if (spec.group === undefined) inspector.append(field(node, key, spec));
         else groups.set(spec.group, [...(groups.get(spec.group) ?? []), [key, spec]]);
       }

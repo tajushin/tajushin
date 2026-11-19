@@ -21,7 +21,7 @@ export type {
   ExtendedType,
   UrlProp,
 } from "./definition";
-export { checkPropValue, defineType, extendType, isFixedTemplateBlock, isPropVisible, isShownInTemplate, validValue } from "./definition";
+export { checkPropValue, defineType, extendType, isFixedTemplateBlock, isPropVisible, isShownInTemplate, templatesOf, validValue } from "./definition";
 export { Registry } from "./registry";
 export { newId } from "./id";
 export type { ApplyResult, ChangeEvent, InsertRefusal, Location, Op, PropsPlan, Transaction, TransactionMeta } from "./session";

@@ -7,6 +7,7 @@ import {
   extendType,
   isPropVisible,
   resolve,
+  templatesOf,
   type Json,
   type Node,
   type PropSpec,
@@ -392,7 +393,25 @@ describe("テンプレート固有ブロック", () => {
     expect(resolve(s.root).slots.main!.map((n) => n.key)).toEqual(["a", "t", "b"]);
   });
 
+  it("template に名前の配列を書くと、どのテンプレートでも描く", () => {
+    const shared = defineType({ ...cards, type: "test:shared-cards", template: ["lp", "notice"] });
+    const reg = new Registry([page, box, text, shared]);
+    const s = open([node("test:text", "a", {}, reg), node("test:shared-cards", "t", {}, reg)], reg);
+    const keys = (template?: string) => resolve(s.root, { registry: reg, template }).slots.main!.map((n) => n.key);
+    expect(keys("lp")).toEqual(["a", "t"]);
+    expect(keys("notice")).toEqual(["a", "t"]);
+    expect(keys("campaign")).toEqual(["a"]);
+    expect(keys()).toEqual(["a"]);
+    expect(templatesOf(shared)).toEqual(["lp", "notice"]);
+    expect(templatesOf(cards)).toEqual(["lp"]);
+    expect(templatesOf(text)).toEqual([]);
+    // 配列でも、テンプレート固有ブロックとして追加・削除はできない
+    expect(s.apply({ ops: [{ op: "remove", id: "t" }] }).ok).toBe(false);
+  });
+
   it("テンプレートの名前を検査する", () => {
+    expect(() => defineType({ ...cards, template: [] })).toThrow("template");
+    expect(() => defineType({ ...cards, template: ["lp", "LP!"] })).toThrow("LP!");
     expect(() => defineType({ ...cards, template: "LP!" })).toThrow();
     expect(() => defineType({ ...text, type: "t:addable", addable: true })).toThrow("template");
   });
@@ -788,6 +807,23 @@ describe("extendType（既存の型を元に型を作る）", () => {
     expect(extendType(base, { type: "t:other" }).version).toBe(1);
     expect(() => extendType(text, { type: "bad" })).toThrow("名前空間");
     expect(() => extendType(text, { type: "t:x", props: { tone: { ...text.props.tone, default: "z" } } })).toThrow("既定値");
+  });
+});
+
+describe("hidden の props", () => {
+  const legacy = defineType({
+    ...text,
+    type: "t:legacy",
+    props: { ...text.props, classes: { kind: "string", label: "クラス", default: "", hidden: true } },
+  });
+  const reg = new Registry([page, legacy]);
+
+  it("値はほかの props と同じく、既定値で作り、検査し、変えられる", () => {
+    const s = open([node("t:legacy", "l", {}, reg)], reg);
+    expect(s.get("l")!.props.classes).toBe("");
+    expect(s.apply({ ops: [{ op: "setProps", id: "l", set: { classes: "lead" } }] }).ok).toBe(true);
+    expect(s.apply({ ops: [{ op: "setProps", id: "l", set: { classes: 1 } }] }).ok).toBe(false);
+    expect(s.snapshot().node.slots!.main![0]!.props.classes).toBe("lead");
   });
 });
 
