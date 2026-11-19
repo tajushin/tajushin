@@ -37,6 +37,7 @@ dist/
                                tajushin と、中に含めた ProseMirror などのライセンス
   index.html・site/・templates/ ほか
                                配布物を import map で読む、バンドラ無しのデモ。サイトには要らない（デモの使い方を参照）
+  quick-start/                 クイックスタートのサンプル。配布物を /tajushin/0.1.0/ に置いた、そのまま開けるサイト
 ```
 
 JS は役割ごとの 4 つの ES モジュールで、圧縮してある（`.map` はデバッグ用）。ProseMirror も `tajushin-richtext.min.js` の
