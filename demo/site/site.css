@@ -121,6 +121,23 @@ body {
   cursor: pointer;
 }
 
+/* 控えめな（枠線だけの）ボタン。初期の内容に戻す（保存した内容を消すので、リンクではなくボタンにする） */
+.edit-button--quiet {
+  border-color: var(--site-line);
+  background: #fff;
+  color: var(--site-muted);
+}
+
+.edit-button--quiet:hover {
+  border-color: var(--site-muted);
+  color: var(--site-ink);
+}
+
+.edit-button--quiet:focus-visible {
+  outline: 2px solid var(--site-ink);
+  outline-offset: 2px;
+}
+
 /* 押せない編集のボタン（テンプレートのページの「このページを編集」） */
 .edit-button:disabled {
   border-color: var(--site-line);
@@ -316,26 +333,4 @@ body {
   color: var(--site-muted);
   font-size: 13px;
   text-align: center;
-}
-
-/* 初期の内容に戻す。保存した内容を消すので、リンクではなく控えめな（枠線だけの）ボタンにする */
-.reset-button {
-  padding: 4px 12px;
-  border: 1px solid var(--site-line);
-  border-radius: 999px;
-  background: #fff;
-  color: var(--site-muted);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.reset-button:hover {
-  border-color: var(--site-muted);
-  color: var(--site-ink);
-}
-
-.reset-button:focus-visible {
-  outline: 2px solid var(--site-ink);
-  outline-offset: 2px;
 }

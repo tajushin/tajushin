@@ -33,11 +33,8 @@ const PAGES: Record<string, { seed: (registry: Registry) => Node; templateBlocks
 const storage = createLocalStorageAdapter({ prefix: "tajushin-demo:" });
 const content = document.querySelector<HTMLElement>("#content")!;
 const ROOT_ID = content.dataset.root ?? "";
+// 関数の中からも使うので、if で絞るのではなく式で undefined を外す（関数宣言の中には if の絞り込みが届かない）
 const PAGE = PAGES[ROOT_ID] ?? throwError(`#content の data-root（${ROOT_ID}）が、PAGES に無い`);
-
-function throwError(message: string): never {
-  throw new Error(message);
-}
 const isPreview = new URLSearchParams(location.search).get("tajushin") === "preview";
 let renderer = initialRenderer;
 
@@ -99,6 +96,10 @@ async function buildCampaignTemplate(): Promise<string> {
 </html>`;
 }
 // #endregion buildCampaignTemplate
+
+function throwError(message: string): never {
+  throw new Error(message);
+}
 
 async function loadRoot(): Promise<RootSnapshot> {
   let snapshot = await loadOrCreate(storage, ROOT_ID, () => PAGE.seed(registry));

@@ -86,29 +86,23 @@ export function createBlocksSeed(registry: Registry): Node {
       text: 'tajushin の<span style="color: #c2410c">基本ブロック</span>',
       level: "h1",
     }),
-    registry.createNode("tajushin:text", {
-      text:
-        "<p>tajushin が用意する基本ブロックセットを並べたページです。<br>右上の「このページを編集」から、このページの内容を変更できます。</p>" +
+    textOf(
+      registry,
+      "<p>tajushin が用意する基本ブロックセットを並べたページです。<br>右上の「このページを編集」から、このページの内容を変更できます。</p>" +
         "<p>編集画面でテキストを選び、もう一度クリックすると、その場で書き換えたり" +
         '<strong>重要</strong>・<span class="tajushin-italic">斜体</span>・' +
         '<span style="color: #dc2626">文字の色</span>・<span class="tajushin-color-accent">色の役割</span>・' +
         '<span class="tajushin-size-large">大きさ</span>・' +
         '<span style="background-image: linear-gradient(transparent 50%, #fff176 50%)">背景色</span>・' +
         "リンクを付けたりできます。</p>",
-    }),
+    ),
     registry.createNode("tajushin:heading", { text: "見出しとボタンも直接編集できます", level: "h2" }),
-    registry.createNode("tajushin:text", {
-      text: "<p>見出しは重要・斜体・色・背景色を、ボタンのラベルは装飾の無い文字を、その場で書き換えられます。</p>",
-    }),
+    textOf(registry, "<p>見出しは重要・斜体・色・背景色を、ボタンのラベルは装飾の無い文字を、その場で書き換えられます。</p>"),
     registry.createNode("tajushin:button", { label: "詳しく見る", href: "#" }),
     registry.createNode("tajushin:heading", { text: "グリッドで並べられます", level: "h2" }),
     gridOf(registry, 2, [
-      registry.createNode("tajushin:text", {
-        text: "<p>グリッドは横 4 列・縦 10 行まで。マスごとにブロックを 1 つ置けます。</p>",
-      }),
-      registry.createNode("tajushin:text", {
-        text: "<p>列の幅は等幅か、列ごとに 1fr・% で指定できます。横と縦の間隔も別々に変えられます。</p>",
-      }),
+      textOf(registry, "<p>グリッドは横 4 列・縦 10 行まで。マスごとにブロックを 1 つ置けます。</p>"),
+      textOf(registry, "<p>列の幅は等幅か、列ごとに 1fr・% で指定できます。横と縦の間隔も別々に変えられます。</p>"),
     ]),
     registry.createNode("tajushin:heading", { text: "リストの項目もその場で編集できます", level: "h2" }),
     registry.createNode("tajushin:list", {
@@ -127,44 +121,34 @@ export function createBlocksSeed(registry: Registry): Node {
     }),
     registry.createNode("tajushin:divider"),
     frameOf(registry, "tajushin:frame", "枠線", [
-      registry.createNode("tajushin:text", {
-        text:
-          "<p>枠線の中にはブロックをいくつでも置けます。区切り線と枠線は、線の種類・太さ・色と余白を指定できます。</p>" +
+      textOf(
+        registry,
+        "<p>枠線の中にはブロックをいくつでも置けます。区切り線と枠線は、線の種類・太さ・色と余白を指定できます。</p>" +
           "<p>枠線を元にサイトが作ったお知らせ枠（カスタムブロック）は、トップのページにあります。</p>",
-      }),
+      ),
     ]),
     registry.createNode("tajushin:heading", { text: "ディスクロージャーで開け閉めできます", level: "h2" }),
     disclosureOf(
       registry,
       "ディスクロージャーとは？",
-      registry.createNode("tajushin:text", {
-        text: "<p>見出しのボタンで中身を開け閉めするブロックです。中身にはブロックを 1 つ置けます（グリッドを置けば複数並べられます）。</p>",
-      }),
+      textOf(registry, "<p>見出しのボタンで中身を開け閉めするブロックです。中身にはブロックを 1 つ置けます（グリッドを置けば複数並べられます）。</p>"),
     ),
     disclosureOf(
       registry,
       "公開ページでの初めの状態は？",
-      registry.createNode("tajushin:text", {
-        text: "<p>閉じているか開いているかを選べます。編集画面では、中身を編集できるよう常に開いて表示します。</p>",
-      }),
+      textOf(registry, "<p>閉じているか開いているかを選べます。編集画面では、中身を編集できるよう常に開いて表示します。</p>"),
     ),
     registry.createNode("tajushin:heading", { text: "端末や期間で出し分けられます", level: "h2" }),
     // 表示条件（Node の when）。公開ページでは条件を満たすものだけを描き、編集画面では両方を描く
     withConditions(
-      registry.createNode("tajushin:text", {
-        text: "<p><strong>PC</strong> の幅で見ています。このテキストには、端末が PC のときだけ表示する条件が付いています。</p>",
-      }),
+      textOf(registry, "<p><strong>PC</strong> の幅で見ています。このテキストには、端末が PC のときだけ表示する条件が付いています。</p>"),
       [{ kind: "core:device", in: ["pc"] }],
     ),
     withConditions(
-      registry.createNode("tajushin:text", {
-        text: "<p><strong>スマートフォン</strong>の幅（600px 以下）で見ています。このテキストは、端末がスマートフォンのときだけ表示します。</p>",
-      }),
+      textOf(registry, "<p><strong>スマートフォン</strong>の幅（600px 以下）で見ています。このテキストは、端末がスマートフォンのときだけ表示します。</p>"),
       [{ kind: "core:device", in: ["sp"] }],
     ),
-    registry.createNode("tajushin:text", {
-      text: "<p>編集画面では、条件にかかわらずどちらも表示し、右上に「表示条件」の印を付けます。選ぶと、インスペクタの「表示条件」で端末と期間を変えられます。</p>",
-    }),
+    textOf(registry, "<p>編集画面では、条件にかかわらずどちらも表示し、右上に「表示条件」の印を付けます。選ぶと、インスペクタの「表示条件」で端末と期間を変えられます。</p>"),
   );
   return page;
 }

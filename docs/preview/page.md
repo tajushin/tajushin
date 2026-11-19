@@ -52,9 +52,8 @@ const content = document.querySelector<HTMLElement>("#content")!;
 const isPreview = new URLSearchParams(location.search).get("tajushin") === "preview";
 
 if (isPreview) {
-  // プレビューでは編集用のボタンとフッターを出さない
-  document.querySelector("#tajushin-edit")?.remove();
-  document.querySelector(".site-footer")?.remove();
+  // プレビューでは押しても動かない、編集のボタンなどのデモの操作（data-demo-control を付けたもの）を出さない
+  for (const control of document.querySelectorAll("[data-demo-control]")) control.remove();
   const { startPreview } = await import("./preview");
   await startPreview(content); // startPreviewAgent({ container: content, renderer }) を呼ぶ
 } else {
