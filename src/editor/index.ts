@@ -2,10 +2,12 @@ import {
   DEVICE_CONDITION,
   PERIOD_CONDITION,
   Session,
+  conditionError,
   conditionsOf,
   isCondition,
   isFixedTemplateBlock,
   isPropVisible,
+  isRestricted,
   isShownInTemplate,
   isShown,
   resolve,
@@ -146,13 +148,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   /** 危ない出力を宣言した型。プレビューは、これらを描いた HTML を無害化してから入れる */
   const inertTypes = registry.list().flatMap((d) => (d.capabilities?.some((c) => INERT_CAPABILITIES.includes(c)) ? [d.type] : []));
   /** この編集画面で許していない capabilities を宣言した型か。追加・編集させない（移動・削除はできる） */
-  const isRestricted = (def: Definition): boolean =>
-    options.allowedCapabilities !== undefined && (def.capabilities ?? []).some((c) => !options.allowedCapabilities!.includes(c));
+  const notAllowed = (def: Definition): boolean => isRestricted(def.capabilities, options.allowedCapabilities);
 
   /** 型ごとの、プレビューでその場で編集する props（リッチテキストと inline の文字列）と、その形式 */
   const inline: Record<TypeName, Record<string, string>> = {};
   for (const def of registry.list()) {
-    if (isRestricted(def)) continue; // 編集させない型は、その場の編集もさせない
+    if (notAllowed(def)) continue; // 編集させない型は、その場の編集もさせない
     for (const [key, spec] of Object.entries(def.props)) {
       const format = spec.kind === "richText" ? spec.format : spec.kind === "string" && spec.inline ? "text" : null;
       if (format !== null) (inline[def.type] ??= {})[key] = format;
@@ -226,7 +227,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const inPalette = (def: Definition): boolean =>
       def.groups.some((g) => paletteGroups.includes(g)) &&
       !isFixedTemplateBlock(def) &&
-      !isRestricted(def) &&
+      !notAllowed(def) &&
       isShownInTemplate(def, options.template);
     const sets = options.blockSets ?? [];
     const listed = new Set(sets.flatMap((set) => set.blocks.map((def) => def.type)));
@@ -566,11 +567,16 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     if (shown !== null && shownProps(id) !== shown) renderInspector(key);
   }
 
+  /** インスペクタに入力欄を出す props か（hidden でなく、visibleWhen を満たすもの） */
+  function inInspector(def: Definition, key: string, props: TjNode["props"]): boolean {
+    return !def.props[key]!.hidden && isPropVisible(def, key, props);
+  }
+
   /** インスペクタに入力欄を出す props のキー（visibleWhen を満たすもの）をつないだ文字列 */
   function shownProps(id: NodeId): string {
     const node = session.get(id);
     const def = node && registry.get(node.type);
-    return def ? Object.keys(def.props).filter((key) => !def.props[key]!.hidden && isPropVisible(def, key, node.props)).join() : "";
+    return def ? Object.keys(def.props).filter((key) => inInspector(def, key, node.props)).join() : "";
   }
 
   /**
@@ -790,7 +796,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         ),
       );
     }
-    const restricted = isRestricted(def);
+    const restricted = notAllowed(def);
     if (restricted) {
       inspector.append(
         h("p", { class: "hint note" }, "この種類のブロック（任意の HTML など）を編集する権限がありません。移動と削除はできます。"),
@@ -800,7 +806,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       const groups = new Map<string, [string, PropSpec][]>();
       for (const [key, spec] of Object.entries(def.props)) {
         // hidden の props は出さない。数値の欄の中に描く真偽値（toggle）も、単独の欄は出さない
-        if (spec.hidden || !isPropVisible(def, key, node.props) || toggleKeys[def.type]?.has(key)) continue;
+        if (!inInspector(def, key, node.props) || toggleKeys[def.type]?.has(key)) continue;
         if (spec.group === undefined) inspector.append(field(node, key, spec));
         else groups.set(spec.group, [...(groups.get(spec.group) ?? []), [key, spec]]);
       }
@@ -812,9 +818,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       const where = spec.label ?? "中";
       inspector.append(h("p", { class: "hint note" }, `${where}は空です。左の「ブロックを追加」で選ぶと、ここに入ります。`));
     }
-    // 表示条件を付けられるのは、ブロックを置く場所の Node だけ（ルート・グリッドのマスなどは付けない）。
-    // テンプレート固有ブロックは利用者が削除できないので、期間などで隠せないようにする
-    if (blocksLocation(node.id) && !isTemplate && !restricted) inspector.append(conditionsSection(node));
+    // 表示条件を付けられるかは Session が決める（ブロックを置く場所の Node だけ。テンプレート固有ブロックには付けない）
+    if (session.canSetWhen(node.id) === null && !restricted) inspector.append(conditionsSection(node));
     if (focusKey !== undefined) controls.get(focusKey)?.focus();
     const moves = movesOf(node.id);
     if (moves) {
@@ -825,7 +830,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       up.addEventListener("click", () => moveBy(node.id, -1));
       down.addEventListener("click", () => moveBy(node.id, 1));
       const buttons = h("div", { class: "action-buttons" }, up, down);
-      if (!isTemplate) {
+      if (session.canRemove(node.id) === null) {
         const del = h("button", { type: "button", class: "danger" }, buttonIcon("delete"), "削除");
         del.addEventListener("click", () => removeNode(node.id));
         buttons.append(del);
@@ -909,9 +914,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   // ───────────── 表示条件 ─────────────
 
-  /** 条件の値が正しいか（形・登録された種類の check）。正しくない条件は Session が受け付けない */
+  /** 条件の値が正しいか（Session と同じ規則）。正しくない条件は Session が受け付けない */
   function isValidCondition(value: unknown): value is Condition {
-    return isCondition(value) && (registry.condition(value.kind)?.check(value) ?? null) === null;
+    return conditionError(value, (kind) => registry.condition(kind)) === null;
   }
 
   /**

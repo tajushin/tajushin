@@ -7,12 +7,12 @@ import {
   extendType,
   isPropVisible,
   resolve,
-  templatesOf,
   type Json,
   type Node,
   type PropSpec,
   type RootSnapshot,
 } from "./index";
+import { templatesOf } from "./definition";
 
 const page = defineType({
   type: "test:page",
@@ -344,6 +344,17 @@ describe("テンプレート固有ブロック", () => {
   it("削除できない", () => {
     const s = openWithCards();
     expect(s.apply({ ops: [{ op: "remove", id: "t" }] }).ok).toBe(false);
+    expect(ids(s)).toEqual(["a", "t", "b"]);
+  });
+
+  it("canRemove・canSetWhen は、削除と表示条件を受け付けるかを、Root を変えずに答える", () => {
+    const s = openWithCards();
+    expect(s.canRemove("t")).toBe("テンプレート固有ブロック（カード）は削除できません");
+    expect(s.canRemove("root")).not.toBeNull();
+    expect(s.canRemove("a")).toBeNull();
+    expect(s.canSetWhen("t")).toBe("テンプレート固有ブロック（カード）には表示条件を付けられません");
+    expect(s.canSetWhen("root")).not.toBeNull();
+    expect(s.canSetWhen("a")).toBeNull();
     expect(ids(s)).toEqual(["a", "t", "b"]);
   });
 

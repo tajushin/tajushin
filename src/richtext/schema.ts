@@ -11,7 +11,17 @@ import {
 } from "prosemirror-model";
 import type { Command } from "prosemirror-state";
 import { highlightBackground, normalizeHexColor, parseHighlightBackground, parseTextAlign, type TextAlign } from "../renderer/html";
-import { identifiedByTag, markAttributes, readMarkAttrs, toggleAttrs, type MarkAttrs, type TextFormat, type TextMark } from "../renderer/text-format";
+import {
+  emptyMarkAttrs,
+  identifiedByTag,
+  markAttrNames,
+  markAttributes,
+  readMarkAttrs,
+  toggleAttrs,
+  type MarkAttrs,
+  type TextFormat,
+  type TextMark,
+} from "../renderer/text-format";
 import { alignAttr, dlBackspace, dlEnter } from "./commands";
 
 // 形式の宣言（tajushin/renderer の defineTextFormat）から、ProseMirror のスキーマと、値との変換を作る。
@@ -131,11 +141,6 @@ function nodesOf(format: TextFormat): Record<string, NodeSpec> {
 
 // ── 装飾 ──
 
-/** マークの属性の名前（属性・style のプロパティ・class の組） */
-function attrNames(mark: TextMark): string[] {
-  return [...Object.keys(mark.attributes ?? {}), ...Object.keys(mark.classes ?? {}), ...Object.keys(mark.styles ?? {})];
-}
-
 function markSpecOf(format: TextFormat, mark: TextMark): MarkSpec {
   const byTag = identifiedByTag(format, mark);
   const parseDOM: ParseRule[] = [
@@ -144,7 +149,7 @@ function markSpecOf(format: TextFormat, mark: TextMark): MarkSpec {
     ...pasteRules(mark),
   ];
   return {
-    attrs: Object.fromEntries(attrNames(mark).map((name) => [name, { default: null }])),
+    attrs: Object.fromEntries(markAttrNames(mark).map((name) => [name, { default: null }])),
     // リンクは、端で打った文字に広げない
     inclusive: mark.control.kind !== "link",
     parseDOM,
@@ -166,7 +171,7 @@ function pasteRules(mark: TextMark): ParseRule[] {
   const styled = (property: string, value: string | null): Attrs | false => {
     const check = mark.styles?.[property];
     const checked = value !== null && check ? check(value) : null;
-    return checked ? { ...Object.fromEntries(attrNames(mark).map((name) => [name, null])), [property]: checked } : false;
+    return checked ? { ...emptyMarkAttrs(mark), [property]: checked } : false;
   };
   switch (mark.standard) {
     case "strong":

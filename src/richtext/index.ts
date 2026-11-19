@@ -5,7 +5,8 @@ import { Fragment, Slice, type Mark, type MarkType, type Node as PmNode } from "
 import { EditorState, Plugin, TextSelection, type Command } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import type { InlineEditor, InlineEditorOptions, InlineEditorPlugin } from "../preview/inline";
-import { STANDARD_TEXT_FORMATS, isRestricted, toggleAttrs, type ColorChoice, type TextFormat, type TextMark } from "../renderer/text-format";
+import { isRestricted } from "../core/index";
+import { STANDARD_TEXT_FORMATS, restrictedParts, toggleAttrs, type ColorChoice, type MarkAttrs, type TextFormat, type TextMark } from "../renderer/text-format";
 import {
   canAlign,
   clearFormatting,
@@ -214,15 +215,10 @@ function withoutRestricted(slice: Slice, allowed: readonly string[]): Slice {
     marks.flatMap((m) => {
       const mark = textMarkOf(m.type.spec);
       if (!mark) return [m];
-      if (isRestricted(mark.capabilities, allowed)) return [];
-      let attrs: Record<string, unknown> | null = null;
-      for (const [name, rule] of Object.entries(mark.attributes ?? {})) {
-        if (m.attrs[name] == null || !isRestricted(rule.capabilities, allowed)) continue;
-        if (rule.required) return [];
-        attrs ??= { ...m.attrs };
-        attrs[name] = null;
-      }
-      return [attrs ? m.type.create(attrs) : m];
+      const restricted = restrictedParts(mark, m.attrs as MarkAttrs, allowed);
+      if (restricted.mark || restricted.attributes.some((name) => mark.attributes![name]!.required)) return [];
+      if (restricted.attributes.length === 0) return [m];
+      return [m.type.create({ ...m.attrs, ...Object.fromEntries(restricted.attributes.map((name) => [name, null])) })];
     });
   const map = (fragment: Fragment): Fragment => {
     const nodes: PmNode[] = [];

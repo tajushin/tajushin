@@ -1,8 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { promisify } from "node:util";
 import { bundle } from "lightningcss";
 import { build, parseSync, type Plugin, type Rolldown } from "vite";
 import { tajushinAliases } from "../vite.config.ts";
@@ -211,6 +212,9 @@ function packageJson(): string {
 
 await rm(outDir, { recursive: true, force: true });
 await mkdir(entryDir, { recursive: true });
+// 型（.d.ts）の書き出しは JS のビルドに依らないので、並べて走らせる
+const declarations = tsc("-p", join(ROOT, "tsconfig.types.json"));
+declarations.catch(() => {}); // 待つのは後（ここで失敗しても、後の await で例外になる）
 
 // 並べた順にビルドする（前のファイルに入ったソースを、後のファイルの import にする）
 const built: BuiltFile[] = [];
@@ -223,9 +227,14 @@ if (errors.length) throw new Error(`配布物の割り当てが崩れている:\
 for (const [name, file] of Object.entries(CSS_FILES)) {
   await writeFile(join(outDir, file), `${banner}\n${bundle({ filename: sourceOf(name), minify: true }).code}`);
 }
-/** tsc を動かす（リポジトリの typescript を、いま動いている Node で） */
-function tsc(...args: string[]): void {
-  execFileSync(process.execPath, [join(ROOT, "node_modules", "typescript", "bin", "tsc"), ...args], { stdio: "inherit" });
+/** tsc を動かす（リポジトリの typescript を、いま動いている Node で）。エラーは tsc の出力ごと例外にする */
+async function tsc(...args: string[]): Promise<void> {
+  try {
+    await promisify(execFile)(process.execPath, [join(ROOT, "node_modules", "typescript", "bin", "tsc"), ...args]);
+  } catch (err) {
+    const { stdout = "", stderr = "" } = err as { stdout?: string; stderr?: string };
+    throw new Error(`tsc ${args.join(" ")} が失敗した\n${stdout}${stderr}`);
+  }
 }
 
 /** 型（.d.ts）の相対 import の指す先（"../core/index"） */
@@ -263,7 +272,8 @@ async function checkTypes(): Promise<void> {
     await cp(outDir, join(dir, "node_modules", PACKAGE_DIR), { recursive: true });
     await copyFile(join(ROOT, "scripts", "package-types-check.ts"), join(dir, "check.ts"));
     await writeFile(join(dir, "package.json"), `${JSON.stringify({ type: "module" })}\n`);
-    for (const resolution of ["Bundler", "NodeNext"]) {
+    // Bundler と NodeNext の検査は互いに依らないので、並べて走らせる
+    const checks = ["Bundler", "NodeNext"].map(async (resolution) => {
       const tsconfig = {
         compilerOptions: {
           strict: true,
@@ -279,15 +289,17 @@ async function checkTypes(): Promise<void> {
         },
         files: ["check.ts"],
       };
-      await writeFile(join(dir, "tsconfig.json"), JSON.stringify(tsconfig, null, 2));
-      tsc("-p", join(dir, "tsconfig.json"));
-    }
+      const file = join(dir, `tsconfig.${resolution.toLowerCase()}.json`);
+      await writeFile(file, JSON.stringify(tsconfig, null, 2));
+      await tsc("-p", file);
+    });
+    await Promise.all(checks);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
 
-tsc("-p", join(ROOT, "tsconfig.types.json"));
+await declarations;
 await addTypeExtensions();
 await writeFile(join(outDir, "package.json"), packageJson());
 await copyFile(join(ROOT, "LICENSE"), join(outDir, "LICENSE"));

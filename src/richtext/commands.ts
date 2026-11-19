@@ -49,17 +49,17 @@ export function setMark(type: MarkType, attrs: Attrs | null): Command {
 }
 
 /** 書式のマーク（リンク以外）。canEdit が false のもの（利用者に許されていない装飾）は除く */
-export function formatMarks(schema: Schema, canEdit: (type: MarkType) => boolean = () => true): MarkType[] {
+function formatMarks(schema: Schema, canEdit: (type: MarkType) => boolean): MarkType[] {
   return Object.values(schema.marks).filter((type) => textMarkOf(type.spec)?.control.kind !== "link" && canEdit(type));
 }
 
 /** 選択範囲（カーソルだけのときは次に打つ文字）に、取り消せる書式があるか */
-export function hasFormatting(state: EditorState, canEdit?: (type: MarkType) => boolean): boolean {
+export function hasFormatting(state: EditorState, canEdit: (type: MarkType) => boolean): boolean {
   return formatMarks(state.schema, canEdit).some((type) => markActive(state, type));
 }
 
 /** 書式を取り消す。リンクと、利用者に許されていない装飾は残す */
-export function clearFormatting(canEdit?: (type: MarkType) => boolean): Command {
+export function clearFormatting(canEdit: (type: MarkType) => boolean): Command {
   return (state, dispatch) => {
     if (!hasFormatting(state, canEdit)) return false;
     const { from, to, empty } = state.selection;
@@ -80,20 +80,25 @@ export const insertHardBreak: Command = (state, dispatch) => {
   return true;
 };
 
-/** 選択範囲にかかるリンク（link のマーク）の範囲。カーソルだけのときは、カーソルのあるリンク全体 */
-export function linkRange(state: EditorState, link: MarkType | undefined = state.schema.marks.link): { from: number; to: number } | null {
-  if (!link) return null;
+/**
+ * 選択範囲にかかるリンク（link のマーク）の範囲と、そのマーク（範囲の中で最初に見つかったもの）。
+ * カーソルだけのときは、カーソルのあるリンク全体
+ */
+export function linkRange(state: EditorState, link: MarkType): { from: number; to: number; mark: Mark } | null {
   const { from, to, empty, $from } = state.selection;
-  if (!empty) return state.doc.rangeHasMark(from, to, link) ? { from, to } : null;
+  if (!empty) {
+    const found = markAt(state, link);
+    return found ? { from, to, mark: found } : null;
+  }
   const mark = link.isInSet($from.marks());
   if (!mark) return null;
   // カーソルを含む、同じリンクが続く範囲を段落の中で探す
   const base = $from.start();
   let start = -1;
   let end = -1;
-  let found: { from: number; to: number } | null = null;
+  let found: { from: number; to: number; mark: Mark } | null = null;
   const close = (): void => {
-    if (!found && start >= 0 && start <= from && from <= end) found = { from: start, to: end };
+    if (!found && start >= 0 && start <= from && from <= end) found = { from: start, to: end, mark };
     start = -1;
   };
   $from.parent.forEach((child, offset) => {

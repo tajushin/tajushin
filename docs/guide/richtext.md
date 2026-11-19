@@ -171,6 +171,9 @@ const sup: TextMark = { name: "sup", label: "上付き", tag: "sup", control: { 
 
 検査（`check`）は、値を正規形にして返し、許さない値なら `null` を返す関数。`plainText`（改行の無い文字列）・`oneOf([…])` を使える。
 
+`color`・`highlight` の部品で役割を使うときは、`classes.role` に役割と同じ並びで class を書く（背景色は `classes.height` にも、
+高さと同じ並びで書く）。ツールバーの役割の見本の色は、class と同じ名前の CSS 変数の値（無ければ役割の `color`）。
+
 装飾 1 つは要素 1 つで、属性・style・class は宣言の順に正規形で書く。そのため、書き出した値を許可リストに通しても変わらない。
 `defineTextFormat` は、次の宣言を例外にする。
 

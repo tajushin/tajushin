@@ -152,6 +152,16 @@ export function conditionsOf(when: unknown): Condition[] {
   return Array.isArray(when) ? when : [when as Condition];
 }
 
+/**
+ * 表示条件 1 つの誤り。正しければ null。形（kind が文字列のオブジェクト）を見て、登録された種類なら、その種類の check で値も見る。
+ * 登録されていない種類は形だけを見る（評価は Renderer・公開ページに任せる）。Session と Editor が同じ規則で見る
+ */
+export function conditionError(value: unknown, kindOf: (kind: string) => ConditionKind | undefined): string | null {
+  if (!isCondition(value)) return "表示条件は kind（文字列）を持つオブジェクトにしてください";
+  const error = kindOf(value.kind)?.check(value) ?? null;
+  return error === null ? null : `表示条件（${value.kind}）: ${error}`;
+}
+
 /** 値が表示条件の形（kind が文字列のオブジェクト）か。値の中身は種類ごとの check で見る */
 export function isCondition(value: unknown): value is Condition {
   return (

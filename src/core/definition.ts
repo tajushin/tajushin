@@ -221,6 +221,14 @@ export interface Definition {
 }
 
 /**
+ * capabilities（型・リッチテキストの装飾や属性が宣言したもの）に、利用者に許されていないものがあるか。
+ * allowed は mountEditor の allowedCapabilities と同じもので、undefined ならすべて許す
+ */
+export function isRestricted(capabilities: readonly string[] | undefined, allowed: readonly string[] | undefined): boolean {
+  return allowed !== undefined && (capabilities ?? []).some((c) => !allowed.includes(c));
+}
+
+/**
  * ブロックセット。Editor のパレットで、ブロックをまとめて見出しを付けて出す単位（mountEditor の blockSets）。
  * Registry には、blocks を別に登録する
  */

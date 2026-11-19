@@ -30,7 +30,7 @@ export function safeImageUrl(value: string): string {
 }
 
 /** URL のスキーム（小文字）。相対 URL なら undefined */
-function urlScheme(value: string): string | undefined {
+export function urlScheme(value: string): string | undefined {
   // ブラウザは URL の中のタブ・改行などを無視するので、それを除いてからスキームを見る
   const compact = value.replace(/[\u0000- \u007f]/g, "");
   return /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(compact)?.[1]?.toLowerCase();
@@ -203,21 +203,39 @@ interface AttributeChecks {
 }
 
 function sanitizeAttributes(source: string, allowed: readonly string[], checks: AttributeChecks): string {
-  const seen = new Set<string>();
   let out = "";
-  for (const m of readAttributes(source)) {
-    const name = m[1]!.toLowerCase();
-    if (!allowed.includes(name) || seen.has(name)) continue;
-    seen.add(name);
-    let value: string | null = decodeEntities(m[2] ?? m[3] ?? m[4] ?? "");
-    if (URL_ATTRIBUTES.has(name)) value = safeUrl(value);
-    if (name === "style") value = sanitizeStyle(value, checks.styles);
-    else if (name === "class" && checks.classes) value = sanitizeClass(value, checks.classes);
-    else if (Object.hasOwn(checks.values, name)) value = checks.values[name]!(value);
+  for (const [name, raw] of attributePairs(source)) {
+    if (!allowed.includes(name)) continue;
+    const value =
+      name === "style"
+        ? sanitizeStyle(raw, checks.styles)
+        : name === "class" && checks.classes
+          ? sanitizeClass(raw, checks.classes)
+          : checkAttribute(name, raw, Object.hasOwn(checks.values, name) ? checks.values[name] : undefined);
     if (value === null || (value === "" && (name === "style" || name === "class"))) continue;
     out += ` ${name}="${escapeHtml(value)}"`;
   }
   return out;
+}
+
+/**
+ * 属性の値を検査に通す（無ければそのまま）。href・src は、検査の前に safeUrl を通す（javascript: の URL は検査でも許せない）。
+ * 許可リストと、リッチテキストの装飾の読み込み（readMarkAttrs）が同じ規則で見る
+ */
+export function checkAttribute(name: string, value: string, check?: ValueCheck): string | null {
+  const v = URL_ATTRIBUTES.has(name) ? safeUrl(value) : value;
+  return check ? check(v) : v;
+}
+
+/** タグの中の属性を [名前（小文字）, 値（文字参照を戻したもの）] で読む。同じ名前は最初のものだけ（ブラウザと同じ） */
+function* attributePairs(source: string): Generator<[string, string]> {
+  const seen = new Set<string>();
+  for (const m of readAttributes(source)) {
+    const name = m[1]!.toLowerCase();
+    if (seen.has(name)) continue;
+    seen.add(name);
+    yield [name, decodeEntities(m[2] ?? m[3] ?? m[4] ?? "")];
+  }
 }
 
 /** style 属性から、許したプロパティだけを正規形にして残す */
@@ -256,13 +274,7 @@ export function* readTags(html: string): Generator<{ name: string; attributes: M
   const token = new RegExp(TOKEN.source, "g");
   for (let m = token.exec(html); m; m = token.exec(html)) {
     const [, openName, attrs] = m;
-    if (openName === undefined) continue;
-    const attributes = new Map<string, string>();
-    for (const a of readAttributes(attrs ?? "")) {
-      const name = a[1]!.toLowerCase();
-      if (!attributes.has(name)) attributes.set(name, decodeEntities(a[2] ?? a[3] ?? a[4] ?? ""));
-    }
-    yield { name: openName.toLowerCase(), attributes };
+    if (openName !== undefined) yield { name: openName.toLowerCase(), attributes: new Map(attributePairs(attrs ?? "")) };
   }
 }
 

@@ -1,11 +1,12 @@
+import { isRestricted } from "../core/index";
 import {
   HIGHLIGHT_HEIGHTS,
+  checkAttribute,
   highlightBackground,
   normalizeHexColor,
   parseHighlightBackground,
   parseTextAlign,
   readStyle,
-  safeUrl,
   sanitizeHtml,
   type HighlightHeight,
   type HtmlAllowList,
@@ -144,7 +145,6 @@ const ALIGNED_TAG: Readonly<Record<Exclude<TextStructure, "dl">, string>> = { in
 const LINE_STYLES = new Set(["display", "text-align"]);
 const CLASS_NAME = /^-?[_a-zA-Z][_a-zA-Z0-9-]*$/;
 const ATTRIBUTE_NAME = /^[a-z][a-z0-9_.:-]*$/;
-const URL_ATTRIBUTES = new Set(["href", "src"]);
 
 /** 形式を宣言する。宣言に誤りがあれば例外を投げる */
 export function defineTextFormat(spec: TextFormatSpec): TextFormat {
@@ -219,8 +219,7 @@ function checkMarks(marks: readonly TextMark[], fail: (message: string) => never
         claim(`${tag} .${name}`, " class の名前", mark);
       }
     }
-    const shared = tag === "span" || marks.some((other) => other !== mark && other.tag === tag);
-    if (shared && keys.size === 0) {
+    if (!identifiedByTag({ marks }, mark) && keys.size === 0) {
       fail(`マーク "${mark.name}" は <${tag}> だけでは見分けられないので、classes・styles・attributes のどれかを持たせてください`);
     }
     checkControl(mark, fail);
@@ -237,21 +236,22 @@ function checkControl(mark: TextMark, fail: (message: string) => never): void {
       if (Object.values(mark.attributes ?? {}).some((rule) => rule.required)) fail(`${of}: 必ず要る属性を持つマークは切り替えにできません`);
       if (Object.values(mark.classes ?? {}).some((names) => names.length !== 1)) fail(`${of}: 候補が 2 つ以上の class の組を持つマークは切り替えにできません`);
       return;
-    case "choice": {
-      const values = [...Object.keys(mark.attributes ?? {}), ...Object.keys(mark.styles ?? {}), ...Object.keys(mark.classes ?? {})];
-      if (!values.includes(control.attr)) fail(`${of}: 属性 "${control.attr}" がマークにありません`);
+    case "choice":
+      if (!markAttrNames(mark).includes(control.attr)) fail(`${of}: 属性 "${control.attr}" がマークにありません`);
+      return;
+    case "color":
+    case "highlight": {
+      // 役割は、classes.role の同じ位置の class で書く（背景色の高さも、classes.height の同じ位置）
+      const roles = mark.classes?.role ?? [];
+      if (control.roles.length > 0 && roles.length !== control.roles.length) fail(`${of}: class の組 "role" に、役割と同じ数の名前が要ります`);
+      const heights = mark.classes?.height ?? [];
+      if (control.kind === "highlight" && control.roles.length > 0 && heights.length !== control.heights.length) {
+        fail(`${of}: class の組 "height" に、高さと同じ数の名前が要ります`);
+      }
+      const property = control.kind === "color" ? "color" : "background-image";
+      if ((control.colors.length > 0 || control.custom) && !mark.styles?.[property]) fail(`${of}: パレットの色には style の ${property} が要ります`);
       return;
     }
-    case "color":
-      if (control.roles.length > 0 && !mark.classes?.role) fail(`${of}: 役割には class の組 "role" が要ります`);
-      if ((control.colors.length > 0 || control.custom) && !mark.styles?.color) fail(`${of}: パレットの色には style の color が要ります`);
-      return;
-    case "highlight":
-      if (control.roles.length > 0 && !(mark.classes?.role && mark.classes.height)) fail(`${of}: 役割には class の組 "role" と "height" が要ります`);
-      if ((control.colors.length > 0 || control.custom) && !mark.styles?.["background-image"]) {
-        fail(`${of}: パレットの色には style の background-image が要ります`);
-      }
-      return;
     case "link":
       if (!mark.attributes?.href?.required) fail(`${of}: 必ず要る属性 href が要ります`);
       return;
@@ -302,8 +302,8 @@ export function sanitizeText(value: string, format: TextFormat, mode: "edit" | "
 
 // ── マークの読み書き（DOM を使わない。tajushin/richtext と、保存の検査が使う） ──
 
-/** マークを要素だけで見分けられるか（ほかのマークと要素が違い、span でない） */
-export function identifiedByTag(format: TextFormat, mark: TextMark): boolean {
+/** マークを要素だけで見分けられるか（形式のほかのマークと要素が違い、span でない） */
+export function identifiedByTag(format: Pick<TextFormat, "marks">, mark: TextMark): boolean {
   return mark.tag !== "span" && format.marks.every((other) => other === mark || other.tag !== mark.tag);
 }
 
@@ -316,20 +316,23 @@ export function readMarkAttrs(mark: TextMark, attribute: (name: string) => strin
   let found = false;
   for (const [name, rule] of Object.entries(mark.attributes ?? {})) {
     const raw = attribute(name);
-    const value = raw === null ? null : rule.check(URL_ATTRIBUTES.has(name) ? safeUrl(raw) : raw);
+    const value = raw === null ? null : checkAttribute(name, raw, rule.check);
     if (rule.required && value === null) return null;
     if (value !== null) found = true;
     attrs[name] = value;
   }
-  const classList = (attribute("class") ?? "").split(/\s+/);
-  for (const [group, names] of Object.entries(mark.classes ?? {})) {
+  // class・style は、そのマークが持つときだけ読む（span には装飾が 1 つずつ付き、マークごとに読むため）
+  const classes = Object.entries(mark.classes ?? {});
+  const classList = classes.length > 0 ? (attribute("class") ?? "").split(/\s+/) : [];
+  for (const [group, names] of classes) {
     const name = names.find((n) => classList.includes(n)) ?? null;
     if (name !== null) found = true;
     attrs[group] = name;
   }
-  const style = new Map(readStyle(attribute("style") ?? ""));
-  for (const [property, check] of Object.entries(mark.styles ?? {})) {
-    const raw = style.get(property);
+  const styles = Object.entries(mark.styles ?? {});
+  const style = styles.length > 0 ? new Map(readStyle(attribute("style") ?? "")) : null;
+  for (const [property, check] of styles) {
+    const raw = style?.get(property);
     const value = raw === undefined ? null : check(raw);
     if (value) found = true;
     attrs[property] = value || null;
@@ -356,18 +359,38 @@ export function markAttributes(mark: TextMark, attrs: MarkAttrs, publish: boolea
   return out;
 }
 
+/** マークの属性の名前（属性・class の組・style のプロパティ）。ProseMirror のマークの属性と同じ */
+export function markAttrNames(mark: TextMark): string[] {
+  return [...Object.keys(mark.attributes ?? {}), ...Object.keys(mark.classes ?? {}), ...Object.keys(mark.styles ?? {})];
+}
+
+/** マークの属性を全部 null にしたもの（付け替えるときの土台） */
+export function emptyMarkAttrs(mark: TextMark): MarkAttrs {
+  return Object.fromEntries(markAttrNames(mark).map((name) => [name, null]));
+}
+
 /** マークを切り替えで付けるときの属性（候補が 1 つの class の組は、その名前） */
 export function toggleAttrs(mark: TextMark): MarkAttrs {
-  const attrs: MarkAttrs = {};
-  for (const name of Object.keys(mark.attributes ?? {})) attrs[name] = null;
-  for (const [group, names] of Object.entries(mark.classes ?? {})) attrs[group] = names.length === 1 ? names[0]! : null;
-  for (const property of Object.keys(mark.styles ?? {})) attrs[property] = null;
+  const attrs = emptyMarkAttrs(mark);
+  for (const [group, names] of Object.entries(mark.classes ?? {})) if (names.length === 1) attrs[group] = names[0]!;
   return attrs;
 }
 
-/** 利用者に許されていない capabilities を含むか。allowed が undefined ならすべて許す */
-export function isRestricted(capabilities: readonly string[] | undefined, allowed: readonly string[] | undefined): boolean {
-  return allowed !== undefined && (capabilities ?? []).some((c) => !allowed.includes(c));
+/**
+ * マークのうち、利用者に許されていないもの。mark はマークそのもの（capabilities）が、attributes は値のある属性のうち
+ * その属性の capabilities が許されていないもの。貼り付けの読み込みと、保存の検査が同じ規則で見る
+ */
+export function restrictedParts(
+  mark: TextMark,
+  attrs: Readonly<MarkAttrs>,
+  allowed: readonly string[] | undefined,
+): { mark: boolean; attributes: string[] } {
+  return {
+    mark: isRestricted(mark.capabilities, allowed),
+    attributes: Object.entries(mark.attributes ?? {}).flatMap(([name, rule]) =>
+      attrs[name] != null && isRestricted(rule.capabilities, allowed) ? [name] : [],
+    ),
+  };
 }
 
 // ── 見た目（CSS） ──
@@ -575,8 +598,7 @@ export function highlightMark(options: ColorOptions & { heights?: readonly Highl
   const css: Record<string, string> = {};
   for (const r of roles) css[`tajushin-highlight-${r.name}`] = `--tajushin-highlight: var(--tajushin-highlight-${r.name}, ${normalizeHexColor(r.color)})`;
   for (const h of heights) {
-    const at = HIGHLIGHT_HEIGHTS[h];
-    css[`tajushin-highlight-${h}`] = `background-image: linear-gradient(transparent ${at}%, var(--tajushin-highlight, transparent) ${at}%)`;
+    css[`tajushin-highlight-${h}`] = `background-image: ${highlightBackground("var(--tajushin-highlight, transparent)", h)}`;
   }
   return {
     name: "highlight",
@@ -613,6 +635,12 @@ export function oneOf(values: readonly string[]): ValueCheck {
   return (value) => (values.includes(value.trim()) ? value.trim() : null);
 }
 
+/** linkMark が持つ属性（ほかの属性は、追加の属性としてリンクのパネルに入力欄を出す） */
+export const LINK_ATTRIBUTES: readonly string[] = ["href", "target", "rel"];
+
+/** 「新しいタブで開く」の属性 */
+export const NEW_TAB_ATTRS = { target: "_blank", rel: "noopener noreferrer" } as const;
+
 /** href の検査（safeUrl を通した後の値。空なら無し） */
 function hrefCheck(value: string): string | null {
   return value.trim() ? value.trim() : null;
@@ -633,7 +661,7 @@ export function linkMark(
   } = {},
 ): TextMark {
   const newTab = options.newTab ?? false;
-  for (const name of ["href", "target", "rel"]) {
+  for (const name of LINK_ATTRIBUTES) {
     if (options.attributes && Object.hasOwn(options.attributes, name)) throw new Error(`リンクの属性 "${name}" は linkMark が持つので、attributes に書けません`);
   }
   return {
@@ -645,7 +673,7 @@ export function linkMark(
       href: { check: hrefCheck, required: true, label: "リンク先" },
       ...(newTab
         ? {
-            target: { check: oneOf(["_blank"]) },
+            target: { check: oneOf([NEW_TAB_ATTRS.target]) },
             rel: { check: (value) => (/^[a-z ]+$/i.test(value.trim()) ? value.trim().toLowerCase() : null) },
           }
         : {}),

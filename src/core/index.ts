@@ -1,6 +1,6 @@
 export type { Condition, Json, Node, NodeId, RootId, RootSnapshot, TypeName } from "./types";
 export type { ConditionContext, ConditionKind } from "./condition";
-export { DEVICE_CONDITION, PERIOD_CONDITION, STANDARD_CONDITIONS, conditionsOf, evaluateConditions, isCondition } from "./condition";
+export { DEVICE_CONDITION, PERIOD_CONDITION, STANDARD_CONDITIONS, conditionError, conditionsOf, evaluateConditions, isCondition } from "./condition";
 export type {
   BlockSet,
   BooleanProp,
@@ -21,7 +21,7 @@ export type {
   ExtendedType,
   UrlProp,
 } from "./definition";
-export { checkPropValue, defineType, extendType, isFixedTemplateBlock, isPropVisible, isShownInTemplate, templatesOf, validValue } from "./definition";
+export { checkPropValue, defineType, extendType, isFixedTemplateBlock, isPropVisible, isRestricted, isShownInTemplate, validValue } from "./definition";
 export { Registry } from "./registry";
 export { newId } from "./id";
 export type { ApplyResult, ChangeEvent, InsertRefusal, Location, Op, PropsPlan, Transaction, TransactionMeta } from "./session";

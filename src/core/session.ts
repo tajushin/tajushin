@@ -1,4 +1,4 @@
-import { isCondition } from "./condition";
+import { conditionError } from "./condition";
 import { checkPropValue, fillCount, isFixedTemplateBlock } from "./definition";
 import { cloneJson } from "./json";
 import type { Registry } from "./registry";
@@ -93,6 +93,9 @@ class ApplyError extends Error {
 type Placed = Pick<Node, "type" | "when">;
 
 /** テンプレート固有ブロック（を含む部分木）は、利用者の操作では追加・削除できない */
+const ROOT_WHEN_ERROR = "ルートの Node には表示条件を付けられません";
+const WHEN_PLACEMENT_ERROR = "表示条件を付けられるのは、ブロックを置く場所の Node だけです";
+
 function templateBlockError(label: string, action: "追加" | "削除" | "移動"): string {
   return `テンプレート固有ブロック（${label}）は${action}できません`;
 }
@@ -187,6 +190,22 @@ export class Session {
    */
   canMove(id: NodeId): string | null {
     return this.#refusal(() => this.#rejectImmovable(this.#entry(id)))?.message ?? null;
+  }
+
+  /**
+   * id の Node を削除できるか。削除できるなら null、できなければ理由を返す（Root は変えない）。
+   * ルートと、テンプレート固有ブロックを含む部分木は削除できない。Editor が削除のボタンを出すかに使う
+   */
+  canRemove(id: NodeId): string | null {
+    return this.#refusal(() => this.#rejectRemoval(this.#entry(id)))?.message ?? null;
+  }
+
+  /**
+   * id の Node に表示条件を付けられるか。付けられるなら null、付けられなければ理由を返す（Root は変えない）。
+   * Editor が表示条件の欄を出すかに使う（外すことは、ルートでなければいつでもできる）
+   */
+  canSetWhen(id: NodeId): string | null {
+    return this.#refusal(() => this.#rejectWhen(this.#entry(id)))?.message ?? null;
   }
 
   /**
@@ -429,8 +448,7 @@ export class Session {
 
   #remove(op: Extract<Op, { op: "remove" }>, changed: Set<NodeId>): Op {
     const entry = this.#entry(op.id);
-    if (entry.parent === null || entry.slot === null) throw new ApplyError("ルートの Node は削除できません");
-    this.#rejectTemplateBlockRemoval(entry.node);
+    this.#rejectRemoval(entry);
     const siblings = this.#entry(entry.parent).node.slots?.[entry.slot] ?? [];
     const index = siblings.indexOf(entry.node);
     const after = index > 0 ? siblings[index - 1]!.id : null;
@@ -501,15 +519,10 @@ export class Session {
 
   #setWhen(op: Extract<Op, { op: "setWhen" }>, changed: Set<NodeId>): Op {
     const entry = this.#entry(op.id);
-    if (entry.parent === null || entry.slot === null) throw new ApplyError("ルートの Node には表示条件を付けられません");
+    if (entry.parent === null || entry.slot === null) throw new ApplyError(ROOT_WHEN_ERROR);
     const when = op.when === null ? [] : this.#checkWhen(op.when);
-    const def = this.registry.get(entry.node.type);
-    // テンプレート固有ブロックは利用者が削除できないので、期間などで隠せないようにする（外すことはできる）
-    if (def && isFixedTemplateBlock(def) && !this.#replaying && when.length > 0) {
-      throw new ApplyError(`テンプレート固有ブロック（${def.editor.label}）には表示条件を付けられません`);
-    }
-    // 置き場所の型は置いたときに検査済みなので、表示条件を持てる Slot かだけを見る
-    this.#checkWhenPlacement(this.#slotSpec(this.#entry(entry.parent).node, entry.slot), when);
+    // 外すことはいつでもできる。付けるときだけ、付けられる Node かを見る（undo・取り消しでは戻すだけ）
+    if (!this.#replaying && Array.isArray(when) && when.length > 0) this.#rejectWhen(entry);
     const inverse: Op = { op: "setWhen", id: op.id, when: entry.node.when ?? null };
     // undo では、保存したデータの値（配列でないものも）をそのまま戻す
     if (Array.isArray(when) && when.length === 0) delete entry.node.when;
@@ -526,18 +539,26 @@ export class Session {
     if (this.#replaying) return when as Condition[];
     if (!Array.isArray(when)) throw new ApplyError("表示条件は配列にしてください");
     for (const condition of when) {
-      if (!isCondition(condition)) throw new ApplyError("表示条件は kind（文字列）を持つオブジェクトにしてください");
-      const error = this.registry.condition(condition.kind)?.check(condition) ?? null;
-      if (error) throw new ApplyError(`表示条件（${condition.kind}）: ${error}`);
+      const error = conditionError(condition, (kind) => this.registry.condition(kind));
+      if (error) throw new ApplyError(error);
     }
     return when;
   }
 
   /** 表示条件を持てるのは、blocks の Slot に置いた Node だけ（グリッドのマスなど、parts の Slot の子は隠せない） */
   #checkWhenPlacement(slot: SlotSpec, when: unknown): void {
-    if (!this.#replaying && slot.kind !== "blocks" && Array.isArray(when) && when.length > 0) {
-      throw new ApplyError("表示条件を付けられるのは、ブロックを置く場所の Node だけです");
-    }
+    if (!this.#replaying && slot.kind !== "blocks" && Array.isArray(when) && when.length > 0) throw new ApplyError(WHEN_PLACEMENT_ERROR);
+  }
+
+  /**
+   * 表示条件を付けられない Node なら拒否する。ルート・parts の Slot の子と、テンプレート固有ブロック
+   * （利用者が削除できないので、期間などで隠せないようにする）
+   */
+  #rejectWhen(entry: Entry): void {
+    if (entry.parent === null || entry.slot === null) throw new ApplyError(ROOT_WHEN_ERROR);
+    const def = this.registry.get(entry.node.type);
+    if (def && isFixedTemplateBlock(def)) throw new ApplyError(`テンプレート固有ブロック（${def.editor.label}）には表示条件を付けられません`);
+    if (this.#slotSpec(this.#entry(entry.parent).node, entry.slot).kind !== "blocks") throw new ApplyError(WHEN_PLACEMENT_ERROR);
   }
 
   /** parent の Definition の slot の定義。parent の型が登録されていないか、その Slot が無ければ拒否する */
@@ -658,19 +679,20 @@ export class Session {
   /** ルートと、動かせないテンプレート固有ブロック（movable: false）を含む部分木は動かせない */
   #rejectImmovable(entry: Entry): asserts entry is Entry & { parent: NodeId; slot: string } {
     if (entry.parent === null || entry.slot === null) throw new ApplyError("ルートの Node は移動できません");
-    const walk = (node: Node): void => {
-      const def = this.registry.get(node.type);
-      if (def?.movable === false) throw new ApplyError(templateBlockError(def.editor.label, "移動"));
-      for (const children of Object.values(node.slots ?? {})) children.forEach(walk);
-    };
-    walk(entry.node);
+    this.#rejectInSubtree(entry.node, (def) => def.movable === false, "移動");
   }
 
-  /** テンプレート固有ブロック（を含む部分木）は削除できない。追加できないことは #validateSubtree で検査する */
-  #rejectTemplateBlockRemoval(node: Node): void {
+  /** ルートと、テンプレート固有ブロックを含む部分木は削除できない。追加できないことは #validateSubtree で検査する */
+  #rejectRemoval(entry: Entry): asserts entry is Entry & { parent: NodeId; slot: string } {
+    if (entry.parent === null || entry.slot === null) throw new ApplyError("ルートの Node は削除できません");
+    this.#rejectInSubtree(entry.node, isFixedTemplateBlock, "削除");
+  }
+
+  /** 部分木に、refuse に当たる型の Node があれば拒否する（テンプレート固有ブロックの削除・移動） */
+  #rejectInSubtree(node: Node, refuse: (def: Definition) => boolean, action: "削除" | "移動"): void {
     const def = this.registry.get(node.type);
-    if (def && isFixedTemplateBlock(def)) throw new ApplyError(templateBlockError(def.editor.label, "削除"));
-    for (const children of Object.values(node.slots ?? {})) children.forEach((child) => this.#rejectTemplateBlockRemoval(child));
+    if (def && refuse(def)) throw new ApplyError(templateBlockError(def.editor.label, action));
+    for (const children of Object.values(node.slots ?? {})) for (const child of children) this.#rejectInSubtree(child, refuse, action);
   }
 
   #indexAfter(siblings: readonly Node[], after: NodeId | null): number {

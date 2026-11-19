@@ -1,5 +1,5 @@
 import type { ResolvedNode } from "../core/index";
-import { EDITABLE_ATTRIBUTE, type Renderer } from "../renderer/index";
+import { EDITABLE_ATTRIBUTE, urlScheme, type Renderer } from "../renderer/index";
 import { CONDITION_ICON, MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, type BlockKind } from "./icons";
 import { UI_ATTRIBUTE, createUiHost, type InlineAnchor, type InlineEditor, type InlineEditorPlugin } from "./inline";
 import {
@@ -119,7 +119,6 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
    */
   let conditionKeys: string[] = [];
   /** 危ない出力を宣言した型（capabilities）と、描いている木の中のそのブロックのキー。あれば、描いた HTML を無害化して入れる */
-  let inertTypes = new Set<string>();
   let inertKeys: string[] = [];
   /** 利用者に許した capabilities。undefined はすべて。その場の編集 UI に渡す */
   let capabilities: readonly string[] | undefined;
@@ -182,9 +181,10 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       // いったん <template> で解析し（中身は動かず、画像も読み込まない）、無害化してから入れる
       const template = document.createElement("template");
       template.innerHTML = html;
-      makeInert(template.content, inertKeys);
+      const scanned = makeInert(template.content, inertKeys);
       container.replaceChildren(template.content);
-      ranges = scanMarkers(container);
+      // 無害化で集めたマーカーは、文書に移しても同じ Comment なので、そのまま使う
+      ranges = scanned ?? scanMarkers(container);
       // 動かし始める前（transform の掛かっていない、移った先の位置）で、画面内に出すかを決める
       revealPending();
       if (before) animateMoves(before);
@@ -429,9 +429,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     if (!(target instanceof Node) || !container.contains(target)) return null;
     let best: MarkerRange | null = null;
     for (const range of ranges.values()) {
-      const afterStart = range.start.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING;
-      const beforeEnd = range.end.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_PRECEDING;
-      if (afterStart && beforeEnd && (!best || range.depth > best.depth)) best = range;
+      if (inRange(range, target) && (!best || range.depth > best.depth)) best = range;
     }
     return best?.key ?? null;
   }
@@ -515,8 +513,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       seen.add(element.id);
       const key = hitTest(element);
       const block = key ? labels[nodes.get(key)?.type ?? ""] : undefined;
-      const text = (element.textContent ?? "").replace(/\s+/g, " ").trim();
-      const name = text ? (text.length > 30 ? `${text.slice(0, 30)}…` : text) : `#${element.id}`;
+      const name = textPrefix(element, 30) || `#${element.id}`;
       out.push({ id: element.id, label: block ? `${name}（${block}）` : name });
     }
     return out;
@@ -632,7 +629,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         nodes = collectNodes(message.tree);
         templateKeys = [...nodes].flatMap(([key, node]) => (templateTypes.has(node.type) ? [key] : []));
         conditionKeys = [...nodes].flatMap(([key, node]) => (node.when?.length ? [key] : []));
-        inertTypes = new Set(message.inertTypes);
+        const inertTypes = new Set(message.inertTypes);
         inertKeys = [...nodes].flatMap(([key, node]) => (inertTypes.has(node.type) ? [key] : []));
         capabilities = message.capabilities;
         // 印は描画のメッセージごとに決め直す（描画が飛ばされても、後の別の描き直しに持ち越さない）
@@ -726,16 +723,19 @@ const URL_ATTRIBUTES = new Set(["href", "src", "action", "formaction", "xlink:hr
  * INERT_REMOVED を外し、そのブロックの中の埋め込みを目印に置き換える。ページ全体から外すのは、表の中に置いた要素が
  * 解析で表の前へ出されるなど、ブロックの範囲の外へ動くことがあるため。無害化するブロックが無ければ、スクリプトだけを外す
  */
-function makeInert(root: DocumentFragment, inertKeys: readonly string[]): void {
+function makeInert(root: DocumentFragment, inertKeys: readonly string[]): Map<string, MarkerRange> | null {
   if (inertKeys.length === 0) {
     for (const el of root.querySelectorAll(ALWAYS_REMOVED)) el.remove();
-    return;
+    return null;
   }
   for (const el of root.querySelectorAll(INERT_REMOVED)) el.remove();
   for (const el of root.querySelectorAll("*")) {
-    for (const { name, value } of [...el.attributes]) {
+    if (!el.hasAttributes()) continue;
+    for (const name of el.getAttributeNames()) {
       const lower = name.toLowerCase();
-      if (lower.startsWith("on") || lower === "srcdoc" || (URL_ATTRIBUTES.has(lower) && isScriptUrl(value))) el.removeAttribute(name);
+      if (lower.startsWith("on") || lower === "srcdoc" || (URL_ATTRIBUTES.has(lower) && isScriptUrl(el.getAttribute(name)!))) {
+        el.removeAttribute(name);
+      }
     }
   }
   const ranges = scanMarkers(root);
@@ -743,11 +743,13 @@ function makeInert(root: DocumentFragment, inertKeys: readonly string[]): void {
   for (const el of root.querySelectorAll(INERT_EMBEDS)) {
     if (inert.some((range) => inRange(range, el))) el.replaceWith(embedPlaceholder(el));
   }
+  return ranges;
 }
 
-/** javascript: などの、開くとスクリプトが動く URL か。ブラウザと同じく、制御文字と空白を除いてから見る */
+/** javascript: などの、開くとスクリプトが動く URL か（スキームの読み方は safeUrl と同じ） */
 function isScriptUrl(value: string): boolean {
-  return /^(?:javascript|vbscript):/i.test(value.replace(/[\u0000-\u0020]/g, ""));
+  const scheme = urlScheme(value);
+  return scheme === "javascript" || scheme === "vbscript";
 }
 
 /** node が、マーカーの範囲の中（開始と終了の間）にあるか */
@@ -756,6 +758,17 @@ function inRange(range: MarkerRange, node: globalThis.Node): boolean {
     (range.start.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
     (range.end.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) !== 0
   );
+}
+
+/** 要素の文字の先頭 max 文字（空白は詰める。長ければ … を付ける）。大きな要素でも、要る分の文字だけを読む */
+function textPrefix(element: Element, max: number): string {
+  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let text = "";
+  for (let node = walker.nextNode(); node && text.length <= max; node = walker.nextNode()) {
+    text = (text + (node.nodeValue ?? "")).replace(/\s+/g, " ");
+  }
+  text = text.trim();
+  return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
 /** 外した埋め込みの代わりに置く目印。編集画面のプレビューでだけ出る */

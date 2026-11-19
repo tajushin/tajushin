@@ -78,6 +78,7 @@ describe("defineTextFormat", () => {
     expect(define([span("a", { attributes: { onclick: { check: plainText, publishOnly: true } } })])).toThrow("script");
     expect(define([span("a", { classes: { a: ["x", "y"] } })])).toThrow("切り替えにできません");
     expect(define([{ name: "l", label: "l", tag: "a", control: { kind: "link", anchors: false, newTab: false } }])).toThrow("href");
+    expect(define([{ ...colorMark(), classes: { role: ["x-accent"] } }])).toThrow("役割と同じ数");
     expect(define([], { structure: "dl", align: true })).toThrow("揃え");
     expect(define([], { enter: "break" })).toThrow("inline");
   });

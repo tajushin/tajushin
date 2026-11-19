@@ -1,6 +1,7 @@
 import type { Node, NodeId, Registry, RootSnapshot } from "../core/index";
-import { readTags, sanitizeHtml } from "./html";
-import { identifiedByTag, isRestricted, readMarkAttrs, type TextFormat, type TextMark } from "./text-format";
+import { isRestricted } from "../core/index";
+import { readTags } from "./html";
+import { identifiedByTag, readMarkAttrs, restrictedParts, sanitizeText, type MarkAttrs, type TextFormat, type TextMark } from "./text-format";
 
 // 保存の API が使う、リッチテキストの装飾・属性ごとの権限の検査（CORE_DESIGN.md 13.1.6）。DOM を使わない。
 // 編集画面は、利用者に許されていない装飾・属性の部品を隠すだけなので、保存するときにもここで確かめる
@@ -84,7 +85,7 @@ function* restrictedItems(value: string, format: TextFormat, allowed: readonly s
     (mark) => isRestricted(mark.capabilities, allowed) || Object.values(mark.attributes ?? {}).some((r) => isRestricted(r.capabilities, allowed)),
   );
   if (marks.length === 0) return;
-  for (const tag of readTags(sanitizeHtml(value, format.publishAllowList))) {
+  for (const tag of readTags(sanitizeText(value, format, "publish"))) {
     for (const mark of marks) {
       if (mark.tag !== tag.name) continue;
       const attrs = readMarkAttrs(mark, (name) => tag.attributes.get(name) ?? null, identifiedByTag(format, mark));
@@ -94,14 +95,10 @@ function* restrictedItems(value: string, format: TextFormat, allowed: readonly s
   }
 }
 
-function* itemsOf(format: TextFormat, mark: TextMark, attrs: Record<string, string | null>, allowed: readonly string[]): Generator<RestrictedItem> {
-  if (isRestricted(mark.capabilities, allowed)) {
-    yield { key: JSON.stringify([format.name, mark.name, null, attrs]), mark: mark.name };
-  }
-  for (const [name, rule] of Object.entries(mark.attributes ?? {})) {
-    const value = attrs[name];
-    if (value != null && isRestricted(rule.capabilities, allowed)) {
-      yield { key: JSON.stringify([format.name, mark.name, name, value]), mark: mark.name, attribute: name };
-    }
+function* itemsOf(format: TextFormat, mark: TextMark, attrs: MarkAttrs, allowed: readonly string[]): Generator<RestrictedItem> {
+  const restricted = restrictedParts(mark, attrs, allowed);
+  if (restricted.mark) yield { key: JSON.stringify([format.name, mark.name, null, attrs]), mark: mark.name };
+  for (const name of restricted.attributes) {
+    yield { key: JSON.stringify([format.name, mark.name, name, attrs[name]]), mark: mark.name, attribute: name };
   }
 }
