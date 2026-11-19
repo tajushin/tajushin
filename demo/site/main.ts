@@ -86,10 +86,10 @@ async function buildCampaignTemplate(): Promise<string> {
 // #endregion buildCampaignTemplate
 
 async function loadRoot(): Promise<RootSnapshot> {
-  let snapshot = await loadOrCreate(storage, ROOT_ID, () => createSeed(registry, ROOT_ID).node);
+  let snapshot = await loadOrCreate(storage, ROOT_ID, () => createSeed(registry));
   // テンプレート固有ブロックより前に保存したデータには、それを足して保存し直す。
   // ほかのタブが先に保存していたら、その版に足し直す
-  while (addTemplateBlocks(registry, snapshot)) {
+  while (addTemplateBlocks(registry, snapshot.node)) {
     const result = await storage.save(snapshot, snapshot.revision);
     if (result.ok) return { ...snapshot, revision: result.revision };
     snapshot = result.conflict;

@@ -101,8 +101,9 @@ Vite で `src/` を読むなら、サイトの CSS の先頭で `@import` する
 
 ```ts
 import { enableBlocks } from "tajushin/blocks/client";
+import { renderPublished } from "tajushin/renderer";
 
-document.querySelector("#content")!.innerHTML = await renderer.renderToString(tree, { mode: "publish" });
+document.querySelector("#content")!.innerHTML = await renderPublished(root, { registry, renderer });
 enableBlocks(document.querySelector("#content")!);
 ```
 

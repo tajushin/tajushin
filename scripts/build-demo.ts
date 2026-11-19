@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { parseSync, transformWithOxc } from "vite";
-import { CSS_FILES, PACKAGE_DIR, ROOT, RUNTIME, importMapImports } from "./package-layout.ts";
+import { CSS_FILES, PACKAGE_DIR, ROOT, assertPackageBuilt, importMapImports } from "./package-layout.ts";
 
 // npm run build の最後。デモ（demo/）を、バンドラを使わずに動く静的なサイトにして dist/ に出す。
 // tajushin は配布物（dist/tajushin/。build-lib.ts が先に作る）を import map で読む。
@@ -98,9 +98,7 @@ async function writeOut(file: string, content: string): Promise<void> {
   await writeFile(file, content);
 }
 
-if (!existsSync(join(outDir, PACKAGE_DIR, RUNTIME))) {
-  throw new Error(`dist/${PACKAGE_DIR}/ が無い。先に npm run build:lib で配布物を作る`);
-}
+assertPackageBuilt();
 if (!existsSync(join(demoDir, "public", "docs", "index.html"))) {
   throw new Error("demo/public/docs/ が無い。先に npm run docs:build で使い方のドキュメントを作る");
 }

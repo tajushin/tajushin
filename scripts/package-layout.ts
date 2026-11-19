@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // 配布物（dist/tajushin/）のファイルの割り当て。scripts/build-lib.ts（ビルド）と scripts/build-demo.ts
@@ -23,6 +25,13 @@ export const PACKAGE_DIR = "tajushin";
 
 export const RUNTIME = "tajushin.min.js";
 const EDITOR = "tajushin-editor.min.js";
+
+/** 配布物（dist/tajushin/）を読むビルドの前に呼ぶ。build-lib.ts がまだ作っていなければ失敗にする */
+export function assertPackageBuilt(): void {
+  if (!existsSync(join(ROOT, "dist", PACKAGE_DIR, RUNTIME))) {
+    throw new Error(`dist/${PACKAGE_DIR}/ が無い。先に npm run build:lib で配布物を作る`);
+  }
+}
 
 export const PACKAGE_FILES: readonly PackageFile[] = [
   // 保存した JSON を HTML にする。DOM を使わないので、サーバ（SSR）でも動く

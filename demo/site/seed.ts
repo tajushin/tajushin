@@ -1,8 +1,8 @@
-import type { Node, Registry, RootId, RootSnapshot, TypeName } from "tajushin/core";
+import type { Node, Registry, TypeName } from "tajushin/core";
 import { templateBlocks } from "./template-blocks";
 
-/** 保存されたデータが無いときの初期内容 */
-export function createSeed(registry: Registry, id: RootId): RootSnapshot {
+/** 保存されたデータが無いときの初期内容（ページの Node） */
+export function createSeed(registry: Registry): Node {
   const page = registry.createNode("demo:page");
   page.slots!.main!.push(
     registry.createNode("tajushin:heading", {
@@ -76,9 +76,8 @@ export function createSeed(registry: Registry, id: RootId): RootSnapshot {
       }),
     ),
   );
-  const snapshot: RootSnapshot = { format: "tajushin/1", id, kind: "page", revision: 0, node: page };
-  addTemplateBlocks(registry, snapshot);
-  return snapshot;
+  addTemplateBlocks(registry, page);
+  return page;
 }
 
 /** 2 列 1 行のグリッドを作り、マスに左から blocks を入れる */
@@ -115,9 +114,9 @@ const TEMPLATE_BLOCKS_AT = 2;
  * テンプレート固有ブロックは利用者が追加できないので、ページを作るとき（と、この仕組みより前に保存したデータを
  * 読むとき）にサイトが置く。Session を通さずに足すので、Editor を開く前に呼ぶ
  */
-export function addTemplateBlocks(registry: Registry, snapshot: RootSnapshot): boolean {
-  const main = (snapshot.node.slots ??= {}).main ??= [];
-  const missing = templateBlocks.filter((def) => !contains(snapshot.node, def.type));
+export function addTemplateBlocks(registry: Registry, page: Node): boolean {
+  const main = (page.slots ??= {}).main ??= [];
+  const missing = templateBlocks.filter((def) => !contains(page, def.type));
   main.splice(Math.min(TEMPLATE_BLOCKS_AT, main.length), 0, ...missing.map((def) => registry.createNode(def.type)));
   return missing.length > 0;
 }
