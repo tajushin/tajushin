@@ -1,4 +1,6 @@
 import {
+  DEVICE_CONDITION,
+  PERIOD_CONDITION,
   Session,
   isFixedTemplateBlock,
   isPropVisible,
@@ -6,6 +8,7 @@ import {
   isShown,
   resolve,
   type BlockSet,
+  type Condition,
   type Definition,
   type Location as NodeLocation,
   type Node as TjNode,
@@ -80,8 +83,28 @@ export interface MountEditorOptions {
   assets?: AssetDriver;
   /** パレットに出す型のグループ */
   paletteGroups?: readonly string[];
+  /**
+   * インスペクタの「表示条件」で選べる端末（core:device の条件に入れる名前と、表示名）。
+   * 名前は、公開ページで描くときに渡す端末（resolve・renderPublished の context.device、applyConditions の context.device）と揃える。
+   * 既定は PC（"pc"）とスマートフォン（"sp"）。空にすると、端末の条件の欄を出さない（期間の欄は出す）
+   */
+  devices?: readonly DeviceOption[];
   onClose?: (result: { saved: boolean }) => void;
 }
+
+/** 表示条件で選べる端末（mountEditor の devices） */
+export interface DeviceOption {
+  /** core:device の条件に入れる名前 */
+  value: string;
+  /** インスペクタに出す名前 */
+  label: string;
+}
+
+/** mountEditor の devices の既定 */
+export const DEFAULT_DEVICES: readonly DeviceOption[] = [
+  { value: "pc", label: "PC" },
+  { value: "sp", label: "スマートフォン" },
+];
 
 export interface EditorHandle {
   /** 未保存の変更があれば確認のダイアログを出してから閉じる。閉じたら true で解決する */
@@ -101,7 +124,11 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const assets = options.assets ? new PendingAssets(registry, options.assets) : null;
   const previewOrigin = previewSource.origin;
   const paletteGroups = options.paletteGroups ?? ["block"];
-  /** 描画と、並べ替えで数える Node を決める（ほかのテンプレートのテンプレート固有ブロックは外す） */
+  const devices = options.devices ?? DEFAULT_DEVICES;
+  /**
+   * 描画と、並べ替えで数える Node を決める（ほかのテンプレートのテンプレート固有ブロックは外す）。
+   * 表示条件は評価しない（context を渡さない）。条件にかかわらず描いて、選んで直せるようにする
+   */
   const resolveOptions = { registry, template: options.template };
   const labels = Object.fromEntries(registry.list().map((d) => [d.type, d.editor.label]));
   /** テンプレート固有ブロックの型。プレビューで見分けられるように描く */
@@ -741,6 +768,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       const where = spec.label ?? "中";
       inspector.append(h("p", { class: "hint note" }, `${where}は空です。左の「ブロックを追加」で選ぶと、ここに入ります。`));
     }
+    if (canHaveConditions(node.id)) inspector.append(conditionsSection(node));
     if (focusKey !== undefined) controls.get(focusKey)?.focus();
     const moves = movesOf(node.id);
     if (moves) {
@@ -831,6 +859,121 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     };
     walk(session.root);
     report(session.apply({ ops, meta: { label: `全ブロックの${name}を揃える` } }));
+  }
+
+  // ───────────── 表示条件 ─────────────
+
+  /** 表示条件を付けられる Node か。ブロックを置く場所（blocks の Slot）の Node だけ（ルート・グリッドのマスなどは付けない） */
+  function canHaveConditions(id: NodeId): boolean {
+    const loc = session.locate(id);
+    const parent = loc && session.get(loc.parent);
+    return !!parent && isBlocksSlot(parent.type, loc.slot);
+  }
+
+  /**
+   * 表示条件の欄（端末・期間）。値は Node の when に入れる（props ではない）。
+   * サイト独自の条件（標準でない種類）は、ここでは変えずに残す
+   */
+  function conditionsSection(node: TjNode): HTMLElement {
+    const when = node.when ?? [];
+    const section = h("section", { class: "prop-group conditions" }, h("h2", {}, "表示条件"));
+    const device = when.find((c) => c.kind === DEVICE_CONDITION.kind);
+    if (devices.length > 0 || device) section.append(deviceField(node.id, device));
+    section.append(periodField(node.id, when.find((c) => c.kind === PERIOD_CONDITION.kind)));
+    const others = when.filter((c) => c.kind !== DEVICE_CONDITION.kind && c.kind !== PERIOD_CONDITION.kind);
+    if (others.length > 0) {
+      const names = others.map((c) => registry.condition(c.kind)?.label ?? c.kind).join("・");
+      section.append(h("p", { class: "hint note" }, `サイト独自の条件（${names}）も付いています。ここでは変えられません。`));
+    }
+    section.append(h("p", { class: "hint" }, "公開ページでは、条件をすべて満たすときだけ表示します。編集画面では、条件にかかわらず表示します。"));
+    return section;
+  }
+
+  /** 表示する端末のチェックボックス。すべて選ぶと端末の条件を外す（端末にかかわらず表示する） */
+  function deviceField(id: NodeId, current: Condition | undefined): HTMLElement {
+    const chosen = Array.isArray(current?.in) ? current.in.filter((v): v is string => typeof v === "string") : null;
+    // 保存した条件に、devices に無い名前があれば、それも選べるように出す（黙って落とさない）
+    const extra = (chosen ?? []).filter((name) => !devices.some((d) => d.value === name)).map((name) => ({ value: name, label: name }));
+    const boxes = [...devices, ...extra].map((option) => {
+      const input = h("input", { type: "checkbox" });
+      input.checked = chosen === null || chosen.includes(option.value);
+      return { option, input };
+    });
+    for (const { input } of boxes) {
+      input.addEventListener("change", () => {
+        const checked = boxes.filter((b) => b.input.checked).map((b) => b.option.value);
+        if (checked.length === 0) {
+          input.checked = true;
+          setStatus("表示する端末を 1 つ以上選んでください");
+          return;
+        }
+        setCondition(id, DEVICE_CONDITION.kind, checked.length === boxes.length ? null : { kind: DEVICE_CONDITION.kind, in: checked });
+      });
+    }
+    return h(
+      "div",
+      { class: "field" },
+      h("span", {}, "表示する端末"),
+      h("div", { class: "checkbox-row" }, ...boxes.map(({ option, input }) => h("label", { class: "checkbox" }, input, h("span", {}, option.label)))),
+      h("p", { class: "hint" }, "すべて選ぶと、端末にかかわらず表示します。"),
+    );
+  }
+
+  /** 表示する期間（開始・終了の日時）。どちらも空なら期間の条件を外す */
+  function periodField(id: NodeId, current: Condition | undefined): HTMLElement {
+    const start = h("input", { type: "datetime-local" });
+    const end = h("input", { type: "datetime-local" });
+    start.value = typeof current?.start === "string" ? localDateTime(current.start) : "";
+    end.value = typeof current?.end === "string" ? localDateTime(current.end) : "";
+    const error = h("p", { class: "hint error" });
+    const apply = (): void => {
+      error.textContent = "";
+      if (!start.value && !end.value) {
+        setCondition(id, PERIOD_CONDITION.kind, null);
+        return;
+      }
+      const condition: Condition = { kind: PERIOD_CONDITION.kind };
+      if (start.value) condition.start = zonedDateTime(start.value);
+      if (end.value) condition.end = zonedDateTime(end.value);
+      if (start.value && end.value && Date.parse(condition.start as string) >= Date.parse(condition.end as string)) {
+        error.textContent = "終了は開始より後の日時にしてください";
+        return;
+      }
+      setCondition(id, PERIOD_CONDITION.kind, condition);
+    };
+    start.addEventListener("change", apply);
+    end.addEventListener("change", apply);
+    const clear = h("button", { type: "button" }, "期間を外す");
+    clear.addEventListener("click", () => {
+      start.value = "";
+      end.value = "";
+      apply();
+    });
+    return h(
+      "div",
+      { class: "field" },
+      h("span", {}, "表示する期間"),
+      h("label", { class: "period-row" }, h("span", {}, "開始"), start),
+      h("label", { class: "period-row" }, h("span", {}, "終了"), end),
+      error,
+      h(
+        "p",
+        { class: "hint" },
+        `空欄の側は限りがありません。開始の日時から表示し、終了の日時になったら表示しなくなります。時刻は、このブラウザの時刻帯（${timeZoneLabel()}）で入力します。`,
+      ),
+      h("div", { class: "action-buttons" }, clear),
+    );
+  }
+
+  /** Node の表示条件のうち、kind の種類のものを condition にする（null なら外す）。ほかの種類の条件はそのまま残す */
+  function setCondition(id: NodeId, kind: string, condition: Condition | null): void {
+    const when = session.get(id)?.when ?? [];
+    const at = when.findIndex((c) => c.kind === kind);
+    const next = when.filter((c) => c.kind !== kind);
+    if (condition) next.splice(at < 0 ? next.length : at, 0, condition);
+    session.sealHistory();
+    // インスペクタは作り直さない（入力欄のフォーカスを保つ）。入力欄はもう新しい値を表している
+    applyFrom("inspector", { ops: [{ op: "setWhen", id, when: next.length > 0 ? next : null }], meta: { label: "表示条件を変更" } });
   }
 
   /** 数値の props の、今使っている値。値が無ければ、ルートの共通の値（inherit）か既定 */
@@ -1290,6 +1433,34 @@ function iconSpan(svg: string, className: string): HTMLElement {
   const icon = h("span", { class: className });
   icon.innerHTML = svg;
   return icon;
+}
+
+/** datetime-local の値（このブラウザの時刻帯の日時）を、時差つきの ISO 8601（core:period の形）にする */
+function zonedDateTime(local: string): string {
+  return `${local}${offsetLabel(-new Date(local).getTimezoneOffset())}`;
+}
+
+/** 時差つきの日時を、datetime-local の値（このブラウザの時刻帯）にする。読めなければ空 */
+function localDateTime(iso: string): string {
+  const time = Date.parse(iso);
+  if (!Number.isFinite(time)) return "";
+  const d = new Date(time);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/** このブラウザの今の時刻帯（"UTC+09:00" の形） */
+function timeZoneLabel(): string {
+  return `UTC${offsetLabel(-new Date().getTimezoneOffset())}`;
+}
+
+/** UTC からの時差（分）を "+09:00" の形にする */
+function offsetLabel(minutes: number): string {
+  const abs = Math.abs(minutes);
+  return `${minutes >= 0 ? "+" : "-"}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`;
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
 }
 
 /** ファイルが accept（"image/png,image/*,.jpg" の形）に合うか */

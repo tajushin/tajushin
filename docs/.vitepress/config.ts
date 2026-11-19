@@ -49,6 +49,7 @@ export default defineConfig({
             ],
           },
           { text: "組み込みの詳細", link: "/guide/setup" },
+          { text: "表示条件", link: "/guide/conditions" },
         ],
       },
       {

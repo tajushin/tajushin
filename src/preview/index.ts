@@ -1,6 +1,6 @@
 import type { ResolvedNode } from "../core/index";
 import { EDITABLE_ATTRIBUTE, type Renderer } from "../renderer/index";
-import { MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, type BlockKind } from "./icons";
+import { CONDITION_ICON, MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, type BlockKind } from "./icons";
 import { UI_ATTRIBUTE, createUiHost, type InlineEditor, type InlineEditorPlugin } from "./inline";
 import {
   PROTOCOL,
@@ -13,7 +13,7 @@ import {
   type ToPreview,
 } from "./protocol";
 
-export { BLOCK_ICON, TEMPLATE_ICON, blockIcon, strokeIcon, type BlockKind } from "./icons";
+export { BLOCK_ICON, CONDITION_ICON, TEMPLATE_ICON, blockIcon, strokeIcon, type BlockKind } from "./icons";
 export { UI_ATTRIBUTE, createUiHost } from "./inline";
 export type { InlineEditor, InlineEditorOptions, InlineEditorPlugin } from "./inline";
 export { PROTOCOL, isProtocolMessage } from "./protocol";
@@ -104,6 +104,11 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   let templateTypes = new Set<string>();
   /** 描いている木の中の、テンプレート固有ブロックのキー（覆いを掛ける）。描画のメッセージを受けたときに求める */
   let templateKeys: string[] = [];
+  /**
+   * 描いている木の中の、表示条件のあるブロックのキー（印を付ける）。親は条件を評価せずに木を送るので、
+   * 条件は ResolvedNode.when に残っている
+   */
+  let conditionKeys: string[] = [];
   /** 型ごとの、ブロックを置ける Slot と、その数の上限 */
   let blockSlots: BlockSlots = {};
   /** 選択中のブロックを動かせるか（ブロック用のツールバーの ↑↓） */
@@ -288,6 +293,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     // 位置をすべて読んでから書く（読み書きを交互にすると、そのたびにレイアウトの計算が走る）。
     // テンプレート固有ブロックの覆いは、その場で編集している間はそのブロックだけ外す（文字を見やすくする）
     const tints = templateKeys.flatMap((key) => (key === editing?.key ? [] : tintRects(key)));
+    // 表示条件の印。選択中のブロックは、印の位置にツールバー（↑↓）を出すので、名札の中に出す
+    const badges = conditionKeys.flatMap((key) => (key === selected ? [] : (rectOf(key) ?? [])));
     const selectedRect = rectOf(selected);
     const hoveredRect = hovered !== selected ? rectOf(hovered) : null;
     const gapOf = (point: InsertionPoint | null): Gap | null => (point ? (gaps().find((gap) => samePoint(gap.point, point)) ?? null) : null);
@@ -295,9 +302,11 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     const hoverGap = samePoint(hoveredGap, insertion) ? null : gapOf(hoveredGap);
     const label = selected ? labels[nodes.get(selected)?.type ?? ""] : undefined;
     overlay.tint(tints);
+    overlay.badges(badges);
     overlay.place("selected", selectedRect, {
       text: label && editing ? `${label}を編集中` : label,
       kind: kindOf(selected),
+      conditional: selected !== null && conditionKeys.includes(selected),
       editing: editing !== null,
       // その場で編集している間は、文字のツールバーと重ならないよう出さない
       moves: editing ? null : moves,
@@ -574,6 +583,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         insertion = message.insertion;
         nodes = collectNodes(message.tree);
         templateKeys = [...nodes].flatMap(([key, node]) => (templateTypes.has(node.type) ? [key] : []));
+        conditionKeys = [...nodes].flatMap(([key, node]) => (node.when?.length ? [key] : []));
         // 印は描画のメッセージごとに決め直す（描画が飛ばされても、後の別の描き直しに持ち越さない）
         animateNext = message.animate === true;
         if (message.reveal) pendingReveal = message.selected;
@@ -726,7 +736,7 @@ function collectNodes(tree: ResolvedNode): Map<string, ResolvedNode> {
 }
 
 /**
- * 選択とホバーの枠と、テンプレート固有ブロックの覆い（Overlay）。
+ * 選択とホバーの枠と、テンプレート固有ブロックの覆いと、表示条件のあるブロックの印（Overlay）。
  * サイトの CSS（body > :last-child など）に影響させず、サイトの CSS にも影響されないよう、createUiHost に置く。
  * どれもサイトの要素には触らず、ブロックの位置に重ねて描くだけ（クリックは下へ通す）
  */
@@ -734,7 +744,7 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
   const { host, shadow } = createUiHost(document, "tajushin-overlay", {
     style: "inset:0;pointer-events:none;",
     css: `
-      :host { --block: #0969da; --template: #8250df; }
+      :host { --block: #0969da; --template: #8250df; --condition: #9a6700; }
       [hidden] { display: none !important; }
       .box { position: fixed; box-sizing: border-box; pointer-events: none; border-radius: 2px; }
       .hover { outline: 1px dashed var(--block); outline-offset: 2px; }
@@ -775,6 +785,17 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
         content: "ここに追加"; position: absolute; left: 12px; top: -22px; padding: 0 6px; border-radius: 3px;
         background: var(--block); color: #fff; font: 600 11px/18px system-ui, sans-serif; white-space: nowrap;
       }
+      /*
+       * 表示条件のあるブロックの印（公開ページでは出ないことがある、と分かるように）。ブロックの外の右上に、小さな札を出す
+       * （中に出すと本文に重なる）。選択中のブロックは、そこにツールバー（↑↓）を出すので、名札の中に出す（.cond）
+       */
+      .badge, .cond {
+        display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; border-radius: 3px;
+        background: var(--condition); color: #fff; font: 600 10px/16px system-ui, sans-serif; white-space: nowrap;
+      }
+      .badge { position: fixed; transform: translate(-100%, -100%); margin: -3px 0 0 2px; opacity: 0.9; }
+      .badge svg, .cond svg { width: 11px; height: 11px; }
+      .label .cond { margin: 0 -4px 0 2px; }
       /* テンプレート固有ブロックの覆い。少し灰色にし、斜線で「テンプレートの部分」とわかるようにする */
       .tint {
         background:
@@ -784,9 +805,10 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
       }`,
     html: `
       <div class="tints"></div>
+      <div class="badges"></div>
       <div class="box hover" hidden></div>
       <div class="box selected" hidden>
-        <span class="label"><span class="icon"></span><span class="text"></span></span>
+        <span class="label"><span class="icon"></span><span class="text"></span><span class="cond" hidden>${CONDITION_ICON}表示条件</span></span>
         <span class="tools" hidden>
           <button type="button" class="up" title="上へ (Alt+↑)" aria-label="ブロックを上へ">${MOVE_UP_ICON}</button>
           <button type="button" class="down" title="下へ (Alt+↓)" aria-label="ブロックを下へ">${MOVE_DOWN_ICON}</button>
@@ -800,9 +822,11 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
     selected: shadow.querySelector<HTMLElement>(".selected")!,
   };
   const tints = shadow.querySelector<HTMLElement>(".tints")!;
+  const badges = shadow.querySelector<HTMLElement>(".badges")!;
   const label = shadow.querySelector<HTMLElement>(".label")!;
   const labelIcon = shadow.querySelector<HTMLElement>(".label .icon")!;
   const labelText = shadow.querySelector<HTMLElement>(".label .text")!;
+  const labelCondition = shadow.querySelector<HTMLElement>(".label .cond")!;
   const tools = shadow.querySelector<HTMLElement>(".tools")!;
   const upButton = shadow.querySelector<HTMLButtonElement>(".tools .up")!;
   const downButton = shadow.querySelector<HTMLButtonElement>(".tools .down")!;
@@ -826,12 +850,13 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
   return {
     /**
      * 枠を置く。kind でテンプレート固有ブロックの色にする。
-     * text は名札（選択中だけ）、editing はその場で編集している最中（選択中の枠の色を変える）
+     * text は名札（選択中だけ）、conditional は表示条件のあるブロック（名札に印を足す）、
+     * editing はその場で編集している最中（選択中の枠の色を変える）
      */
     place(
       which: keyof typeof boxes,
       rect: DOMRect | null,
-      options: { kind: BlockKind; text?: string; editing?: boolean; moves?: BlockMoves },
+      options: { kind: BlockKind; text?: string; conditional?: boolean; editing?: boolean; moves?: BlockMoves },
     ): void {
       const box = boxes[which];
       if (!rect) {
@@ -844,6 +869,7 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
       if (which === "selected") {
         label.hidden = !options.text;
         labelText.textContent = options.text ?? "";
+        labelCondition.hidden = !options.conditional;
         if (labelKind !== options.kind) {
           labelKind = options.kind;
           labelIcon.innerHTML = blockIcon(options.kind);
@@ -869,6 +895,20 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
       while (tints.children.length < rects.length) tints.append(Object.assign(document.createElement("div"), { className: "box tint" }));
       while (tints.children.length > rects.length) tints.lastElementChild!.remove();
       rects.forEach((rect, i) => setRect(tints.children[i] as HTMLElement, rect));
+    },
+    /** 表示条件のあるブロックの印を、渡した位置（ブロックの矩形）の外の右上に置き直す */
+    badges(rects: readonly DOMRect[]): void {
+      while (badges.children.length < rects.length) {
+        const badge = Object.assign(document.createElement("span"), { className: "badge" });
+        badge.innerHTML = `${CONDITION_ICON}表示条件`;
+        badges.append(badge);
+      }
+      while (badges.children.length > rects.length) badges.lastElementChild!.remove();
+      rects.forEach((rect, i) => {
+        const badge = badges.children[i] as HTMLElement;
+        badge.style.left = `${rect.right}px`;
+        badge.style.top = `${rect.top}px`;
+      });
     },
     destroy(): void {
       host.remove();

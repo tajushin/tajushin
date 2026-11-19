@@ -1,4 +1,5 @@
-import { resolve, type Json, type ResolveOptions, type ResolvedNode, type RootSnapshot, type TypeName } from "../core/index";
+import { CONDITION_ATTRIBUTE } from "../client/index";
+import { resolve, type Condition, type Json, type ResolveOptions, type ResolvedNode, type RootSnapshot, type TypeName } from "../core/index";
 import { escapeHtml } from "./html";
 import { rawHtml, type SafeHtml } from "./template";
 
@@ -66,7 +67,9 @@ function checkKey(key: string): string {
 
 /**
  * 型名 → HtmlComponent の対応表から Renderer を作る。
- * 編集モードでは各 Node の前後にコメントのマーカーを出す（CORE_DESIGN.md 9.3）
+ * 編集モードでは各 Node の前後にコメントのマーカーを出す（CORE_DESIGN.md 9.3）。
+ * 公開モードでは、評価しなかった表示条件（ResolvedNode.when）のある Node を <template> に入れて描く（conditionalHtml）。
+ * 編集モードでは条件にかかわらず描く（隠すと選べない・直せない）
  */
 export function createHtmlRenderer(components: Readonly<Record<TypeName, HtmlComponent>>): Renderer {
   async function render(node: ResolvedNode, ctx: RenderContext): Promise<string> {
@@ -76,14 +79,25 @@ export function createHtmlRenderer(components: Readonly<Record<TypeName, HtmlCom
     }
     const component = components[node.type];
     const html = component ? String(await component({ node, props: node.props, slots, ctx })) : unknownNode(node, ctx);
-    return ctx.mode === "edit" ? markerStart(node.key) + html + markerEnd(node.key) : html;
+    if (ctx.mode === "edit") return markerStart(node.key) + html + markerEnd(node.key);
+    return node.when?.length ? conditionalHtml(node.when, html) : html;
   }
   return { renderToString: render };
 }
 
 /**
+ * 評価しなかった表示条件のあるブロックの HTML を、<template> に入れる。<template> の中身は表示されず、
+ * 公開ページで tajushin/client の applyConditions が評価して、満たせば中身に置き換え、満たさなければ消す
+ * （JavaScript が動かなければ出ない）。中身は HTML のソースには残るので、隠しておきたい内容には使えない
+ */
+export function conditionalHtml(when: readonly Condition[], html: string): string {
+  return `<template ${CONDITION_ATTRIBUTE}="${escapeHtml(JSON.stringify(when))}">${html}</template>`;
+}
+
+/**
  * 保存した内容（RootSnapshot）を、公開ページの HTML にする。resolve してから、公開モードで描く。
- * template を省くと、テンプレート固有ブロックはどれも描かない（ResolveOptions と同じ）
+ * template を省くと、テンプレート固有ブロックはどれも描かない（ResolveOptions と同じ）。
+ * context を省くと表示条件を評価せず、条件のあるブロックは <template> に入れて描く（公開ページで applyConditions が評価する）
  */
 export function renderPublished(snapshot: RootSnapshot, options: ResolveOptions & { renderer: Renderer }): Promise<string> {
   const { renderer, ...resolveOptions } = options;

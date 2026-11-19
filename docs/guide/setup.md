@@ -466,6 +466,8 @@ function loadRoot() {
 | [保存するとき](#保存するときに描く) | `tajushin/blocks/client` だけ | サーバが Node でない（PHP など）。編集できる人を信頼できる |
 
 どの場合も、描いた HTML に動きを付けるのはブラウザ（[動きを付ける](#動きを付ける)）。
+ブロックに[表示条件](/guide/conditions)（端末・期間）を付けるなら、描く場所によって、条件を評価する文脈（`context`）の渡し方と、
+公開ページで `applyConditions` を呼ぶかが変わる。
 
 ### ブラウザで描く
 
@@ -479,7 +481,8 @@ document.querySelector("#content")!.innerHTML = await renderPublished(root, { re
 ```
 
 `registry` で表示しない Node を外す。`template` を省くと
-[テンプレートのブロック](/preview/template-blocks)はどれも描かない。
+[テンプレートのブロック](/preview/template-blocks)はどれも描かない。`context`（端末・今の日時）を渡すと、
+[表示条件](/guide/conditions#ブラウザで描く)を満たさないブロックを描かない。
 
 ### サーバで描く
 
@@ -528,6 +531,9 @@ import map は、「編集」で編集画面を開くページにだけ要る。
 `definitions.js`・`renderer.js` はサーバでも読むので、読み込んだときに `document`・`window` などを使わない
 （使うのは、ブラウザでだけ呼ぶ関数の中にする）。
 
+[表示条件](/guide/conditions#サーバで描く)を使うなら、`renderPublished` に今の日時（分かれば端末も）を渡し、
+評価しなかった条件は公開ページで `applyConditions`（同じ `tajushin-client.min.js` にある）で評価する。
+
 ### 保存するときに描く
 
 サーバで JavaScript を動かせないときは、編集画面で保存するときにブラウザで HTML にして、JSON と一緒に送る。
@@ -565,6 +571,8 @@ export const storage = {
   任せることになる。保存の API を呼べる人（編集できる人）を信頼できるときだけ使う。信頼できないなら、サーバで描く。
 - **保存したときの HTML のまま変わらない。** Renderer や Definition を直したとき、サイトの Renderer が時刻などで
   描き分けるときは、保存してある HTML が古くなる。描き直すには、ページを開いて保存し直すか、Node で JSON から描き直す。
+- **[表示条件](/guide/conditions#保存するときに描く)は公開ページで評価する。** 条件のあるブロックは `<template>` に入り、
+  公開ページで `applyConditions` が評価する。条件を満たさないブロックも HTML には残るので、公開前に見せてはいけない内容には使わない。
 
 ### 動きを付ける
 
@@ -617,6 +625,7 @@ async function openEditor(): Promise<void> {
 | `templateLabel` | パレットで、テンプレートが提供するブロックの見出しにする名前。省くとテンプレートの名前 |
 | `blockSets` | パレットで見出しを付けてまとめるブロックセット（[パレットに見出しを付ける](/guide/custom-blocks#パレットに見出しを付ける)） |
 | `paletteGroups` | パレットに出す型のグループ。既定は `["block"]` |
+| `devices` | インスペクタの[表示条件](/guide/conditions#編集画面)で選べる端末（`{ value, label }` の配列）。既定は PC（`pc`）とスマートフォン（`sp`）。`[]` で端末の欄を出さない |
 | `onClose` | 閉じたときに呼ぶ。`saved` は 1 度でも保存したか |
 
 `mountEditor` は `{ close() }` を返す。`close()` は未保存の変更があれば確認のダイアログを出してから閉じ、

@@ -17,6 +17,11 @@ export const TEMPLATE_ICON = strokeIcon(
   '<rect x="2.25" y="2.25" width="11.5" height="11.5" rx="2"/><path d="M2.25 6h11.5M7 6v7.75"/>',
 );
 
+/** 表示条件のあるブロック（端末・期間などで、公開ページに出ないことがある）。目の形 */
+export const CONDITION_ICON = strokeIcon(
+  '<path d="M1.5 8S3.75 3.75 8 3.75 14.5 8 14.5 8 12.25 12.25 8 12.25 1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="1.9"/>',
+);
+
 /** ブロックを上へ・下へ動かす太い矢印（Editor のブロック操作と、プレビューのブロック用のツールバー） */
 export const MOVE_UP_ICON = strokeIcon('<path d="M8 13.5V2.75M3.5 7.25 8 2.75l4.5 4.5"/>', { strokeWidth: 2.5, size: "14" });
 export const MOVE_DOWN_ICON = strokeIcon('<path d="M8 2.5v10.75M3.5 8.75 8 13.25l4.5-4.5"/>', { strokeWidth: 2.5, size: "14" });

@@ -23,7 +23,7 @@ npm run dev      # http://localhost:5173/
 
 デモの「既存サイト」が開く。右上の「編集」のボタンで tajushin の編集画面が開き、
 ブロック（見出し・テキスト・リスト・画像・ボタン・区切り線・枠線・ディスクロージャー・グリッドなど）を
-追加・選択・編集・並べ替え・削除して保存できる。ブロックは tajushin が用意する**基本ブロックセット**（`src/blocks/`）で、
+追加・選択・編集・並べ替え・削除して保存できる。ブロックには、表示する端末と期間の条件（表示条件）も付けられる。ブロックは tajushin が用意する**基本ブロックセット**（`src/blocks/`）で、
 デモのサイトは、それを元にしたカスタムブロック（お知らせ枠）と、テンプレートごとのブロックを足している。
 ボタンはプレビューに何を使うかの違いで、どれでも同じページの内容（Root）を編集する。
 
@@ -66,8 +66,9 @@ npm run dev      # http://localhost:5173/
 
 ```
 src/            tajushin 本体（"tajushin/<名前>" で import する）
-  core/         Node・Definition・Registry・Session（Operation と undo）・Resolve。DOM に依存しない
-  renderer/     Renderer の契約と、HTML 文字列で描く Adapter（編集時はコメントのマーカーを出す）
+  core/         Node・Definition・Registry・Session（Operation と undo）・Resolve・表示条件。DOM に依存しない
+  renderer/     Renderer の契約と、HTML 文字列で描く Adapter（編集時はコメントのマーカーを出す。公開時は評価しなかった表示条件のブロックを <template> に入れる）
+  client/       公開ページで、描いた HTML に残った表示条件を評価する（applyConditions）。評価の関数は core/condition.ts
   editor/       管理画面に組み込む Editor（Shadow DOM の中に UI を作る）
   preview/      プレビュー iframe の中で動く Preview Agent と、親とのメッセージ。Part 編集 UI の契約もここ
   richtext/     リッチテキストと文字列を ProseMirror でその場で編集する Part 編集 UI

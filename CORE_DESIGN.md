@@ -14,6 +14,7 @@
 | 既存 HTML からの移行 | 目的に含める。任意 HTML のような Definition も定義できる。使うかどうかは利用者が決める |
 | プレビューのオリジン | 同じオリジンでも動く。別オリジンを推奨する（10.2） |
 | React の対象版 | 19.3 以上。編集時の DOM 範囲の取得に Fragment ref を使う（9.3.1） |
+| 表示条件（端末・期間） | props ではなく Node の `when` に持つ。Resolve で評価し、評価できないものは公開ページで評価する。編集画面では評価しない。秘匿には使わない（7 章） |
 
 ## 1. 用語
 
@@ -148,8 +149,8 @@ nodeRef と rootRef は**リンク**であり、描画の中身を取り込ま�
 ### 4.3 Trait
 
 複数の Definition に共通する props や条件をまとめた部品。
-`core.d.ts` の `CommonSettings`（elementId・addClasses・attrs・displayPeriod・device）は、
-Core に組み込まず Trait として提供する。
+`core.d.ts` の `CommonSettings` のうち elementId・addClasses・attrs は、Core に組み込まず Trait として提供する。
+displayPeriod・device は props にせず、Node の表示条件（7 章）で表す。Core が評価するもので、Core は props の意味を知らないため。
 
 ### 4.4 Registry
 
@@ -254,7 +255,7 @@ interface RootSnapshot {
 
 | 種類 | 内容 | 破ったとき |
 |---|---|---|
-| 不変条件（hard） | ID の一意性、Slot が存在する、受け入れる型である、木である、max を超えない、同じ型の入れ子が maxNesting を超えない、JSON である | その Operation を拒否する |
+| 不変条件（hard） | ID の一意性、Slot が存在する、受け入れる型である、木である、max を超えない、同じ型の入れ子が maxNesting を超えない、JSON である、表示条件の値（登録された種類）と置き場所（7.1） | その Operation を拒否する |
 | 制約（soft） | min、必須の props、値の形式、リンク切れ、Definition 独自の validate | 診断（Diagnostic）として報告する。保存はできる。公開を止めるかは利用者が決める |
 
 soft を拒否にしない理由は 3 つある。
@@ -273,19 +274,78 @@ interface Diagnostic {
 
 ## 7. 表示条件（端末・期間）
 
-Root をページ単位にしたため、端末差は Node の表示条件で表す。
+Root をページ単位にしたため、端末差は Node の表示条件で表す。期間（時限表示）も同じ仕組みで表す。
+
+### 7.1 形と置き場所
 
 ```ts
+interface Node { …; when?: Condition[] }          // すべて満たすときだけ描く（AND）
 interface Condition { kind: string; [param: string]: Json }
 // 例: { kind: "core:device", in: ["sp"] }
-//     { kind: "core:period", start: "2026-12-01T00:00+09:00" }
+//     { kind: "core:period", start: "2026-12-01T00:00+09:00", end: "2027-01-01T00:00+09:00" }
 ```
 
-- 条件の種類は Registry に登録する（評価関数つき）。端末と期間は本体が標準で提供する。
-- 評価は Resolve で行う。描画の文脈に値があれば評価する。
-  値がなければ（CDN にキャッシュする HTML で端末が決まらない、など）評価せず、
-  条件を Resolved Tree に残して Renderer に任せる（CSS や属性で出し分ける）。
-- 端末ごとに props の値だけを変える仕組み（props の上書き）は今は持たない。必要なら Node を 2 つ置く。
+- **props ではなく `when` に持つ。** Core が評価するものなので、Core が意味を知らない props（3.1）には入れない。
+  変更は `setWhen`（8.1）で、条件の配列をまとめて差し替える。同時編集（14 章）では `when` 全体が後勝ちの単位になる。
+- **付けられるのは blocks の Slot に置いた Node だけ**（hard）。ルートは外せないので付けない。
+  parts の Slot の子（グリッドのマスなど）は親の Definition が数と位置を決めるもので、隠すと親の形が崩れるので付けない。
+- 条件の種類は Registry に登録する（`registerConditions`）。種類は `check`（値の検査。Session が使う hard の検査）・
+  `evaluate`（文脈で満たすか。値が無ければ決めない）・`changesAt`（評価が変わりうる時刻。7.4）を持つ。
+  端末と期間は本体が標準で登録している。
+  - `core:device` … `in` に挙げた端末のときだけ描く。端末の名前と見分け方はサイトが決める（`"pc"`・`"sp"` など）。
+  - `core:period` … `start` 以後・`end` より前だけ描く（どちらかは省ける）。日時は時差つきの ISO 8601 に限る。
+    時差が無いと、評価する場所（サーバ・閲覧するブラウザ）の時刻帯で意味が変わるため。
+- 登録されていない種類の条件は、形（`kind` が文字列）だけを見てそのまま持つ（4.4 の未知の型と同じく、データを捨てない）。
+  評価はしない。値の不正な条件（保存したデータが崩れていたなど）は、満たさないものとして扱う。
+
+### 7.2 評価する場所
+
+評価は Resolve で行う（9.1 の runtime 段）。`ResolveOptions.context`（端末 `device`・今の日時 `now` など）に値のある
+条件だけを評価し、満たさない Node を木から外す。値の無い条件は評価せず、`ResolvedNode.when` に残して Renderer に任せる。
+
+| 描く場所 | Resolve に渡す文脈 | 残った条件 |
+|---|---|---|
+| 編集画面（Editor） | 渡さない | すべて残る。Renderer は条件にかかわらず描く（7.3） |
+| ブラウザで描く公開ページ | 端末・今の日時 | 残らない |
+| リクエストごとにサーバで描く（SSR） | 今の日時。端末は分かれば | 端末の条件が残りうる |
+| キャッシュする HTML・保存するときに描く HTML | 渡さない（描く時刻は閲覧の時刻ではない） | すべて残る |
+
+- HTML の Renderer（`createHtmlRenderer`）は、公開モードで条件の残った Node を `<template data-tajushin-when="条件の JSON">` に入れて描く。
+  公開ページで `tajushin/client` の `applyConditions` が評価し、満たせば `<template>` を中身に置き換え、満たさなければ消す。
+  入れ子の条件も続けて評価する。結果の DOM は、同じ文脈で Resolve が評価して描いたものと同じになる（`<template>` は残らない）。
+  - 中身は JS が評価するまで表示されない。JS が動かなければ出ない（出すべきでないものを先に見せない側に倒す）。
+  - 評価できない条件（文脈に値が無い・種類が無い）のブロックも、公開ページでは出さない。
+  - 要素で囲むのは、評価するまでの間だけ。9.3.1 の表のとおり、要素の境界はセレクタや子の数を狂わせるので、評価した後に残さない。
+- 評価の関数は、Resolve と公開ページで同じもの（`src/core/condition.ts`）を使う。配布物では公開ページの
+  `tajushin-client.min.js` に入り、runtime（`tajushin.min.js`）がそれを読む。公開ページは client だけを読めばよい。
+- 端末は公開ページを開いたときに 1 度だけ決まる。幅を変えて端末が変わっても、HTML を描き直さない限り変わらない
+  （ブラウザで描くなら描き直す。`<template>` は評価した後に残らないので、`applyConditions` の呼び直しでは戻せない）。
+
+### 7.3 編集画面
+
+- **Editor は文脈を渡さず、条件にかかわらずすべてのブロックを描く。** 隠すと、選ぶことも直すこともできなくなる。
+  編集モードの Renderer も条件で隠さない（`<template>` に入れない）。
+- 並べ替え（↑↓）では、条件のあるブロックも数える。テンプレートで外すブロック（4.6）とは違う。
+  そちらはそのテンプレートのページに無いので数えないが、条件のあるブロックは公開ページに出ることがある。
+- プレビューは、条件のあるブロックに印を付ける（Overlay の層。サイトの DOM には触らない）。
+- インスペクタで端末と期間を変える。端末の名前と表示名は `mountEditor` の `devices` でサイトが決める（既定は pc・sp）。
+  期間は編集する人のブラウザの時刻帯で入力し、時差つきで保存する。サイト独自の種類の条件は、インスペクタでは変えずに残す。
+
+### 7.4 秘匿ではない
+
+- `<template>` に入れても、CSS で隠しても、内容は公開ページの HTML に残る。**表示条件は見た目の出し分けで、秘匿ではない。**
+  公開前に見せてはいけないもの（解禁前の告知・価格など）は、リクエストごとにサーバで期間を評価して描くか、
+  境目の時刻に描き直す（その時刻まで HTML に入れない）。
+- 描き直す時刻・キャッシュの有効期限は `nextConditionChange(root, { registry, after })` で求める（期間の始まり・終わりのうち、
+  after より後で最も早いもの）。描き直しの予約（スケジューラ）は持たない。CMS か利用者が受け持つ。
+- ページ単位の公開状態・予約公開は Catalog（CMS）の側。tajushin が持つのは、ページの中のブロック単位の表示条件だけ。
+
+### 7.5 持たないもの
+
+- 端末ごとに props の値だけを変える仕組み（props の上書き）。必要なら Node を 2 つ置く。
+- 端末の出し分けを CSS（メディアクエリ）だけで行う方式。条件ごとに class を付けるには Node を要素で囲む必要があり
+  （コメントのマーカーには CSS を当てられない）、ラッパー要素を必須にしない方針（9.3）とぶつかる。
+  JS を使わずに出し分けたいときは、サイトの Block が props として持ち、自分の要素に class を付ける。
 
 ## 8. Operation
 
@@ -335,7 +395,7 @@ Root を Renderer に渡せる形にする。2 段に分ける。
 | 段 | 処理 | 実行する場所 |
 |---|---|---|
 | build | Migration、`core:ref` の展開（Shared の読み込み・循環検査）、nodeRef / rootRef の解決 | JS（Core） |
-| runtime | 表示条件の評価（値のあるものだけ） | JS（Core）。評価を Renderer に任せることもできる |
+| runtime | 表示条件の評価（`ResolveOptions.context` に値のあるものだけ。7.2） | JS（Core）。評価しなかった条件は Renderer に任せる |
 
 ```ts
 interface ResolvedNode {
@@ -363,8 +423,11 @@ interface RenderHandle {
   locate?(key: string): DomRange | null;    // マーカーを出せない場合の代わり（9.3）
   destroy(): void;
 }
-interface RenderContext { mode: "publish" | "edit"; device?: string; now?: string; [k: string]: unknown }
+interface RenderContext { mode: "publish" | "edit"; [k: string]: unknown }
 ```
+
+表示条件を評価する文脈（端末・今の日時）は、Renderer ではなく Resolve に渡す（7.2）。
+Renderer が受け取るのは、評価しなかった条件（`ResolvedNode.when`）だけ。
 
 - Vue / React / Svelte の Adapter は「型名 → コンポーネント」の対応表と、props の受け渡しを提供する。
 - 公開画面と Editor は同じ Renderer を使う。違いは `mode` だけ。
@@ -618,7 +681,8 @@ L2 は、中央サーバが順序を決め、props はキー単位で後勝ち�
 3. **Definition のスキーマ記法**: `t.*` の最終形と、TS の型推論。Standard Schema 等の既存仕様に合わせるか。
 4. **Shared の参照の版**: 常に最新を参照するか、版を固定できるようにするか。下書き・公開版との関係。
 5. **ページの中で Shared を編集する操作**: その場で編集するか（影響範囲の警告つき）、Shared の Root を開き直すか。
-6. **キャッシュと実行時の条件**: 期間の条件と CDN のキャッシュの有効期限、端末の条件と CSS での出し分け。
+6. **キャッシュと実行時の条件**: 期間の条件と、描き直す時刻・キャッシュの有効期限の求め方（`nextConditionChange`）は 7.4 で決めた。
+   残るのは、端末の条件を JS を使わずに（CSS で）出し分ける方法（7.5）と、幅を変えたときに出し分けし直すか。
 7. **Remote HTML Renderer**: Node 単位の描画 API の形、返ってきた HTML に含まれる Script の再実行。
 8. **Catalog と Scope の詳細**: 階層の表現、Shared の置き場所、権限との関係。
 9. **Importer の往復検査**: DOM を正規化する規則（空白・属性の順・自己終了タグ）。

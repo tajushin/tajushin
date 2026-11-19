@@ -24,6 +24,7 @@ export const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const PACKAGE_DIR = "tajushin";
 
 export const RUNTIME = "tajushin.min.js";
+const CLIENT = "tajushin-client.min.js";
 const EDITOR = "tajushin-editor.min.js";
 
 /** 配布物（dist/tajushin/）を読むビルドの前に呼ぶ。build-lib.ts がまだ作っていなければ失敗にする */
@@ -34,10 +35,11 @@ export function assertPackageBuilt(): void {
 }
 
 export const PACKAGE_FILES: readonly PackageFile[] = [
+  // 公開ページで、描いた HTML の表示条件を評価し、動きを付ける。公開ページはこれだけ読めばよい（SSR のとき）。
+  // 表示条件の評価関数（core/condition.ts）もここに入り、runtime がこれを読む（公開ページと Resolve で同じ評価を使う）
+  { file: CLIENT, names: ["client", "blocks/client"], imports: [] },
   // 保存した JSON を HTML にする。DOM を使わないので、サーバ（SSR）でも動く
-  { file: RUNTIME, names: ["core", "renderer", "blocks", "blocks/html", "storage"], imports: [] },
-  // 描いた HTML に動きを付ける。公開ページはこれだけ読めばよい（SSR のとき）
-  { file: "tajushin-client.min.js", names: ["blocks/client"], imports: [] },
+  { file: RUNTIME, names: ["core", "renderer", "blocks", "blocks/html", "storage"], imports: [CLIENT] },
   // 管理画面の編集画面と、プレビューの Preview Agent
   { file: EDITOR, names: ["editor", "preview"], imports: [RUNTIME] },
   // プレビューでのその場の編集。ProseMirror を含み大きいので、管理画面では読まない

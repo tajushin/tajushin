@@ -1,4 +1,6 @@
-export type { Json, Node, NodeId, RootId, RootSnapshot, TypeName } from "./types";
+export type { Condition, Json, Node, NodeId, RootId, RootSnapshot, TypeName } from "./types";
+export type { ConditionContext, ConditionKind } from "./condition";
+export { DEVICE_CONDITION, PERIOD_CONDITION, STANDARD_CONDITIONS, evaluateConditions, isCondition } from "./condition";
 export type {
   BlockSet,
   BooleanProp,
@@ -25,4 +27,4 @@ export { newId } from "./id";
 export type { ApplyResult, ChangeEvent, InsertRefusal, Location, Op, PropsPlan, Transaction, TransactionMeta } from "./session";
 export { Session } from "./session";
 export type { ResolveOptions, ResolvedNode } from "./resolve";
-export { isShown, resolve } from "./resolve";
+export { isShown, nextConditionChange, resolve } from "./resolve";

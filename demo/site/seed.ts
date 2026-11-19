@@ -1,4 +1,4 @@
-import type { Node, Registry, TypeName } from "tajushin/core";
+import type { Condition, Node, Registry, TypeName } from "tajushin/core";
 import { templateBlocks } from "./template-blocks";
 
 /** 保存されたデータが無いときの初期内容（ページの Node） */
@@ -75,9 +75,31 @@ export function createSeed(registry: Registry): Node {
         text: "<p>閉じているか開いているかを選べます。編集画面では、中身を編集できるよう常に開いて表示します。</p>",
       }),
     ),
+    registry.createNode("tajushin:heading", { text: "端末や期間で出し分けられます", level: "h2" }),
+    // 表示条件（Node の when）。公開ページでは条件を満たすものだけを描き、編集画面では両方を描く
+    withConditions(
+      registry.createNode("tajushin:text", {
+        text: "<p><strong>PC</strong> の幅で見ています。このテキストには、端末が PC のときだけ表示する条件が付いています。</p>",
+      }),
+      [{ kind: "core:device", in: ["pc"] }],
+    ),
+    withConditions(
+      registry.createNode("tajushin:text", {
+        text: "<p><strong>スマートフォン</strong>の幅（600px 以下）で見ています。このテキストは、端末がスマートフォンのときだけ表示します。</p>",
+      }),
+      [{ kind: "core:device", in: ["sp"] }],
+    ),
+    registry.createNode("tajushin:text", {
+      text: "<p>編集画面では、条件にかかわらずどちらも表示し、右上に「表示条件」の印を付けます。選ぶと、インスペクタの「表示条件」で端末と期間を変えられます。</p>",
+    }),
   );
   addTemplateBlocks(registry, page);
   return page;
+}
+
+/** node に表示条件を付けて返す */
+function withConditions(node: Node, when: Condition[]): Node {
+  return { ...node, when };
 }
 
 /** 2 列 1 行のグリッドを作り、マスに左から blocks を入れる */

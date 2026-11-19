@@ -97,11 +97,21 @@ async function loadRoot(): Promise<RootSnapshot> {
   return snapshot;
 }
 
+// #region conditions
+/**
+ * 端末の見分け方はサイトが決める。このサイトは、基本ブロックセットの CSS と同じ 600px を境にする。
+ * 名前（"pc"・"sp"）は、編集画面の表示条件で選ぶ端末（mountEditor の devices。既定は pc・sp）と揃える
+ */
+const spQuery = matchMedia("(max-width: 600px)");
+
 async function renderPage(): Promise<void> {
   const root = await loadRoot();
-  // テンプレートを使わないので、テンプレート固有ブロックは描かない
-  content.innerHTML = await renderPublished(root, { registry, renderer });
+  // テンプレートを使わないので、テンプレート固有ブロックは描かない。
+  // ブラウザで描くので、表示条件は今の端末と日時で評価し、満たさないブロックは描かない
+  const context = { device: spQuery.matches ? "sp" : "pc", now: new Date().toISOString() };
+  content.innerHTML = await renderPublished(root, { registry, renderer, context });
 }
+// #endregion conditions
 
 let editorOpen = false;
 
@@ -159,6 +169,8 @@ if (isPreview) {
   }
   await renderPage();
   enableBlocks(content); // 基本ブロックの動き（ディスクロージャーの開閉）。描き直しても効く
+  // 端末の境目をまたいだら、表示条件を評価し直して描き直す
+  spQuery.addEventListener("change", () => void renderPage());
   for (const button of document.querySelectorAll<HTMLButtonElement>("#tajushin-edit [data-preview]")) {
     button.addEventListener("click", () => void openEditor(button.dataset.preview as PreviewMode));
   }

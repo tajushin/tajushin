@@ -18,6 +18,20 @@ export interface Node {
   props: { [key: string]: Json };
   /** 名前付きの子の置き場所 */
   slots?: { [slot: string]: Node[] };
+  /**
+   * 表示条件（CORE_DESIGN.md 7 章）。すべて満たすときだけ描く（AND）。無ければ常に描く。
+   * blocks の Slot に置いた Node だけが持てる（ルート・parts の Slot の子は持てない）
+   */
+  when?: Condition[];
+}
+
+/**
+ * 表示条件 1 つ。kind で種類を、ほかのキーで条件の値を持つ（例: { kind: "core:device", in: ["sp"] }）。
+ * 種類は Registry に登録し（端末・期間は本体が標準で持つ）、評価は Resolve で行う
+ */
+export interface Condition {
+  kind: string;
+  [param: string]: Json;
 }
 
 /** 保存・版・変更管理の単位（CORE_DESIGN.md 5.1） */

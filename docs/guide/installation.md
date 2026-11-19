@@ -28,7 +28,7 @@ npm run build
 dist/
   tajushin/                    配布物。サイトの版ごとのフォルダ（/tajushin/0.1.0/ など）に置く
     tajushin.min.js            runtime: 保存した JSON を HTML にする（core・renderer・blocks・blocks/html・storage）
-    tajushin-client.min.js     公開ページの動き（blocks/client）
+    tajushin-client.min.js     公開ページで表示条件を評価し、動きを付ける（client・blocks/client）
     tajushin-editor.min.js     編集画面と Preview Agent（editor・preview）
     tajushin-richtext.min.js   プレビューでのその場の編集（richtext。ProseMirror を含む）
     tajushin.css               基本ブロックセットの CSS
@@ -75,6 +75,7 @@ tajushin を使うページの `<head>` の、どの `<script type="module">` �
       "tajushin/blocks": "/tajushin/0.1.0/tajushin.min.js",
       "tajushin/blocks/html": "/tajushin/0.1.0/tajushin.min.js",
       "tajushin/storage": "/tajushin/0.1.0/tajushin.min.js",
+      "tajushin/client": "/tajushin/0.1.0/tajushin-client.min.js",
       "tajushin/blocks/client": "/tajushin/0.1.0/tajushin-client.min.js",
       "tajushin/editor": "/tajushin/0.1.0/tajushin-editor.min.js",
       "tajushin/preview": "/tajushin/0.1.0/tajushin-editor.min.js",
@@ -109,6 +110,7 @@ CSS には import map が効かないので、URL で読む。サイトの CSS �
 | `tajushin/blocks` | `tajushin.min.js` | [基本ブロックセット](/guide/blocks)の Definition |
 | `tajushin/blocks/html` | `tajushin.min.js` | 基本ブロックセットの描き方 |
 | `tajushin/storage` | `tajushin.min.js` | 保存先（Storage・画像の保存先）の契約と localStorage 版。無ければ作って保存する `loadOrCreate` |
+| `tajushin/client` | `tajushin-client.min.js` | 描いた HTML に残った[表示条件](/guide/conditions)を評価する（`applyConditions`） |
 | `tajushin/blocks/client` | `tajushin-client.min.js` | 描いた HTML に動きを付ける（`enableBlocks`） |
 | `tajushin/editor` | `tajushin-editor.min.js` | 編集画面（`mountEditor`）と確認のダイアログ |
 | `tajushin/preview` | `tajushin-editor.min.js` | プレビュー iframe の中で動く Preview Agent（`startPreviewAgent`） |
@@ -120,12 +122,13 @@ CSS には import map が効かないので、URL で読む。サイトの CSS �
 
 | ページ | 読むファイル | 大きさ |
 | --- | --- | --- |
-| 公開ページ（[ブラウザで描く](/guide/setup#ブラウザで描く)） | `tajushin.min.js`・`tajushin-client.min.js` | 約 14 kB |
-| 公開ページ（[サーバで描く](/guide/setup#サーバで描く)） | `tajushin-client.min.js` だけ | 約 0.4 kB |
-| 管理画面（編集画面） | `tajushin.min.js`・`tajushin-editor.min.js` | 約 31 kB |
-| プレビュー | 上の 2 つと `tajushin-richtext.min.js` | 約 104 kB |
+| 公開ページ（[ブラウザで描く](/guide/setup#ブラウザで描く)） | `tajushin.min.js`・`tajushin-client.min.js` | 約 16 kB |
+| 公開ページ（[サーバで描く](/guide/setup#サーバで描く)） | `tajushin-client.min.js` だけ | 約 1.6 kB |
+| 管理画面（編集画面） | `tajushin.min.js`・`tajushin-client.min.js`・`tajushin-editor.min.js` | 約 37 kB |
+| プレビュー | 上の 3 つと `tajushin-richtext.min.js` | 約 109 kB |
 
 `tajushin.min.js` は DOM を使わないので、サーバでも動く。`tajushin-client.min.js` はほかのファイルを読まない。
+`tajushin.min.js` は `tajushin-client.min.js` を読む（表示条件の評価に、公開ページと同じ関数を使うため）。
 `tajushin-editor.min.js` は `tajushin.min.js` を、`tajushin-richtext.min.js` はその 2 つを読む。
 編集画面とプレビューの JS は、「編集」を押したときなどに `import()` で読むと、公開ページを見るだけの人は読み込まずに済む
 （[クイックスタート](/guide/quick-start)の例）。プレビューは、管理画面で読み込み済みの `tajushin-editor.min.js` で

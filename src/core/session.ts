@@ -1,7 +1,8 @@
+import { isCondition } from "./condition";
 import { checkPropValue, fillCount, isFixedTemplateBlock } from "./definition";
 import type { Registry } from "./registry";
-import type { Definition } from "./definition";
-import type { Json, Node, NodeId, RootId, RootSnapshot, TypeName } from "./types";
+import type { Definition, SlotSpec } from "./definition";
+import type { Condition, Json, Node, NodeId, RootId, RootSnapshot, TypeName } from "./types";
 
 // CORE_DESIGN.md 8 章。Root を変える手段は Operation だけ
 
@@ -9,7 +10,9 @@ export type Op =
   | { op: "insert"; parent: NodeId; slot: string; after: NodeId | null; node: Node }
   | { op: "remove"; id: NodeId }
   | { op: "move"; id: NodeId; parent: NodeId; slot: string; after: NodeId | null }
-  | { op: "setProps"; id: NodeId; set?: { [key: string]: Json }; unset?: string[] };
+  | { op: "setProps"; id: NodeId; set?: { [key: string]: Json }; unset?: string[] }
+  /** 表示条件をまとめて差し替える。null・空の配列は条件を外す（常に描く） */
+  | { op: "setWhen"; id: NodeId; when: Condition[] | null };
 
 export interface TransactionMeta {
   label?: string;
@@ -380,13 +383,15 @@ export class Session {
         return this.#move(op, changed);
       case "setProps":
         return this.#setProps(op, changed);
+      case "setWhen":
+        return this.#setWhen(op, changed);
     }
   }
 
   #insert(op: Extract<Op, { op: "insert" }>, changed: Set<NodeId>): Op {
     const parent = this.#entry(op.parent).node;
     const siblings = this.#slotFor(parent, op.slot, op.node.type, 1);
-    this.#validateSubtree(op.node);
+    this.#validateSubtree(op.node, this.#slotSpec(parent, op.slot));
     this.#checkNesting(op.parent, op.node);
     const index = this.#indexAfter(siblings, op.after);
     const node = cloneJson(op.node);
@@ -417,8 +422,12 @@ export class Session {
       if (ancestor.id === op.id) throw new ApplyError("自分の子孫の中へは移動できません");
     }
     const sameSlot = entry.parent === op.parent && entry.slot === op.slot;
-    const target = this.#slotFor(this.#entry(op.parent).node, op.slot, entry.node.type, sameSlot ? 0 : 1);
-    if (!sameSlot) this.#checkNesting(op.parent, entry.node);
+    const targetParent = this.#entry(op.parent).node;
+    const target = this.#slotFor(targetParent, op.slot, entry.node.type, sameSlot ? 0 : 1);
+    if (!sameSlot) {
+      this.#checkNesting(op.parent, entry.node);
+      if (entry.node.when?.length) this.#checkWhenPlacement(this.#slotSpec(targetParent, op.slot));
+    }
     if (op.after !== null && !target.some((n) => n.id === op.after)) {
       throw new ApplyError(`移動先の位置の基準が見つかりません: ${op.after}`);
     }
@@ -465,6 +474,42 @@ export class Session {
     }
     changed.add(op.id);
     return { op: "setProps", id: op.id, set: inverseSet, unset: inverseUnset };
+  }
+
+  #setWhen(op: Extract<Op, { op: "setWhen" }>, changed: Set<NodeId>): Op {
+    const entry = this.#entry(op.id);
+    if (entry.parent === null || entry.slot === null) throw new ApplyError("ルートの Node には表示条件を付けられません");
+    const when = op.when === null || (Array.isArray(op.when) && op.when.length === 0) ? null : this.#checkWhen(op.when);
+    if (when) this.#checkWhenPlacement(this.#slotSpec(this.#entry(entry.parent).node, entry.slot));
+    const inverse: Op = { op: "setWhen", id: op.id, when: entry.node.when ?? null };
+    if (when) entry.node.when = cloneJson(when);
+    else delete entry.node.when;
+    changed.add(op.id);
+    return inverse;
+  }
+
+  /**
+   * 表示条件の並びを検査する。登録された種類は、その種類の check で値を見る。
+   * 登録されていない種類は、形（kind が文字列のオブジェクト）だけを見てそのまま持つ（評価は Renderer・公開ページに任せる）
+   */
+  #checkWhen(when: unknown): Condition[] {
+    if (!Array.isArray(when)) throw new ApplyError("表示条件は配列にしてください");
+    for (const condition of when) {
+      if (!isCondition(condition)) throw new ApplyError("表示条件は kind（文字列）を持つオブジェクトにしてください");
+      const error = this.registry.condition(condition.kind)?.check(condition) ?? null;
+      if (error) throw new ApplyError(`表示条件（${condition.kind}）: ${error}`);
+    }
+    return when;
+  }
+
+  /** 表示条件を持てるのは、blocks の Slot に置いた Node だけ（グリッドのマスなど、parts の Slot の子は隠せない） */
+  #checkWhenPlacement(slot: SlotSpec): void {
+    if (slot.kind !== "blocks") throw new ApplyError("表示条件を付けられるのは、ブロックを置く場所の Node だけです");
+  }
+
+  /** parent の Definition の slot の定義。#checkSlot を通した後に呼ぶ */
+  #slotSpec(parent: Node, slot: string): SlotSpec {
+    return this.registry.get(parent.type)!.slots[slot]!;
   }
 
   #entry(id: NodeId): Entry {
@@ -545,16 +590,17 @@ export class Session {
     walk(node);
   }
 
-  /** 挿入する部分木の検査: ID の重複、型の登録、props の値、子の置き場所 */
-  #validateSubtree(node: Node): void {
+  /** 挿入する部分木の検査: ID の重複、型の登録、props の値、表示条件、子の置き場所。slot は node を置く Slot の定義 */
+  #validateSubtree(node: Node, slot: SlotSpec): void {
     const seen = new Set<NodeId>();
-    const walk = (n: Node): void => {
+    const walk = (n: Node, placed: SlotSpec): void => {
       if (this.#index.has(n.id) || seen.has(n.id)) throw new ApplyError(`Node ID が重複しています: ${n.id}`);
       seen.add(n.id);
       const def = this.registry.get(n.type);
       if (!def) throw new ApplyError(`未登録の型です: ${n.type}`);
       if (isFixedTemplateBlock(def)) throw new ApplyError(templateBlockError(def.editor.label, "追加"));
       this.#checkProps(def, n.props);
+      if (n.when !== undefined && this.#checkWhen(n.when).length > 0) this.#checkWhenPlacement(placed);
       for (const [slot, children] of Object.entries(n.slots ?? {})) {
         const spec = def.slots[slot];
         if (!spec) throw new ApplyError(`${def.type} に Slot "${slot}" はありません`);
@@ -565,11 +611,11 @@ export class Session {
           if (!this.registry.accepts(spec, child.type)) {
             throw new ApplyError(`${child.type} は ${def.type} の ${slot} に置けません`);
           }
-          walk(child);
+          walk(child, spec);
         }
       }
     };
-    walk(node);
+    walk(node, slot);
   }
 
   /** テンプレート固有ブロック（を含む部分木）は削除できない。追加できないことは #validateSubtree で検査する */

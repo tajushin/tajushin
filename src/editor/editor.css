@@ -416,6 +416,25 @@ button.danger {
   font-weight: 400;
 }
 
+/* 横に並べるチェックボックス（表示する端末） */
+.checkbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+/* 表示する期間の開始・終了の行。見出しを左に、日時の入力欄を右に並べる */
+.period-row {
+  display: grid;
+  grid-template-columns: 2.5em minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.period-row span {
+  font-weight: 400;
+}
+
 /* 数値の入力欄 */
 /* スライダーの行。左に今の値（幅をそろえて右詰め）、右にスライダー */
 .slider-row {
