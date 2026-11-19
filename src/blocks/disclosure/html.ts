@@ -1,5 +1,5 @@
 import type { Definition } from "../../core/index";
-import { HTML_INLINE, html, rawHtml, type HtmlComponent, type SafeHtml } from "../../renderer/index";
+import { HTML_INLINE_FORMAT, html, rawHtml, type HtmlComponent, type SafeHtml } from "../../renderer/index";
 import { blockComponent, region, type CommonRegions, type Region } from "../shared/component";
 import { editable, propSpecs, richText, valid } from "../shared/props";
 import { disclosure } from "./definition";
@@ -33,7 +33,7 @@ export function disclosureComponent(def: Definition = disclosure, regions: Discl
       const { node, props, slots, ctx } = args;
       const level = valid(specs.level, props.level);
       const tag = TAGS.has(level) ? level : "h3";
-      const value = richText(props.title, HTML_INLINE);
+      const value = richText(props.title, HTML_INLINE_FORMAT, ctx);
       const icon = region(regions.icon, args, html`<span class="tajushin-disclosure__icon" aria-hidden="true"></span>`);
       // 中身。外側（panel）の grid-template-rows を 0fr ↔ 1fr で切り替え、内側（inner）を overflow: hidden で切り取る
       const panel = (id: string | null, body: SafeHtml): SafeHtml => {

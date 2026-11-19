@@ -35,11 +35,11 @@ npm run dev      # http://localhost:5173/
 | テンプレート（動的） | 開くときに `demo/site/main.ts` の関数が作る HTML | `{ html: 関数 }` |
 
 テキストの本文はプレビューの中でその場で（ProseMirror で）編集する。ブロックを選んでから文字をもう一度
-クリックするか Enter で編集が始まり、Esc かほかの場所のクリックで終わる。太字（Ctrl+B）・斜体（Ctrl+I）・
+クリックするか Enter で編集が始まり、Esc かほかの場所のクリックで終わる。重要（Ctrl+B。太字で表示）・斜体（Ctrl+I）・
 リンク（Ctrl+K）・段落内の改行（Shift+Enter）のほか、ツールバーで文字の大きさ（小・中・大）・文字の色・
-背景色（塗る高さは細線・太線・半分・全体）を付けられる。色は基本色かカラーピッカーで選ぶ。
+背景色（塗る高さは細線・太線・半分・全体）を付けられる。色は役割（サイトの色に合わせて変わる）・パレットの色・カラーピッカーで選ぶ。
 色のパネルは、選んでいる色をもう一度押すか、色と高さ以外の場所を押すと閉じる。
-書式の取り消し（Ctrl+\）で太字・斜体・大きさ・色・背景色を外せる（リンクは残る）。
+書式の取り消し（Ctrl+\）で重要・斜体・大きさ・色・背景色を外せる（リンクは残る）。
 保存先はブラウザの localStorage。ページ下の「初期の内容に戻す」で消える。
 
 | コマンド | 内容 |
@@ -135,13 +135,19 @@ HTML で渡すテンプレート（`srcdoc`）は常に管理画面と同じオ�
 
 プレビューで選んだブロックの文字をもう一度クリックする（または Enter キーを押す）と、その場で編集できる。
 どの props をその場で編集するかは Definition で決め、Renderer はその要素に `editableProp(ctx, キー)` を付けて描く。
-`tajushin/richtext` の `createRichTextEditors()` を Preview Agent に足すと、次の 3 つの形式を編集できる。
+`tajushin/richtext` の `createRichTextEditors()` を Preview Agent に足すと、次の形式を編集できる。
 
 | props の定義 | 形式 | 使える装飾 | Renderer で通すもの | Enter |
 | --- | --- | --- | --- | --- |
-| `richText`・`format: "html-block"` | 段落のある本文（テキスト） | 太字・斜体・大きさ・色・背景色・リンク・段落ごとの揃え | `sanitizeHtml(値, HTML_BLOCK)` | 段落を分ける |
-| `richText`・`format: "html-inline"` | 段落の無い 1 つの文（見出し） | 太字・斜体・色・背景色・行ごとの揃え | `sanitizeHtml(値, HTML_INLINE)` | 編集を終える（Shift+Enter で改行） |
+| `richText`・`format: "html-block"` | 段落のある本文（テキスト） | 重要・斜体・大きさ・色・背景色・リンク・段落ごとの揃え | `sanitizeText(値, HTML_BLOCK_FORMAT, ctx.mode)` | 段落を分ける |
+| `richText`・`format: "html-inline"` | 段落の無い 1 つの文（見出し） | 重要・斜体・色・背景色・行ごとの揃え | `sanitizeText(値, HTML_INLINE_FORMAT, ctx.mode)` | 編集を終える（Shift+Enter で改行） |
+| `richText`・`format: "html-list"` | リストの項目 | `html-block` と同じ（揃えは項目ごと） | `sanitizeText(値, HTML_LIST_FORMAT, ctx.mode)` | 項目を分ける |
+| `richText`・`format: "html-dl"` | 説明リストの用語と説明 | `html-block` と同じ（揃えは無い） | `sanitizeText(値, HTML_DL_FORMAT, ctx.mode)` | 説明へ移る・説明を足す |
 | `string`・`inline: true` | 装飾の無い文字（ボタンのラベル） | なし | `escapeHtml(値)` | 編集を終える |
+
+形式は `tajushin/renderer` の `defineTextFormat` で宣言し、描き方の許可リストとその場の編集の両方をそこから作る。
+サイトは自分の形式や装飾を足せる。見た目の装飾は class で書き、見た目は CSS 変数で変える
+（`docs/guide/richtext.md`・`CORE_DESIGN.md` 13.1）。
 
 ## 今後の予定
 

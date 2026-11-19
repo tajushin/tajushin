@@ -1,105 +1,46 @@
 import { baseKeymap, toggleMark } from "prosemirror-commands";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
-import type { Node as PmNode } from "prosemirror-model";
+import { Fragment, Slice, type Mark, type MarkType, type Node as PmNode } from "prosemirror-model";
 import { EditorState, Plugin, TextSelection, type Command } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import type { InlineEditor, InlineEditorOptions, InlineEditorPlugin } from "../preview/inline";
+import { STANDARD_TEXT_FORMATS, isRestricted, toggleAttrs, type ColorChoice, type TextFormat, type TextMark } from "../renderer/text-format";
 import {
   canAlign,
   clearFormatting,
-  formatMarks,
   hasMovableItems,
   insertHardBreak,
   moveItem,
   setAlign,
   splitKeepingAlign,
+  textMarkOf,
 } from "./commands";
-import { htmlBlockFormat, htmlDlFormat, htmlInlineFormat, htmlListFormat, plainTextFormat, type TextFormat } from "./schema";
-import { createToolbar, type ColorChoice, type Toolbar } from "./toolbar";
+import { editorFormatOf, plainTextFormat, type EditorFormat } from "./schema";
+import { createToolbar, type Toolbar } from "./toolbar";
 
 // リッチテキストを ProseMirror でその場で編集する Part 編集 UI（CORE_DESIGN.md 13 章）。
-// 形式（html-block・html-inline・html-list・html-dl・text）の中身は schema.ts を参照
+// 形式の宣言（tajushin/renderer の defineTextFormat）から、スキーマ・ツールバー・キーを作る（schema.ts・toolbar.ts）
 
-export {
-  cssColorToHex,
-  htmlBlockFormat,
-  htmlDlFormat,
-  htmlInlineFormat,
-  htmlListFormat,
-  plainTextFormat,
-  type TextFormat,
-} from "./schema";
-export type { ColorChoice } from "./toolbar";
-
-/** 文字の色の基本色 */
-export const DEFAULT_TEXT_COLORS: readonly ColorChoice[] = [
-  { label: "黒", color: "#1f2328" },
-  { label: "灰", color: "#6b7280" },
-  { label: "赤", color: "#dc2626" },
-  { label: "橙", color: "#ea580c" },
-  { label: "黄", color: "#ca8a04" },
-  { label: "緑", color: "#16a34a" },
-  { label: "青", color: "#2563eb" },
-  { label: "紫", color: "#9333ea" },
-  { label: "桃", color: "#db2777" },
-];
-
-/** 背景色の基本色 */
-export const DEFAULT_HIGHLIGHT_COLORS: readonly ColorChoice[] = [
-  { label: "黄", color: "#fff176" },
-  { label: "橙", color: "#ffcc80" },
-  { label: "赤", color: "#ef9a9a" },
-  { label: "桃", color: "#f8bbd0" },
-  { label: "紫", color: "#d1c4e9" },
-  { label: "青", color: "#90caf9" },
-  { label: "水", color: "#b2ebf2" },
-  { label: "緑", color: "#c5e1a5" },
-  { label: "灰", color: "#e0e0e0" },
-];
+export { cssColorToHex } from "./schema";
+export { DEFAULT_HIGHLIGHT_COLORS, DEFAULT_TEXT_COLORS, type ColorChoice } from "../renderer/text-format";
 
 export interface RichTextEditorOptions {
-  /** 空のときに出す案内 */
+  /** 空のときに出す案内。既定は形式の宣言の placeholder */
   placeholder?: string;
-  /** 文字の色の基本色。既定は DEFAULT_TEXT_COLORS */
+  /** 文字の色のパレットの差し替え。好きな色を許す（custom）マークにだけ効く（許可リストは変わらないので） */
   textColors?: readonly ColorChoice[];
-  /** 背景色の基本色。既定は DEFAULT_HIGHLIGHT_COLORS */
+  /** 背景色のパレットの差し替え。好きな色を許すマークにだけ効く */
   highlightColors?: readonly ColorChoice[];
 }
 
 /**
- * "html-block" 形式（段落のある本文）を編集するプラグイン。startPreviewAgent の editors に渡す。
- * 太字・斜体・大きさ・色・背景色・リンクを付け、段落ごとに左詰め・中央・右詰めに揃えられる。Enter で段落を分ける
+ * 形式の宣言から、その形式をその場で編集するプラグインを作る。startPreviewAgent の editors に渡す。
+ * 描き方と同じ宣言のオブジェクトを渡す（名前だけ同じ別の宣言だと、編集と描画で許すものが食い違う）
  */
-export function createHtmlBlockEditor(options: RichTextEditorOptions = {}): InlineEditorPlugin {
-  return createEditorPlugin(htmlBlockFormat, { placeholder: "テキストを入力", ...options });
-}
-
-/**
- * "html-inline" 形式（見出しなど、段落の無い 1 つの文）を編集するプラグイン。
- * 太字・斜体・色・背景色を付け（大きさとリンクは無い）、行ごとに揃えられる。Shift+Enter で改行し、Enter で編集を終える
- */
-export function createHtmlInlineEditor(options: RichTextEditorOptions = {}): InlineEditorPlugin {
-  return createEditorPlugin(htmlInlineFormat, { placeholder: "見出しを入力", ...options });
-}
-
-/**
- * "html-list" 形式（リストの項目の並び）を編集するプラグイン。項目の中は html-block の段落と同じ装飾を付けられる。
- * Enter で項目を分け（足し）、項目の先頭の Backspace で前の項目とつなぐ（空の項目は消える）。
- * Alt+↑・Alt+↓ とツールバーのボタンで、項目を並べ替える。Shift+Enter で項目の中で改行する
- */
-export function createHtmlListEditor(options: RichTextEditorOptions = {}): InlineEditorPlugin {
-  return createEditorPlugin(htmlListFormat, { placeholder: "項目を入力", ...options });
-}
-
-/**
- * "html-dl" 形式（説明リストの、用語と説明の組の並び）を編集するプラグイン。用語・説明の中は html-block の段落と同じ装飾を付けられる。
- * 用語で Enter を押すと説明へ移り（無ければ足し）、説明で Enter を押すと説明を足す。空の説明で Enter を押すと次の組を足す。
- * 空の用語の先頭で Backspace を押すと組ごと消える。Alt+↑・Alt+↓ とツールバーのボタンで、用語にカーソルがあれば組ごと、
- * 説明にカーソルがあれば同じ組の中で並べ替える。用語が空の組は、編集を終えると消える
- */
-export function createHtmlDlEditor(options: RichTextEditorOptions = {}): InlineEditorPlugin {
-  return createEditorPlugin(htmlDlFormat, options);
+export function createRichTextEditor(format: TextFormat, options: RichTextEditorOptions = {}): InlineEditorPlugin {
+  const editorFormat = editorFormatOf(format);
+  return { format: format.name, mount: (element, mountOptions) => mountEditor(element, editorFormat, mountOptions, options) };
 }
 
 /**
@@ -107,49 +48,39 @@ export function createHtmlDlEditor(options: RichTextEditorOptions = {}): InlineE
  * 1 行で、Enter で編集を終える
  */
 export function createPlainTextEditor(options: Pick<RichTextEditorOptions, "placeholder"> = {}): InlineEditorPlugin {
-  return createEditorPlugin(plainTextFormat, { placeholder: "文字を入力", ...options });
+  return { format: plainTextFormat.name, mount: (element, mountOptions) => mountEditor(element, plainTextFormat, mountOptions, options) };
 }
 
-/** 上の 5 つをまとめて作る。案内はそれぞれの既定のものにする */
+/** 標準の 4 形式（html-block・html-inline・html-list・html-dl）と、装飾の無い文字列の編集 UI をまとめて作る */
 export function createRichTextEditors(options: Omit<RichTextEditorOptions, "placeholder"> = {}): InlineEditorPlugin[] {
-  return [
-    createHtmlBlockEditor(options),
-    createHtmlInlineEditor(options),
-    createHtmlListEditor(options),
-    createHtmlDlEditor(options),
-    createPlainTextEditor(),
-  ];
+  return [...STANDARD_TEXT_FORMATS.map((format) => createRichTextEditor(format, options)), createPlainTextEditor()];
 }
 
-function createEditorPlugin(format: TextFormat, options: RichTextEditorOptions): InlineEditorPlugin {
-  const settings: Required<RichTextEditorOptions> = {
-    placeholder: options.placeholder ?? "",
-    textColors: options.textColors ?? DEFAULT_TEXT_COLORS,
-    highlightColors: options.highlightColors ?? DEFAULT_HIGHLIGHT_COLORS,
-  };
-  return {
-    format: format.name,
-    mount: (element, mountOptions) => mountEditor(element, format, mountOptions, settings),
-  };
-}
-
-function mountEditor(
-  element: HTMLElement,
-  format: TextFormat,
-  options: InlineEditorOptions,
-  settings: Required<RichTextEditorOptions>,
-): InlineEditor {
+function mountEditor(element: HTMLElement, format: EditorFormat, options: InlineEditorOptions, settings: RichTextEditorOptions): InlineEditor {
   const doc = element.ownerDocument;
   const { schema } = format;
-  const m = schema.marks;
+  const allowed = options.capabilities;
   injectStyle(doc);
   let destroyed = false;
-  // 装飾が無い形式（text）にはツールバーを出さない
+
+  /** 利用者がその装飾を付け外しできるか（宣言のマークの capabilities） */
+  const canEdit = (type: MarkType): boolean => !isRestricted(textMarkOf(type.spec)?.capabilities, allowed);
+  const canEditAttribute = (mark: TextMark, name: string): boolean => !isRestricted(mark.attributes?.[name]?.capabilities, allowed);
+  const marks = Object.values(schema.marks).flatMap((type) => {
+    const mark = textMarkOf(type.spec);
+    return mark ? [{ mark, type }] : [];
+  });
+
+  // 装飾の無い形式（text）にはツールバーを出さない
   const toolbar: Toolbar | null =
-    formatMarks(schema).length > 0
+    format.declaration && (marks.length > 0 || canAlign(schema) || hasMovableItems(schema))
       ? createToolbar(doc, {
           view: () => view,
           schema,
+          element,
+          canEdit,
+          canEditAttribute,
+          anchors: () => options.anchors(),
           textColors: settings.textColors,
           highlightColors: settings.highlightColors,
         })
@@ -164,16 +95,21 @@ function mountEditor(
     "Shift-Mod-z": redo,
     "Mod-y": redo,
     // その形式に無い装飾は、ブラウザ本来の動作（<b> を入れるなど）もさせない
-    "Mod-b": m.strong ? toggleMark(m.strong) : () => true,
-    "Mod-i": m.em ? toggleMark(m.em) : () => true,
+    "Mod-b": () => true,
+    "Mod-i": () => true,
     "Mod-u": () => true,
     Escape: exit,
   };
+  for (const { mark, type } of marks) {
+    if (mark.control.kind === "toggle" && mark.control.key) {
+      keys[mark.control.key] = canEdit(type) ? toggleMark(type, toggleAttrs(mark)) : () => true;
+    }
+  }
   if (toolbar) {
-    keys["Mod-\\"] = clearFormatting;
-    if (m.link) {
+    keys["Mod-\\"] = clearFormatting(canEdit);
+    if (marks.some(({ mark, type }) => mark.control.kind === "link" && canEdit(type))) {
       keys["Mod-k"] = () => {
-        toolbar.toggleLink();
+        toolbar.openLink();
         return true;
       };
     }
@@ -196,7 +132,7 @@ function mountEditor(
     history(),
     keymap(keys),
     keymap(baseKeymap),
-    placeholderPlugin(settings.placeholder, format.placeholders),
+    placeholderPlugin(settings.placeholder ?? format.placeholder, format.placeholders),
     ...(toolbar ? [new Plugin({ view: () => ({ update: () => toolbar.update() }) })] : []),
   ];
 
@@ -206,8 +142,12 @@ function mountEditor(
     {
       state: EditorState.create({ doc: initial, plugins, selection: TextSelection.atEnd(initial) }),
       attributes: { "data-tj-editing": "" },
+      // コピーは値と同じ形で書き出す（編集中の表示には、公開でだけ出す属性が無いため）
+      clipboardSerializer: format.clipboard,
+      // 貼り付けでは、利用者に許されていない装飾・属性を読まない（気付かないうちに増やして、保存で断られないように）
+      transformPasted: allowed === undefined ? undefined : (slice) => withoutRestricted(slice, allowed),
       // 装飾の無い形式には文字だけを貼り付ける。複数行は 1 行につなぐ
-      handlePaste: toolbar
+      handlePaste: format.declaration
         ? undefined
         : (pasteView, event) => {
             const text = event.clipboardData?.getData("text/plain").replace(/\s*[\r\n]+\s*/g, " ") ?? "";
@@ -266,6 +206,33 @@ function mountEditor(
       view.destroy();
     },
   };
+}
+
+/** 貼り付ける中身から、利用者に許されていない装飾（と、属性の値）を除く */
+function withoutRestricted(slice: Slice, allowed: readonly string[]): Slice {
+  const filter = (marks: readonly Mark[]): Mark[] =>
+    marks.flatMap((m) => {
+      const mark = textMarkOf(m.type.spec);
+      if (!mark) return [m];
+      if (isRestricted(mark.capabilities, allowed)) return [];
+      let attrs: Record<string, unknown> | null = null;
+      for (const [name, rule] of Object.entries(mark.attributes ?? {})) {
+        if (m.attrs[name] == null || !isRestricted(rule.capabilities, allowed)) continue;
+        if (rule.required) return [];
+        attrs ??= { ...m.attrs };
+        attrs[name] = null;
+      }
+      return [attrs ? m.type.create(attrs) : m];
+    });
+  const map = (fragment: Fragment): Fragment => {
+    const nodes: PmNode[] = [];
+    fragment.forEach((node) => {
+      const copy = node.isText ? node : node.copy(map(node.content));
+      nodes.push(copy.mark(filter(node.marks)));
+    });
+    return Fragment.from(nodes);
+  };
+  return new Slice(map(slice.content), slice.openStart, slice.openEnd);
 }
 
 /** 空の要素に案内を出す属性 */

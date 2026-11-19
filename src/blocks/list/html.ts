@@ -1,5 +1,5 @@
 import type { Definition } from "../../core/index";
-import { HTML_DL, HTML_LIST, html, type HtmlComponent } from "../../renderer/index";
+import { HTML_DL_FORMAT, HTML_LIST_FORMAT, html, type HtmlComponent } from "../../renderer/index";
 import { blockComponent, type CommonRegions } from "../shared/component";
 import { editable, propSpecs, richText, valid } from "../shared/props";
 import { list } from "./definition";
@@ -21,7 +21,7 @@ export function listComponent(def: Definition = list, regions: CommonRegions = {
       // 値は項目（li）・組（div）だけ。許したタグだけに絞ってから、ul・ol・dl で包む
       const dl = tag === "dl";
       const key = dl ? "entries" : "items";
-      const value = richText(props[key], dl ? HTML_DL : HTML_LIST);
+      const value = richText(props[key], dl ? HTML_DL_FORMAT : HTML_LIST_FORMAT, ctx);
       if (ctx.mode === "publish" && !value) return "";
       const classes = ["tajushin-list"];
       let style: string | null = null;

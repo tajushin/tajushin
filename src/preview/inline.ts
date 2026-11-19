@@ -20,6 +20,23 @@ export interface InlineEditorOptions {
   onChange(value: string): void;
   /** 編集を終えたいとき（フォーカスが外れた・Esc など）に呼ぶ。Agent が destroy() する */
   onExit(): void;
+  /** 編集している Node（の ID・型）と props のキー */
+  target: { id: string; type: string; prop: string };
+  /**
+   * ページ内リンクの候補。描いたページの、id を持つ要素（と、それを含むブロックの名札）。
+   * 呼んだときの DOM から集める
+   */
+  anchors(): InlineAnchor[];
+  /** 利用者に許した capabilities（mountEditor の allowedCapabilities）。undefined はすべて許す */
+  capabilities?: readonly string[];
+}
+
+/** ページ内リンクの候補 1 つ */
+export interface InlineAnchor {
+  /** 要素の id（リンク先は "#" + id） */
+  id: string;
+  /** 候補に出す名前（要素の文字と、それを含むブロックの名札） */
+  label: string;
 }
 
 export interface InlineEditor {

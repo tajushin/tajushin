@@ -4,10 +4,10 @@ import {
   html,
   propString,
   rawHtml,
-  sanitizeHtml,
-  type HtmlAllowList,
+  sanitizeText,
   type RenderContext,
   type SafeHtml,
+  type TextFormat,
 } from "../../renderer/index";
 
 // 基本ブロックの描き方が props を読むときの補助
@@ -41,9 +41,12 @@ export function isEmpty(html: string): boolean {
   return !html.replace(/<[^>]*>/g, "").trim() && !html.includes("<br");
 }
 
-/** リッチテキストの値を、許したタグだけに絞って読む。文字も改行も無ければ null */
-export function richText(value: Json | undefined, allow: HtmlAllowList): SafeHtml | null {
-  const sanitized = sanitizeHtml(propString(value), allow);
+/**
+ * リッチテキストの値を、形式の許可リストに通して読む。文字も改行も無ければ null。
+ * ctx.mode が "edit" なら、公開でだけ出す属性（計測の onclick など）も落とす
+ */
+export function richText(value: Json | undefined, format: TextFormat, ctx: RenderContext): SafeHtml | null {
+  const sanitized = sanitizeText(propString(value), format, ctx.mode);
   return isEmpty(sanitized) ? null : rawHtml(sanitized);
 }
 

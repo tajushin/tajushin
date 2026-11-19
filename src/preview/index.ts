@@ -1,7 +1,7 @@
 import type { ResolvedNode } from "../core/index";
 import { EDITABLE_ATTRIBUTE, type Renderer } from "../renderer/index";
 import { CONDITION_ICON, MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, type BlockKind } from "./icons";
-import { UI_ATTRIBUTE, createUiHost, type InlineEditor, type InlineEditorPlugin } from "./inline";
+import { UI_ATTRIBUTE, createUiHost, type InlineAnchor, type InlineEditor, type InlineEditorPlugin } from "./inline";
 import {
   PROTOCOL,
   isProtocolMessage,
@@ -15,7 +15,7 @@ import {
 
 export { BLOCK_ICON, CONDITION_ICON, TEMPLATE_ICON, blockIcon, strokeIcon, type BlockKind } from "./icons";
 export { UI_ATTRIBUTE, createUiHost } from "./inline";
-export type { InlineEditor, InlineEditorOptions, InlineEditorPlugin } from "./inline";
+export type { InlineAnchor, InlineEditor, InlineEditorOptions, InlineEditorPlugin } from "./inline";
 export { PROTOCOL, isProtocolMessage } from "./protocol";
 export type { FromPreview, ToPreview } from "./protocol";
 
@@ -121,6 +121,10 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   /** 危ない出力を宣言した型（capabilities）と、描いている木の中のそのブロックのキー。あれば、描いた HTML を無害化して入れる */
   let inertTypes = new Set<string>();
   let inertKeys: string[] = [];
+  /** 利用者に許した capabilities。undefined はすべて。その場の編集 UI に渡す */
+  let capabilities: readonly string[] | undefined;
+  /** 編集 UI が無いと知らせた形式（同じ形式では一度だけ知らせる） */
+  const warnedFormats = new Set<string>();
   /** 型ごとの、ブロックを置ける Slot と、その数の上限 */
   let blockSlots: BlockSlots = {};
   /** 選択中のブロックを動かせるか（ブロック用のツールバーの ↑↓） */
@@ -454,7 +458,13 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     if (!node || prop === null) return false;
     const format = inline[node.type]?.[prop];
     const plugin = editors.find((p) => p.format === format);
-    if (!plugin) return false;
+    if (!plugin) {
+      if (format !== undefined && !warnedFormats.has(format)) {
+        warnedFormats.add(format);
+        console.warn(`tajushin: 形式 "${format}" の編集 UI がありません（startPreviewAgent の editors に足してください）`);
+      }
+      return false;
+    }
 
     stopEditing();
     const current = node.props[prop];
@@ -478,6 +488,9 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         onExit() {
           if (editing === session) stopEditing();
         },
+        target: { id: node.id, type: node.type, prop },
+        anchors: () => collectAnchors(element),
+        capabilities,
       });
       if (editing === session) session.editor = editor;
       else editor.destroy(); // mount の途中で終わった
@@ -488,6 +501,25 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     }
     updateOverlay();
     return true;
+  }
+
+  /**
+   * ページ内リンクの候補。描いたページの、id を持つ要素（編集している要素の中は除く）。
+   * 名前は要素の文字（無ければ id）と、それを含むブロックの名札
+   */
+  function collectAnchors(editingElement: HTMLElement): InlineAnchor[] {
+    const seen = new Set<string>();
+    const out: InlineAnchor[] = [];
+    for (const element of container.querySelectorAll<HTMLElement>("[id]")) {
+      if (!element.id || seen.has(element.id) || editingElement.contains(element)) continue;
+      seen.add(element.id);
+      const key = hitTest(element);
+      const block = key ? labels[nodes.get(key)?.type ?? ""] : undefined;
+      const text = (element.textContent ?? "").replace(/\s+/g, " ").trim();
+      const name = text ? (text.length > 30 ? `${text.slice(0, 30)}…` : text) : `#${element.id}`;
+      out.push({ id: element.id, label: block ? `${name}（${block}）` : name });
+    }
+    return out;
   }
 
   /** 編集を終え、Renderer の出力で描き直す */
@@ -602,6 +634,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         conditionKeys = [...nodes].flatMap(([key, node]) => (node.when?.length ? [key] : []));
         inertTypes = new Set(message.inertTypes);
         inertKeys = [...nodes].flatMap(([key, node]) => (inertTypes.has(node.type) ? [key] : []));
+        capabilities = message.capabilities;
         // 印は描画のメッセージごとに決め直す（描画が飛ばされても、後の別の描き直しに持ち越さない）
         animateNext = message.animate === true;
         if (message.reveal) pendingReveal = message.selected;

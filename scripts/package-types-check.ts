@@ -1,5 +1,5 @@
 import { Registry, defineType, resolve } from "tajushin/core";
-import { createHtmlRenderer, renderPublished } from "tajushin/renderer";
+import { HTML_BLOCK_FORMAT, createHtmlRenderer, renderPublished } from "tajushin/renderer";
 import { basicBlocks } from "tajushin/blocks";
 import { basicBlockComponents } from "tajushin/blocks/html";
 import { createLocalStorageAdapter } from "tajushin/storage";
@@ -7,7 +7,7 @@ import { applyConditions } from "tajushin/client";
 import { enableBlocks } from "tajushin/blocks/client";
 import { mountEditor } from "tajushin/editor";
 import { startPreviewAgent } from "tajushin/preview";
-import { createRichTextEditors } from "tajushin/richtext";
+import { createRichTextEditor, createRichTextEditors } from "tajushin/richtext";
 
 // 配布物の型の検査（npm run build:lib の最後に、scripts/build-lib.ts が使う）。
 // dist/tajushin/ だけを node_modules/tajushin に置いた、リポジトリの外のプロジェクトで型検査する。
@@ -33,7 +33,7 @@ export async function check(container: HTMLElement): Promise<void> {
   applyConditions(container, { context: { device: "sp" } });
   enableBlocks(container);
   await mountEditor({ container, registry, storage, rootId: "home", preview: { url: "/?tajushin=preview" } });
-  startPreviewAgent({ container, renderer, editors: createRichTextEditors() });
+  startPreviewAgent({ container, renderer, editors: [...createRichTextEditors(), createRichTextEditor(HTML_BLOCK_FORMAT)] });
 
   // 型が付いていれば（any でなければ）、どれも型のエラーになる
   // @ts-expect-error tajushin/core

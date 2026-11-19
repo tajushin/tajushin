@@ -1,0 +1,36 @@
+/*
+ * リッチテキストの標準の形式（html-block・html-inline・html-list・html-dl）の、class で書く装飾の既定の見た目。
+ * tajushin/renderer の textFormatCss(...STANDARD_TEXT_FORMATS) の出力と同じ（text-format.test.ts が確かめる）。
+ * 見た目は CSS 変数で変える（--tajushin-size-large・--tajushin-color-accent・--tajushin-highlight-marker など）。
+ * 文字の色の役割の変数は、shared/base.css の色（--tajushin-color-accent・--tajushin-color-muted）と同じ
+ */
+.tajushin-size-small {
+  font-size: var(--tajushin-size-small, 0.8em);
+}
+.tajushin-size-large {
+  font-size: var(--tajushin-size-large, 1.25em);
+}
+.tajushin-highlight-marker {
+  --tajushin-highlight: var(--tajushin-highlight-marker, #fff176);
+}
+.tajushin-highlight-hairline {
+  background-image: linear-gradient(transparent 90%, var(--tajushin-highlight, transparent) 90%);
+}
+.tajushin-highlight-bold {
+  background-image: linear-gradient(transparent 70%, var(--tajushin-highlight, transparent) 70%);
+}
+.tajushin-highlight-half {
+  background-image: linear-gradient(transparent 50%, var(--tajushin-highlight, transparent) 50%);
+}
+.tajushin-highlight-full {
+  background-image: linear-gradient(transparent 0%, var(--tajushin-highlight, transparent) 0%);
+}
+.tajushin-color-accent {
+  color: var(--tajushin-color-accent, #2563eb);
+}
+.tajushin-color-muted {
+  color: var(--tajushin-color-muted, #6b7280);
+}
+.tajushin-italic {
+  font-style: var(--tajushin-italic, italic);
+}

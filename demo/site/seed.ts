@@ -13,15 +13,15 @@ export function createSeed(registry: Registry): Node {
       text:
         "<p>tajushin のデモページです。<br>右上の「編集」から、このページの内容を変更できます。</p>" +
         "<p>編集画面でテキストを選び、もう一度クリックすると、その場で書き換えたり" +
-        "<strong>太字</strong>・<em>斜体</em>・" +
-        '<span style="color: #dc2626">文字の色</span>・' +
-        '<span style="font-size: 1.25em">大きさ</span>・' +
+        '<strong>重要</strong>・<span class="tajushin-italic">斜体</span>・' +
+        '<span style="color: #dc2626">文字の色</span>・<span class="tajushin-color-accent">色の役割</span>・' +
+        '<span class="tajushin-size-large">大きさ</span>・' +
         '<span style="background-image: linear-gradient(transparent 50%, #fff176 50%)">背景色</span>・' +
         "リンクを付けたりできます。</p>",
     }),
     registry.createNode("tajushin:heading", { text: "見出しとボタンも直接編集できます", level: "h2" }),
     registry.createNode("tajushin:text", {
-      text: "<p>見出しは太字・斜体・色・背景色を、ボタンのラベルは装飾の無い文字を、その場で書き換えられます。</p>",
+      text: "<p>見出しは重要・斜体・色・背景色を、ボタンのラベルは装飾の無い文字を、その場で書き換えられます。</p>",
     }),
     registry.createNode("tajushin:button", { label: "詳しく見る", href: "#" }),
     registry.createNode("tajushin:heading", { text: "グリッドで並べられます", level: "h2" }),

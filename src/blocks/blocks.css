@@ -3,6 +3,7 @@
  * クラスと CSS の変数は tajushin- で始まる。色は shared/base.css の --tajushin-color-* で変えられる
  */
 @import "./shared/base.css";
+@import "./shared/text-format.css";
 @import "./heading/heading.css";
 @import "./text/text.css";
 @import "./list/list.css";

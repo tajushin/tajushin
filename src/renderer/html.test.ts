@@ -5,12 +5,12 @@ const clean = (html: string) => sanitizeHtml(html, HTML_BLOCK);
 
 describe("sanitizeHtml", () => {
   it("許したタグはそのまま通す", () => {
-    const html = '<p>a<br><strong>b</strong><em>c</em><a href="https://example.com/?x=1&amp;y=2">d</a></p>';
+    const html = '<p>a<br><strong>b</strong><span class="tajushin-italic">c</span><a href="https://example.com/?x=1&amp;y=2">d</a></p>';
     expect(clean(html)).toBe(html);
   });
 
   it("許さないタグは外して中身を残し、script などは中身ごと捨てる", () => {
-    expect(clean("<p><u class=x>a</u><b>b</b></p>")).toBe("<p>ab</p>");
+    expect(clean("<p><u class=x>a</u><b>b</b><em>c</em><i>d</i></p>")).toBe("<p>abcd</p>");
     expect(clean("<p>a<script>alert(1)</script>b<style>p{}</style></p>")).toBe("<p>ab</p>");
     expect(clean("<p>a<SCRIPT>alert(1)</SCRIPT >b</p>")).toBe("<p>ab</p>");
     expect(clean("<p>a<!-- c --></p><!DOCTYPE html>")).toBe("<p>a</p>");
@@ -27,8 +27,8 @@ describe("sanitizeHtml", () => {
 
   it("閉じ忘れを閉じ、対応しない閉じタグを捨てる", () => {
     expect(clean("<p><strong>a")).toBe("<p><strong>a</strong></p>");
-    expect(clean("<p>a</em></p></strong>")).toBe("<p>a</p>");
-    expect(clean("<p><em>a</p>b")).toBe("<p><em>a</em></p>b");
+    expect(clean("<p>a</span></p></strong>")).toBe("<p>a</p>");
+    expect(clean("<p><strong>a</p>b")).toBe("<p><strong>a</strong></p>b");
     expect(clean("<p>a<p>b")).toBe("<p>a</p><p>b</p>");
   });
 
@@ -47,9 +47,6 @@ describe("sanitizeHtml の style", () => {
   it("許したプロパティだけを、正規形にして残す", () => {
     expect(clean('<span style="color:#FF0000">a</span>')).toBe('<span style="color: #ff0000">a</span>');
     expect(clean('<span style="color: #f00; position: fixed">a</span>')).toBe('<span style="color: #ff0000">a</span>');
-    expect(clean('<span style="font-size: 1.25em">a</span><span style="font-size:0.8em">b</span>')).toBe(
-      '<span style="font-size: 1.25em">a</span><span style="font-size: 0.8em">b</span>',
-    );
     expect(clean('<span style="background-image: linear-gradient(transparent 50%, #FFEB3B 50%)">a</span>')).toBe(
       '<span style="background-image: linear-gradient(transparent 50%, #ffeb3b 50%)">a</span>',
     );
@@ -57,21 +54,23 @@ describe("sanitizeHtml の style", () => {
 
   it("許さない値・プロパティは落とし、空になった style は属性ごと消す", () => {
     expect(clean('<span style="color: red">a</span>')).toBe("<span>a</span>");
-    expect(clean('<span style="font-size: 40px">a</span>')).toBe("<span>a</span>");
+    expect(clean('<span style="font-size: 1.25em">a</span>')).toBe("<span>a</span>");
     expect(clean('<span style="background-image: url(javascript:x)">a</span>')).toBe("<span>a</span>");
     expect(clean('<span style="background-image: linear-gradient(transparent 50%, #fff 60%)">a</span>')).toBe("<span>a</span>");
     expect(clean('<span style="color: #000; color: expression(x)">a</span>')).toBe('<span style="color: #000000">a</span>');
     expect(clean('<p style="color: #000">a</p>')).toBe("<p>a</p>");
   });
 
-  it("html-inline は段落・リンク・文字の大きさを落とし、改行・太字・斜体・色・背景色を残す", () => {
+  it("html-inline は段落・リンク・文字の大きさを落とし、改行・重要・斜体・色・背景色を残す", () => {
     const inline = (html: string) => sanitizeHtml(html, HTML_INLINE);
-    expect(inline('<p>a<br><a href="/x">b</a></p><p><span style="font-size: 1.25em">c</span></p>')).toBe(
+    expect(inline('<p>a<br><a href="/x">b</a></p><p><span class="tajushin-size-large">c</span></p>')).toBe(
       "a<br>b<span>c</span>",
     );
     const kept =
-      '<strong>a</strong><em>b</em><span style="color: #dc2626">c</span>' +
-      '<span style="background-image: linear-gradient(transparent 70%, #fff176 70%)">d</span>';
+      '<strong>a</strong><span class="tajushin-italic">b</span><span style="color: #dc2626">c</span>' +
+      '<span class="tajushin-color-accent">d</span>' +
+      '<span style="background-image: linear-gradient(transparent 70%, #fff176 70%)">e</span>' +
+      '<span class="tajushin-highlight-marker tajushin-highlight-half">f</span>';
     expect(inline(kept)).toBe(kept);
   });
 });
@@ -111,7 +110,7 @@ describe("HTML_LIST", () => {
   it("項目と、項目の中の装飾・リンク・揃えを通す", () => {
     const html =
       '<li style="text-align: center">a<br><strong>b</strong><a href="/x">c</a>' +
-      '<span style="font-size: 1.25em">d</span><span style="color: #dc2626">e</span></li><li>f</li>';
+      '<span class="tajushin-size-large">d</span><span style="color: #dc2626">e</span></li><li>f</li>';
     expect(list(html)).toBe(html);
   });
 
@@ -135,5 +134,28 @@ describe("HTML_DL", () => {
 
   it("dl は外し、閉じ忘れた用語・説明は次の同じ要素の前で閉じる", () => {
     expect(dl("<dl><div><dt>a<dd>b<dd>c</div></dl>")).toBe("<div><dt>a</dt><dd>b</dd><dd>c</dd></div>");
+  });
+});
+
+describe("sanitizeHtml の class と属性の値", () => {
+  const allow = {
+    tags: { span: ["class"], a: ["href", "target", "class"], b: ["class"] },
+    classes: { span: ["x", "y"] },
+    attributes: { a: { target: (v: string) => (v === "_blank" ? v : null), href: (v: string) => (v.startsWith("/") ? v : null) } },
+  };
+
+  it("classes のタグは、許した名前だけを残す（全部落ちたら属性ごと消す）", () => {
+    expect(sanitizeHtml('<span class="x z  y x">a</span>', allow)).toBe('<span class="x y">a</span>');
+    expect(sanitizeHtml('<span class="z">a</span>', allow)).toBe("<span>a</span>");
+  });
+
+  it("classes に無いタグは、今までどおり class の値を見ない", () => {
+    expect(sanitizeHtml('<b class="anything">a</b>', allow)).toBe('<b class="anything">a</b>');
+  });
+
+  it("attributes の検査に通らない値は落とす。href は検査の前に safeUrl を通す", () => {
+    expect(sanitizeHtml('<a href="/x" target="_blank">a</a>', allow)).toBe('<a href="/x" target="_blank">a</a>');
+    expect(sanitizeHtml('<a href="https://e.com" target="_top">a</a>', allow)).toBe("<a>a</a>");
+    expect(sanitizeHtml('<a href="javascript:x">a</a>', allow)).toBe("<a>a</a>");
   });
 });

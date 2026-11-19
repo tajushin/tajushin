@@ -5,26 +5,72 @@ import { rawHtml, type SafeHtml } from "./template";
 
 export {
   HIGHLIGHT_HEIGHTS,
-  HTML_BLOCK,
-  HTML_DL,
-  HTML_INLINE,
-  HTML_LIST,
   TEXT_ALIGNS,
-  TEXT_SIZES,
   escapeHtml,
   highlightBackground,
   normalizeHexColor,
   parseHighlightBackground,
   parseTextAlign,
-  parseTextSize,
+  readStyle,
   safeImageUrl,
   safeUrl,
   sanitizeHtml,
   type HighlightHeight,
   type HtmlAllowList,
   type TextAlign,
-  type TextSize,
+  type ValueCheck,
 } from "./html";
+export {
+  DEFAULT_HIGHLIGHT_COLORS,
+  DEFAULT_HIGHLIGHT_ROLES,
+  DEFAULT_SIZE_STEPS,
+  DEFAULT_TEXT_COLORS,
+  DEFAULT_TEXT_ROLES,
+  HTML_BLOCK,
+  HTML_BLOCK_FORMAT,
+  HTML_DL,
+  HTML_DL_FORMAT,
+  HTML_INLINE,
+  HTML_INLINE_FORMAT,
+  HTML_LIST,
+  HTML_LIST_FORMAT,
+  STANDARD_TEXT_FORMATS,
+  classMark,
+  colorMark,
+  defineTextFormat,
+  highlightMark,
+  identifiedByTag,
+  isRestricted,
+  italicMark,
+  linkMark,
+  markAttributes,
+  oneOf,
+  plainText,
+  readMarkAttrs,
+  sanitizeText,
+  sizeMark,
+  strongMark,
+  textFormatCss,
+  toggleAttrs,
+  underlineMark,
+  type AttributeRule,
+  type ColorChoice,
+  type ColorRole,
+  type MarkAttrs,
+  type MarkChoice,
+  type MarkControl,
+  type SizeStep,
+  type StandardMark,
+  type TextFormat,
+  type TextFormatSpec,
+  type TextMark,
+  type TextStructure,
+} from "./text-format";
+export {
+  checkTextCapabilities,
+  type CheckTextCapabilitiesOptions,
+  type TextCapabilityViolation,
+} from "./text-capabilities";
 export { SafeHtml, html, rawHtml, type HtmlValue } from "./template";
 
 // CORE_DESIGN.md 9.2・9.3。Renderer の契約と、HTML 文字列で描く Renderer の Adapter
@@ -111,7 +157,7 @@ export const EDITABLE_ATTRIBUTE = "data-tj-prop";
  * その場で編集できる props（リッチテキストなど）を入れた要素に付ける属性を返す。編集モードのときだけ出す。
  * 要素の中身は、その props の値をそのまま描いたものにする（Part 編集 UI が中身を差し替えて編集するため）
  *
- *   `<div class="text"${editableProp(ctx, "text")}>${sanitizeHtml(...)}</div>`
+ *   `<div class="text"${editableProp(ctx, "text")}>${sanitizeText(値, 形式, ctx.mode)}</div>`
  */
 export function editableProp(ctx: RenderContext, key: string): string {
   return ctx.mode === "edit" ? ` ${EDITABLE_ATTRIBUTE}="${escapeHtml(key)}"` : "";

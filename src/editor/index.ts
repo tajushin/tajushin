@@ -315,6 +315,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         inline,
         templateTypes,
         inertTypes,
+        capabilities: options.allowedCapabilities ? [...options.allowedCapabilities] : undefined,
         blockSlots: slotLimits,
         moves: movesOf(selectedId),
         insertion,

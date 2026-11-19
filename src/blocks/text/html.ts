@@ -1,5 +1,5 @@
 import type { Definition } from "../../core/index";
-import { HTML_BLOCK, html, type HtmlComponent } from "../../renderer/index";
+import { HTML_BLOCK_FORMAT, html, type HtmlComponent } from "../../renderer/index";
 import { blockComponent, type CommonRegions } from "../shared/component";
 import { editable, propSpecs, richText } from "../shared/props";
 import { text } from "./definition";
@@ -14,7 +14,7 @@ export function textComponent(def: Definition = text, regions: CommonRegions = {
     def,
     ({ props, ctx }) => {
       // 保存された HTML は、許したタグだけに絞ってから出す
-      const value = richText(props.text, HTML_BLOCK);
+      const value = richText(props.text, HTML_BLOCK_FORMAT, ctx);
       if (ctx.mode === "publish" && !value) return "";
       // 編集時は空でも要素を出す（選べるように、その場で書けるように）。中身は値だけにする
       return html`<div class="tajushin-text"${editable(ctx, "text", "（空のテキスト）")}>${value}</div>`;

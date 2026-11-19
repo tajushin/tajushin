@@ -735,23 +735,26 @@ interface TextMark {
   classes?: Record<string, string[]>;           // class に書く名前の候補（マークの属性ごと）。候補が 1 つなら常に付く
   control: MarkControl;         // ツールバーの部品
   capabilities?: string[];      // この装飾を付け外しできる人を絞る（13.1.6）
+  css?: Record<string, string>; // class ごとの既定の見た目（CSS の宣言）。textFormatCss が集める（13.1.3）
+  standard?: StandardMark;      // 標準のマークの関数が付ける。編集側が、貼り付けで来る形の読み方を足すのに使う
 }
 interface ColorRole { name: string; label: string; color: string }   // color は既定の色（13.1.3）
 interface ColorChoice { label: string; color: string }               // パレットの色（"#rrggbb"）
 interface AttributeRule {
   check: ValueCheck;
   label?: string;               // リンクの入力欄などに出す名前
+  required?: boolean;           // これが無い（検査に通らない）要素は、このマークにしない（リンクの href）
   publishOnly?: boolean;        // 公開の描画でだけ出す（13.1.6）
   capabilities?: string[];      // この属性を編集できる人を絞る（13.1.6）
 }
 type ValueCheck = (value: string) => string | null;  // 正規形を返す。許さない値なら null
 type MarkControl =
-  | { kind: "toggle"; key?: string }                                  // 属性の無いマークを付け外しする
-  | { kind: "choice"; choices: { label: string; value: string }[] }   // 属性・style・class のどれか 1 つを候補から選ぶ
+  | { kind: "toggle"; key?: string; glyph?: string; title?: string } // 属性の無いマーク（class の候補が 1 つのものを含む）を付け外しする
+  | { kind: "choice"; attr: string; choices: { label: string; value: string | null }[] }   // 属性・style・class のどれか 1 つを候補から選ぶ（null は外す）
   | { kind: "color"; roles: ColorRole[]; colors: ColorChoice[]; custom: boolean }                 // 13.1.3
   | { kind: "highlight"; roles: ColorRole[]; colors: ColorChoice[]; custom: boolean; heights: HighlightHeight[] }
   | { kind: "link"; anchors: boolean; newTab: boolean }
-  | { kind: "custom"; name: string };                                 // 編集側に登録した部品（13.1.7）
+  | { kind: "custom"; name: string };                                 // 編集側に登録した部品（13.1.7。契約を決めるまで使えない）
 ```
 
 - マーク 1 つは要素 1 つ。宣言した属性・style・class のうち、値のあるものがマークの属性になる
@@ -930,14 +933,15 @@ colorMark({
   （標準の形式は任意の色を許すので、許可リストは変わらない）。
 - 色ピッカーで選んだ色は、パレットの色と同じ形で書く。`custom: false` なら、役割とパレットの色だけを許す。
 - 背景色も同じ。役割は、色と塗る高さを class で書く。パレットの色と色ピッカーの色は、今の style（`linear-gradient`）で書く。
-- 標準の形式の役割は、少数（例: アクセント・控えめ）を用意する。名前と既定の色は実装のときに決める。
-  役割は許可リストに入るので、宣言で決める。
+- 標準の形式の役割は、文字の色がアクセント（`accent`）・控えめ（`muted`）、背景色がマーカー（`marker`）。
+  文字の色の役割の CSS 変数は、基本ブロックセットの色（`--tajushin-color-accent`・`--tajushin-color-muted`）と同じにし、
+  サイトのアクセントの色を変えると本文のアクセントも変わるようにする。役割は許可リストに入るので、宣言で決める。
 
 #### 13.1.4 置き場所と使い方
 
 | 置き場所 | 持つもの |
 |---|---|
-| `tajushin/renderer` | `defineTextFormat`・標準のマークの関数・標準の 4 形式・`sanitizeText`・`textFormatCss`。DOM も ProseMirror も使わない |
+| `tajushin/renderer` | `defineTextFormat`・標準のマークの関数・標準の 4 形式（`HTML_BLOCK_FORMAT` など）・`sanitizeText`・`textFormatCss`・`checkTextCapabilities`。マークの読み書き（`readMarkAttrs`・`markAttributes`）も置き、編集側と保存の検査が同じものを使う。DOM も ProseMirror も使わない |
 | `tajushin/richtext` | `createRichTextEditor(format)`。宣言から ProseMirror のスキーマ・ツールバー・キーを作る |
 
 ```ts
@@ -1061,7 +1065,7 @@ interface MarkControlPlugin {
 4. 公開でだけ出す属性と、装飾・属性ごとの権限（貼り付け・コピーの扱いを含む）、保存の API が使う検査（`checkTextCapabilities`）。
 5. 独自の部品の契約。
 
-今回は 1〜4 を行う。5 は、標準の部品で足りない装飾が出てきたときに契約を決める。
+1〜4 は実装した（利用者向けの説明は `docs/guide/richtext.md`）。5 は、標準の部品で足りない装飾が出てきたときに契約を決める。
 
 ## 14. 同時編集
 

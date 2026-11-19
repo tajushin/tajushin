@@ -177,28 +177,16 @@ fr3: { kind: "boolean", label: "3列目を 1fr にする", default: true, visibl
 `select: true` は、列の数のような範囲の狭い整数に使う。数値の入力欄では、「10」を打つ途中の「1」も値として入るため、
 子の数がその値で決まる Node（[入れ物のブロック](#containers)）では途中の値で子が消えてしまう。
 
-`richText` の `format` には、`tajushin/richtext` が扱う次の 4 つを使える。
+`richText` の `format` には、標準の 4 つの形式か、サイトが宣言した形式の名前を書く（[リッチテキストの形式](/guide/richtext)）。
 
 | `format` | 形式 | 使える装飾 | Enter |
 | --- | --- | --- | --- |
-| `"html-block"` | 段落のある本文 | 太字・斜体・大きさ・色・背景色・リンク・段落ごとの揃え | 段落を分ける |
-| `"html-inline"` | 段落の無い 1 つの文（見出しなど） | 太字・斜体・色・背景色・行ごとの揃え | 編集を終える（Shift+Enter で改行） |
+| `"html-block"` | 段落のある本文 | 重要・斜体・大きさ・色・背景色・リンク・段落ごとの揃え | 段落を分ける |
+| `"html-inline"` | 段落の無い 1 つの文（見出しなど） | 重要・斜体・色・背景色・行ごとの揃え | 編集を終える（Shift+Enter で改行） |
 | `"html-list"` | リストの項目（`<li>`）の並び。`ul`・`ol` は Renderer が包む | `html-block` と同じ（揃えは項目ごと） | 項目を分ける（Shift+Enter で改行） |
 | `"html-dl"` | 説明リストの、用語（`<dt>`）と説明（`<dd>`）の組（`<div>`）の並び。`dl` は Renderer が包む | `html-block` と同じ（揃えは無い） | 用語では説明へ移る・説明では説明を足す・空の説明では次の用語を足す |
 
-`html-list` では、項目の追加・削除・並べ替えもその場の編集の中で行う。Enter で項目を分け（足し）、
-項目の先頭で Backspace を押すと前の項目とつながる（空の項目は消える）。Alt+↑・Alt+↓ か、ツールバーの ↑↓ で並べ替える。
-項目を 1 つずつ Node にはしないので、項目ごとの設定は持てない。
-
-`html-dl` も同じく、組・用語・説明の追加・削除・並べ替えをその場の編集の中で行う。用語の先頭で Backspace を押しても
-前の組とはつながらず、空の用語なら組ごと消える。Alt+↑・Alt+↓ とツールバーの ↑↓ は、用語にカーソルがあれば組ごと、
-説明にカーソルがあれば同じ組の中で動かす。用語が空の組は値に入らない（編集を終えて描き直すと、説明ごと消える）。
-
-行の揃え（左詰め・中央・右詰め）は、`html-block` では `<p style="text-align: …">` で持つ。
-`html-inline` は見出しの中などに置くため `<p>` を使えないので、改行で区切った行ごとに
-`<span style="display: block; text-align: …">` で包む。どの行も左詰めなら、これまでどおり行を `<br>` でつなぐだけにする。
-`html-list` は `<li style="text-align: …">` で持つ。
-どれも `sanitizeHtml` の `HTML_BLOCK`・`HTML_INLINE`・`HTML_LIST`・`HTML_DL` がそのまま通す。
+値の形（装飾ごとの要素と class）と、見た目の変え方は[リッチテキストの形式](/guide/richtext#標準の形式)にまとめてある。
 
 Definition に `template: "テンプレートの名前"` を付けると、そのテンプレートでだけ表示する[テンプレートのブロック](/preview/template-blocks)になる。
 同じ形のブロックをいくつものテンプレートで使うなら、`template: ["list", "ranking"]` のように名前の配列で書ける（どのテンプレートでも同じ型になる）。
@@ -290,7 +278,7 @@ adjust(prev, next) {
 
 ```ts
 import { basicBlockComponents, blockComponent, commonMarginStyle } from "tajushin/blocks/html";
-import { HTML_BLOCK, createHtmlRenderer, editableProp, html, propString, rawHtml, sanitizeHtml } from "tajushin/renderer";
+import { HTML_BLOCK_FORMAT, createHtmlRenderer, editableProp, html, propString, rawHtml, sanitizeText } from "tajushin/renderer";
 import { page, quote } from "./definitions";
 
 export const renderer = createHtmlRenderer({
@@ -303,8 +291,8 @@ export const renderer = createHtmlRenderer({
 
   // カスタムブロック。blockComponent で作ると、基本ブロックと同じ余白・区画が付く（余白は marginProps() を持つときだけ）
   "demo:quote": blockComponent(quote, ({ props, ctx }) => {
-    // 保存された HTML は、許したタグだけに絞ってから出す（rawHtml で、エスケープしない HTML として差し込む）
-    const text = rawHtml(sanitizeHtml(propString(props.text), HTML_BLOCK));
+    // 保存された HTML は、形式の許可リストに通してから出す（rawHtml で、エスケープしない HTML として差し込む）
+    const text = rawHtml(sanitizeText(propString(props.text), HTML_BLOCK_FORMAT, ctx.mode));
     const kind = propString(props.kind) === "box" ? "box" : "plain";
     // 編集時は、その場で編集する要素に editableProp() を付ける。中身は値だけにする
     return html`<figure class="quote quote--${kind}">
@@ -323,7 +311,8 @@ export const renderer = createHtmlRenderer({
 
 - **props の値のエスケープは描く関数の責任。** 文字列は `` html`…` `` に差し込む（か `escapeHtml` に通す）。
   URL は `safeUrl`、画像の URL（`img` の `src`）は `safeImageUrl` を通してから差し込む。
-  リッチテキストは `sanitizeHtml(値, HTML_BLOCK)`（`html-inline` なら `HTML_INLINE`）を通してから `rawHtml()` で差し込む。
+  リッチテキストは `sanitizeText(値, 形式, ctx.mode)`（形式は `HTML_BLOCK_FORMAT` など。[リッチテキストの形式](/guide/richtext#描き方で使う)）を
+  通してから `rawHtml()` で差し込む。
 - **その場で編集する要素には `editableProp(ctx, キー)` を付け、中身をその props の値だけにする。**
   編集 UI が中身を差し替えて編集するため、ほかの要素を混ぜない。`editableProp` は公開モードでは何も出さない。
 - `ctx.mode` は `"publish"`（公開）か `"edit"`（プレビュー）。編集モードでは、本体が各 Node の前後に
@@ -654,7 +643,7 @@ async function openEditor(): Promise<void> {
 | `templateLabel` | パレットで、テンプレートが提供するブロックの見出しにする名前。省くとテンプレートの名前 |
 | `blockSets` | パレットで見出しを付けてまとめるブロックセット（[パレットに見出しを付ける](/guide/custom-blocks#パレットに見出しを付ける)） |
 | `paletteGroups` | パレットに出す型のグループ。既定は `["block"]` |
-| `allowedCapabilities` | この編集画面で許す [capabilities](#capabilities)（`["raw-html"]` など）。許していないものを宣言した型は、追加・編集できない（移動・削除はできる）。編集する人の役割に合わせて渡す。省くと、すべて許す |
+| `allowedCapabilities` | この編集画面で許す [capabilities](#capabilities)（`["raw-html"]` など）。許していないものを宣言した型は、追加・編集できない（移動・削除はできる）。リッチテキストの装飾・属性ごとの権限（[権限と、公開でだけ出す属性](/guide/richtext#権限と、公開でだけ出す属性)）もこれで判定する。編集する人の役割に合わせて渡す。省くと、すべて許す |
 | `devices` | インスペクタの[表示条件](/guide/conditions#編集画面)で選べる端末（`{ value, label }` の配列）。既定は PC（`pc`）とスマートフォン（`sp`）。`[]` で端末の欄を出さない |
 | `onClose` | 閉じたときに呼ぶ。`saved` は 1 度でも保存したか |
 
@@ -735,7 +724,8 @@ export async function startPreview(container?: HTMLElement): Promise<void> {
 | `csp` | プレビューの文書に入れる Content-Security-Policy（`"script-src 'self'; object-src 'none'; base-uri 'none'"` など）。最初に描く前に `<head>` に meta で入れる。描いた HTML の `on*` 属性などを止める、[無害化](#capabilities)から漏れたものへの備え。入れた後はページのほかのスクリプト（インラインのものなど）にも効き、外せない。`frame-ancestors` など meta では効かない指示は、ページの応答のヘッダーで送る |
 
 `createRichTextEditors()` は、`html-block`・`html-inline`・`html-list`・`html-dl`・装飾の無い文字（`string` の `inline: true`）の
-5 つの編集 UI をまとめて作る。基本色を変えるなら `createRichTextEditors({ textColors, highlightColors })` を渡す。
+5 つの編集 UI をまとめて作る。パレットの色を変えるなら `createRichTextEditors({ textColors, highlightColors })` を渡す。
+サイトが宣言した形式は `createRichTextEditor(形式)` で足す（[リッチテキストの形式](/guide/richtext#形式を作る)）。
 
 `startPreviewAgent` は iframe の外で呼ぶと例外を投げる。どのページ（テンプレート）からこの関数を呼ぶかは、
 プレビューの方式ごとに違う。次は [プレビューの 4 つの方式](/preview/) を読む。

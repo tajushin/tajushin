@@ -40,6 +40,11 @@ export type ToPreview =
          * 無害化してから入れる（on* 属性・javascript: の URL などをページ全体から、埋め込みをその型のブロックの中から外す）
          */
         inertTypes: string[];
+        /**
+         * 利用者に許した capabilities（mountEditor の allowedCapabilities）。省いたらすべて許す。
+         * その場の編集 UI は、許されていない装飾・属性の部品を出さない（CORE_DESIGN.md 13.1.6）
+         */
+        capabilities?: string[];
         /** プレビューは、この Slot の中のブロックの間を選べるようにする（上限に達した Slot は除く） */
         blockSlots: BlockSlots;
         /** 選択中のブロックを動かせるか（ブロック用のツールバーの ↑↓） */

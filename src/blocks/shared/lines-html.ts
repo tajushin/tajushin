@@ -1,5 +1,5 @@
 import type { ColorProp, EnumProp, Json, NumberProp } from "../../core/index";
-import { HTML_INLINE, html, type HtmlComponentArgs, type SafeHtml } from "../../renderer/index";
+import { HTML_INLINE_FORMAT, html, type HtmlComponentArgs, type SafeHtml } from "../../renderer/index";
 import { region, type Region } from "./component";
 import { editable, richText, valid } from "./props";
 
@@ -33,7 +33,7 @@ export function lineTitle(
   override: Region | undefined,
 ): { html: SafeHtml | null; id: string | null } {
   const { node, props, ctx } = args;
-  const value = richText(props.title, HTML_INLINE);
+  const value = richText(props.title, HTML_INLINE_FORMAT, ctx);
   const box = (text: SafeHtml): SafeHtml =>
     html`<span class="tajushin-line-title tajushin-${name}__title">${region(override, args, text)}</span>`;
   if (ctx.mode === "edit") {

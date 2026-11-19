@@ -1,9 +1,15 @@
 import { joinBackward, splitBlock, splitBlockAs } from "prosemirror-commands";
-import { Fragment, type Attrs, type Mark, type MarkType, type Schema } from "prosemirror-model";
+import { Fragment, type Attrs, type Mark, type MarkSpec, type MarkType, type Schema } from "prosemirror-model";
 import { TextSelection, type Command, type EditorState } from "prosemirror-state";
 import type { TextAlign } from "../renderer/html";
+import type { TextMark } from "../renderer/text-format";
 
 // 装飾（マーク）を読み書きする操作。形式ごとにスキーマが違うので、マークは state.schema から引く
+
+/** ProseMirror のマークの spec に入れた、形式の宣言のマーク（schema.ts が入れる） */
+export function textMarkOf(spec: MarkSpec): TextMark | undefined {
+  return (spec as MarkSpec & { textMark?: TextMark }).textMark;
+}
 
 /** 選択範囲にそのマークがあるか。カーソルだけのときは、次に打つ文字に付くか */
 export function markActive(state: EditorState, type: MarkType): boolean {
@@ -42,31 +48,30 @@ export function setMark(type: MarkType, attrs: Attrs | null): Command {
   };
 }
 
-/** 書式（太字・斜体・大きさ・色・背景色）。リンクは書式ではないので含めない */
-const FORMAT_MARK_NAMES = ["strong", "em", "size", "color", "highlight"];
-
-/** スキーマにある書式のマーク */
-export function formatMarks(schema: Schema): MarkType[] {
-  return FORMAT_MARK_NAMES.flatMap((name) => schema.marks[name] ?? []);
+/** 書式のマーク（リンク以外）。canEdit が false のもの（利用者に許されていない装飾）は除く */
+export function formatMarks(schema: Schema, canEdit: (type: MarkType) => boolean = () => true): MarkType[] {
+  return Object.values(schema.marks).filter((type) => textMarkOf(type.spec)?.control.kind !== "link" && canEdit(type));
 }
 
-/** 選択範囲（カーソルだけのときは次に打つ文字）に書式があるか */
-export function hasFormatting(state: EditorState): boolean {
-  return formatMarks(state.schema).some((type) => markActive(state, type));
+/** 選択範囲（カーソルだけのときは次に打つ文字）に、取り消せる書式があるか */
+export function hasFormatting(state: EditorState, canEdit?: (type: MarkType) => boolean): boolean {
+  return formatMarks(state.schema, canEdit).some((type) => markActive(state, type));
 }
 
-/** 書式を取り消す。リンクは残す */
-export const clearFormatting: Command = (state, dispatch) => {
-  if (!hasFormatting(state)) return false;
-  const { from, to, empty } = state.selection;
-  const tr = state.tr;
-  for (const type of formatMarks(state.schema)) {
-    if (empty) tr.removeStoredMark(type);
-    else tr.removeMark(from, to, type);
-  }
-  dispatch?.(tr);
-  return true;
-};
+/** 書式を取り消す。リンクと、利用者に許されていない装飾は残す */
+export function clearFormatting(canEdit?: (type: MarkType) => boolean): Command {
+  return (state, dispatch) => {
+    if (!hasFormatting(state, canEdit)) return false;
+    const { from, to, empty } = state.selection;
+    const tr = state.tr;
+    for (const type of formatMarks(state.schema, canEdit)) {
+      if (empty) tr.removeStoredMark(type);
+      else tr.removeMark(from, to, type);
+    }
+    dispatch?.(tr);
+    return true;
+  };
+}
 
 export const insertHardBreak: Command = (state, dispatch) => {
   const type = state.schema.nodes.hard_break;
@@ -75,9 +80,8 @@ export const insertHardBreak: Command = (state, dispatch) => {
   return true;
 };
 
-/** 選択範囲にかかるリンクの範囲。カーソルだけのときは、カーソルのあるリンク全体 */
-export function linkRange(state: EditorState): { from: number; to: number } | null {
-  const link = state.schema.marks.link;
+/** 選択範囲にかかるリンク（link のマーク）の範囲。カーソルだけのときは、カーソルのあるリンク全体 */
+export function linkRange(state: EditorState, link: MarkType | undefined = state.schema.marks.link): { from: number; to: number } | null {
   if (!link) return null;
   const { from, to, empty, $from } = state.selection;
   if (!empty) return state.doc.rangeHasMark(from, to, link) ? { from, to } : null;

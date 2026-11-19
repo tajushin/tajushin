@@ -1,5 +1,5 @@
 import type { Definition } from "../../core/index";
-import { HTML_INLINE, html, propString, safeImageUrl, type HtmlComponent } from "../../renderer/index";
+import { HTML_INLINE_FORMAT, html, propString, safeImageUrl, type HtmlComponent } from "../../renderer/index";
 import { blockComponent, region, type CommonRegions, type Region } from "../shared/component";
 import { editable, propSpecs, richText, valid } from "../shared/props";
 import { image } from "./definition";
@@ -31,7 +31,7 @@ export function imageComponent(def: Definition = image, regions: ImageRegions = 
       const classes = `tajushin-image tajushin-image--${align}${src ? "" : " tajushin-image--empty"}`;
       const style = width < 100 ? html` style="--tajushin-image-width: ${width}%"` : "";
       // キャプションは見出しと同じ、リンクの無いリッチテキスト。許したタグだけに絞ってから出す
-      const caption = richText(props.caption, HTML_INLINE);
+      const caption = richText(props.caption, HTML_INLINE_FORMAT, ctx);
       let img;
       let figcaption;
       if (ctx.mode === "publish") {

@@ -1,5 +1,5 @@
 import type { Definition } from "../../core/index";
-import { HTML_INLINE, html, type HtmlComponent } from "../../renderer/index";
+import { HTML_INLINE_FORMAT, html, type HtmlComponent } from "../../renderer/index";
 import { blockComponent, region, type CommonRegions, type Region } from "../shared/component";
 import { editable, propSpecs, richText, valid } from "../shared/props";
 import { heading } from "./definition";
@@ -23,7 +23,7 @@ export function headingComponent(def: Definition = heading, regions: HeadingRegi
       const { props, ctx } = args;
       const level = valid(specs.level, props.level);
       const tag = TAGS.has(level) ? level : "h2";
-      const value = richText(props.text, HTML_INLINE);
+      const value = richText(props.text, HTML_INLINE_FORMAT, ctx);
       if (ctx.mode === "publish" && !value) return "";
       // 編集時は空でも出す（選べるように、その場で書けるように）。文字の要素の中身は値だけにする
       const text = html`<span class="tajushin-heading__text"${editable(ctx, "text", "（空の見出し）")}>${value}</span>`;

@@ -1,5 +1,6 @@
 import { defineType } from "../../core/index";
-import { HTML_DL, HTML_LIST, sanitizeHtml } from "../../renderer/html";
+import { sanitizeHtml } from "../../renderer/html";
+import { HTML_DL, HTML_LIST } from "../../renderer/text-format";
 import { marginProps } from "../shared/margin";
 
 /**

@@ -36,28 +36,31 @@ function urlScheme(value: string): string | undefined {
   return /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(compact)?.[1]?.toLowerCase();
 }
 
+/** 値の検査。正規形の値を返し、許さない値なら null を返す */
+export type ValueCheck = (value: string) => string | null;
+
 /** sanitizeHtml で残すもの */
 export interface HtmlAllowList {
   /** 許すタグと、そのタグに許す属性 */
   tags: Readonly<Record<string, readonly string[]>>;
   /**
-   * タグごとの、style 属性に許す CSS プロパティと、値の検査。検査は正規形の値を返し、許さない値なら null を返す。
+   * タグごとの、style 属性に許す CSS プロパティと、値の検査。
    * style を許したタグでも、ここに無いプロパティは落とす
    */
-  styles?: Readonly<Record<string, Readonly<Record<string, (value: string) => string | null>>>>;
+  styles?: Readonly<Record<string, Readonly<Record<string, ValueCheck>>>>;
+  /**
+   * タグごとの、class 属性に許す名前。ここに無い名前は落とす（全部落ちたら属性ごと消す）。
+   * タグが無ければ class の値は見ない（tags で class を許していれば、そのまま残す）
+   */
+  classes?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * タグごとの、属性の値の検査（tags で許した属性のうち、値も確かめるもの）。許さない値なら属性を落とす。
+   * ここに無い属性は、名前だけを見る。href・src は、検査の前に safeUrl を通す
+   */
+  attributes?: Readonly<Record<string, Readonly<Record<string, ValueCheck>>>>;
 }
 
-// ── リッチテキストの装飾（文字の大きさ・色・背景）。tajushin/richtext の ProseMirror と共有する ──
-
-/** 文字の大きさ。今の大きさを「中」とし、中は印を付けない */
-export const TEXT_SIZES = { large: "1.25em", small: "0.8em" } as const;
-export type TextSize = keyof typeof TEXT_SIZES;
-
-/** font-size の値から文字の大きさを読む。TEXT_SIZES のどれでもなければ null */
-export function parseTextSize(value: string): TextSize | null {
-  const v = value.trim();
-  return (Object.keys(TEXT_SIZES) as TextSize[]).find((size) => TEXT_SIZES[size] === v) ?? null;
-}
+// ── リッチテキストの装飾（色・背景色・行の揃え）。tajushin/richtext と、形式の宣言（text-format.ts）で使う ──
 
 /** 背景色を塗る高さ。値は塗り始める位置（文字の上端からの %）。full は文字の高さ全体 */
 export const HIGHLIGHT_HEIGHTS = { hairline: 90, bold: 70, half: 50, full: 0 } as const;
@@ -104,94 +107,6 @@ export function parseTextAlign(value: string): TextAlign | null {
   const v = value.trim().toLowerCase();
   return (TEXT_ALIGNS as readonly string[]).includes(v) ? (v as TextAlign) : null;
 }
-
-const ALIGN_STYLE = { "text-align": parseTextAlign };
-const COLOR_STYLE = { color: normalizeHexColor };
-const HIGHLIGHT_STYLE = {
-  "background-image": (value: string) => {
-    const bg = parseHighlightBackground(value);
-    return bg ? highlightBackground(bg.color, bg.height) : null;
-  },
-};
-
-/** 段落・項目の中の span の装飾（文字の色・大きさ・背景色） */
-const DECORATION_STYLE: Readonly<Record<string, (value: string) => string | null>> = {
-  ...COLOR_STYLE,
-  "font-size": (value) => {
-    const size = parseTextSize(value);
-    return size && TEXT_SIZES[size];
-  },
-  ...HIGHLIGHT_STYLE,
-};
-
-/** 段落・項目・用語・説明の中に置けるもの（改行・太字・斜体・リンクと、span の style による文字の大きさ・色・背景色） */
-const INLINE_TAGS = {
-  br: [],
-  strong: [],
-  em: [],
-  a: ["href"],
-  span: ["style"],
-} as const satisfies Readonly<Record<string, readonly string[]>>;
-
-/**
- * リッチテキストの形式 "html-block" で残すもの。段落（p）の並びで、段落ごとに行の揃え（p の text-align）を持てる。
- * 段落の中に改行・太字・斜体・リンクと、span の style による文字の大きさ・色・背景色を持てる。
- * tajushin/richtext の ProseMirror のスキーマと揃えておく
- */
-export const HTML_BLOCK: HtmlAllowList = {
-  tags: { p: ["style"], ...INLINE_TAGS },
-  styles: {
-    p: ALIGN_STYLE,
-    span: DECORATION_STYLE,
-  },
-};
-
-/**
- * リッチテキストの形式 "html-inline" で残すもの。段落を持たない 1 つの文（見出しなど）で、
- * 改行・太字・斜体と、span の style による色・背景色を持てる（大きさとリンクは持たない）。
- * 行を揃えるときは、行ごとに <span style="display: block; text-align: …"> で包む（見出しの中に p は置けないため）
- */
-export const HTML_INLINE: HtmlAllowList = {
-  tags: {
-    br: [],
-    strong: [],
-    em: [],
-    span: ["style"],
-  },
-  styles: {
-    span: {
-      ...COLOR_STYLE,
-      ...HIGHLIGHT_STYLE,
-      display: (value) => (value.trim().toLowerCase() === "block" ? "block" : null),
-      ...ALIGN_STYLE,
-    },
-  },
-};
-
-/**
- * リッチテキストの形式 "html-list" で残すもの。リストの項目（li）の並びで、項目ごとに行の揃え（li の text-align）を持てる。
- * 項目の中は html-block の段落と同じく、改行・太字・斜体・リンクと、span の style による文字の大きさ・色・背景色を持てる。
- * 値は項目だけで、ul・ol は Renderer が包む
- */
-export const HTML_LIST: HtmlAllowList = {
-  tags: { li: ["style"], ...INLINE_TAGS },
-  styles: {
-    li: ALIGN_STYLE,
-    span: DECORATION_STYLE,
-  },
-};
-
-/**
- * リッチテキストの形式 "html-dl" で残すもの。用語（dt）と説明（dd）の組を div で包んだものの並び。
- * 用語・説明の中は html-block の段落と同じく、改行・太字・斜体・リンクと、span の style による文字の大きさ・色・背景色を持てる。
- * 値は組だけで、dl は Renderer が包む
- */
-export const HTML_DL: HtmlAllowList = {
-  tags: { div: [], dt: [], dd: [], ...INLINE_TAGS },
-  styles: {
-    span: DECORATION_STYLE,
-  },
-};
 
 const VOID_TAGS = new Set(["br", "hr", "img", "wbr"]);
 /** 開くときに、先に閉じる要素（段落の中に段落、用語の中に説明は入れられない。ブラウザの解釈と揃える） */
@@ -250,7 +165,11 @@ export function sanitizeHtml(html: string, allow: HtmlAllowList): string {
       const closes = AUTO_CLOSE_TAGS[name];
       const closing = closes && open.findLast((tag) => closes.includes(tag));
       if (closing !== undefined) out += closeUntil(open, closing);
-      out += `<${name}${sanitizeAttributes(attrs ?? "", allowed, allow.styles?.[name] ?? {})}>`;
+      out += `<${name}${sanitizeAttributes(attrs ?? "", allowed, {
+        styles: allow.styles?.[name] ?? {},
+        classes: allow.classes?.[name],
+        values: allow.attributes?.[name] ?? {},
+      })}>`;
       if (!VOID_TAGS.has(name)) open.push(name);
     } else if (closeName !== undefined) {
       const name = closeName.toLowerCase();
@@ -273,38 +192,78 @@ function closeUntil(open: string[], name: string): string {
   return out;
 }
 
-type StyleChecks = NonNullable<HtmlAllowList["styles"]>[string];
+type Checks = Readonly<Record<string, ValueCheck>>;
 
-function sanitizeAttributes(source: string, allowed: readonly string[], styles: StyleChecks): string {
+/** タグ 1 つの属性の検査（sanitizeHtml が HtmlAllowList から取り出したもの） */
+interface AttributeChecks {
+  styles: Checks;
+  /** undefined なら class の値は見ない */
+  classes: readonly string[] | undefined;
+  values: Checks;
+}
+
+function sanitizeAttributes(source: string, allowed: readonly string[], checks: AttributeChecks): string {
   const seen = new Set<string>();
   let out = "";
   for (const m of readAttributes(source)) {
     const name = m[1]!.toLowerCase();
     if (!allowed.includes(name) || seen.has(name)) continue;
     seen.add(name);
-    let value = decodeEntities(m[2] ?? m[3] ?? m[4] ?? "");
+    let value: string | null = decodeEntities(m[2] ?? m[3] ?? m[4] ?? "");
     if (URL_ATTRIBUTES.has(name)) value = safeUrl(value);
-    if (name === "style") {
-      value = sanitizeStyle(value, styles);
-      if (!value) continue;
-    }
+    if (name === "style") value = sanitizeStyle(value, checks.styles);
+    else if (name === "class" && checks.classes) value = sanitizeClass(value, checks.classes);
+    else if (Object.hasOwn(checks.values, name)) value = checks.values[name]!(value);
+    if (value === null || (value === "" && (name === "style" || name === "class"))) continue;
     out += ` ${name}="${escapeHtml(value)}"`;
   }
   return out;
 }
 
 /** style 属性から、許したプロパティだけを正規形にして残す */
-function sanitizeStyle(source: string, styles: StyleChecks): string {
+function sanitizeStyle(source: string, styles: Checks): string {
   const out = new Map<string, string>();
+  for (const [property, raw] of readStyle(source)) {
+    const check = Object.hasOwn(styles, property) ? styles[property] : undefined;
+    const value = check?.(raw);
+    if (value) out.set(property, value);
+  }
+  return [...out].map(([property, value]) => `${property}: ${value}`).join("; ");
+}
+
+/** class 属性から、許した名前だけを残す（並びはそのまま、重なりは除く） */
+function sanitizeClass(source: string, names: readonly string[]): string {
+  return [...new Set(source.split(/\s+/).filter((name) => names.includes(name)))].join(" ");
+}
+
+/**
+ * style 属性の文字列を、[プロパティ（小文字）, 値] の並びにする。値はそのまま（前後の空白だけ除く）。
+ * ブラウザが読み直した値（色が rgb() になるなど）ではなく、書かれた文字列を検査に通すために使う
+ */
+export function readStyle(source: string): [string, string][] {
+  const out: [string, string][] = [];
   for (const declaration of source.split(";")) {
     const colon = declaration.indexOf(":");
     if (colon < 0) continue;
     const property = declaration.slice(0, colon).trim().toLowerCase();
-    const check = Object.hasOwn(styles, property) ? styles[property] : undefined;
-    const value = check?.(declaration.slice(colon + 1));
-    if (value) out.set(property, value);
+    if (property) out.push([property, declaration.slice(colon + 1).trim()]);
   }
-  return [...out].map(([property, value]) => `${property}: ${value}`).join("; ");
+  return out;
+}
+
+/** HTML の開きタグを順に読む（タグ名は小文字、属性の値は文字参照を戻したもの）。値の中の印を DOM を使わずに拾うときに使う */
+export function* readTags(html: string): Generator<{ name: string; attributes: Map<string, string> }> {
+  const token = new RegExp(TOKEN.source, "g");
+  for (let m = token.exec(html); m; m = token.exec(html)) {
+    const [, openName, attrs] = m;
+    if (openName === undefined) continue;
+    const attributes = new Map<string, string>();
+    for (const a of readAttributes(attrs ?? "")) {
+      const name = a[1]!.toLowerCase();
+      if (!attributes.has(name)) attributes.set(name, decodeEntities(a[2] ?? a[3] ?? a[4] ?? ""));
+    }
+    yield { name: openName.toLowerCase(), attributes };
+  }
 }
 
 /** テキストを出す。文字参照（&amp; など）はそのまま通し、それ以外の & と < > をエスケープする */
