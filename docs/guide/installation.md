@@ -104,10 +104,10 @@ CSS には import map が効かないので、URL で読む。サイトの CSS �
 | import する名前 | ファイル | 内容 |
 | --- | --- | --- |
 | `tajushin/core` | `tajushin.min.js` | Definition・Registry・Resolve（保存した JSON から描く木を作る）。編集の操作（Session）も入っている |
-| `tajushin/renderer` | `tajushin.min.js` | Renderer の契約と、HTML の文字列で描く `createHtmlRenderer`・`` html`…` ``・サニタイザ |
+| `tajushin/renderer` | `tajushin.min.js` | Renderer の契約と、HTML の文字列で描く `createHtmlRenderer`・`` html`…` ``・サニタイザ。保存した内容を公開ページの HTML にする `renderPublished` |
 | `tajushin/blocks` | `tajushin.min.js` | [基本ブロックセット](/guide/blocks)の Definition |
 | `tajushin/blocks/html` | `tajushin.min.js` | 基本ブロックセットの描き方 |
-| `tajushin/storage` | `tajushin.min.js` | 保存先（Storage・画像の保存先）の契約と localStorage 版 |
+| `tajushin/storage` | `tajushin.min.js` | 保存先（Storage・画像の保存先）の契約と localStorage 版。無ければ作って保存する `loadOrCreate` |
 | `tajushin/blocks/client` | `tajushin-client.min.js` | 描いた HTML に動きを付ける（`enableBlocks`） |
 | `tajushin/editor` | `tajushin-editor.min.js` | 編集画面（`mountEditor`）と確認のダイアログ |
 | `tajushin/preview` | `tajushin-editor.min.js` | プレビュー iframe の中で動く Preview Agent（`startPreviewAgent`） |

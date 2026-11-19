@@ -436,20 +436,22 @@ export function createAssetDriver(naming: AssetNaming): AssetDriver {
 
 ### 初めの内容
 
-`mountEditor` は、Storage にその `rootId` の内容が無いと開けない。デモは、無ければ初期の内容を作って保存している。
+`mountEditor` は、Storage にその `rootId` の内容が無いと開けない。`loadOrCreate` は、保存した内容を読み、
+無ければ渡した関数が返す Node で作って保存する（作る間にほかのタブなどが先に保存していたら、そちらを返す）。
 
 ```ts
-import type { RootSnapshot } from "tajushin/core";
+import { loadOrCreate } from "tajushin/storage";
 
-async function loadRoot(): Promise<RootSnapshot> {
-  const saved = await storage.load("home");
-  if (saved) return saved;
-  const page = registry.createNode("demo:page"); // 既定値で Node を作る
-  page.slots!.main!.push(registry.createNode("tajushin:heading", { text: "ようこそ", level: "h1" }));
-  await storage.save({ format: "tajushin/1", id: "home", kind: "page", revision: 0, node: page }, 0);
-  return (await storage.load("home"))!;
+function loadRoot() {
+  return loadOrCreate(storage, "home", () => {
+    const page = registry.createNode("demo:page"); // 既定値で Node を作る
+    page.slots!.main!.push(registry.createNode("tajushin:heading", { text: "ようこそ", level: "h1" }));
+    return page;
+  });
 }
 ```
+
+共有の部品（`kind: "shared"`）を作るときは、4 つ目の引数に `"shared"` を渡す。
 
 ## 公開ページで描く
 
@@ -467,18 +469,16 @@ async function loadRoot(): Promise<RootSnapshot> {
 
 ### ブラウザで描く
 
-保存した内容を `resolve` してから、Renderer に公開モードで描かせる。
+保存した内容を `renderPublished` で公開ページの HTML にする（`resolve` してから、Renderer に公開モードで描かせる）。
 
 ```ts
-import { resolve } from "tajushin/core";
+import { renderPublished } from "tajushin/renderer";
 
 const root = await loadRoot();
-document.querySelector("#content")!.innerHTML = await renderer.renderToString(resolve(root.node, { registry }), {
-  mode: "publish",
-});
+document.querySelector("#content")!.innerHTML = await renderPublished(root, { registry, renderer });
 ```
 
-`resolve` に `registry` を渡すと、表示しない Node を外す。`template` を省くと
+`registry` で表示しない Node を外す。`template` を省くと
 [テンプレートのブロック](/preview/template-blocks)はどれも描かない。
 
 ### サーバで描く
@@ -501,13 +501,13 @@ mysite/
 
 ```js
 // server.js（Node）
-import { resolve } from "tajushin/core";
+import { renderPublished } from "tajushin/renderer";
 import { registry } from "./public/definitions.js";
 import { renderer } from "./public/renderer.js";
 
 /** 保存した内容（RootSnapshot）を、公開ページの本文の HTML にする */
 export function renderContent(snapshot) {
-  return renderer.renderToString(resolve(snapshot.node, { registry }), { mode: "publish" });
+  return renderPublished(snapshot, { registry, renderer });
 }
 ```
 
@@ -535,7 +535,7 @@ import map は、「編集」で編集画面を開くページにだけ要る。
 
 ```js
 // storage.js（ブラウザ。API の形は例）
-import { resolve } from "tajushin/core";
+import { renderPublished } from "tajushin/renderer";
 import { registry } from "./definitions.js";
 import { renderer } from "./renderer.js";
 
@@ -547,7 +547,7 @@ export const storage = {
   },
   async save(snapshot, baseRevision) {
     // 公開ページの HTML も作って一緒に送る
-    const html = await renderer.renderToString(resolve(snapshot.node, { registry }), { mode: "publish" });
+    const html = await renderPublished(snapshot, { registry, renderer });
     const res = await fetch(`/api/pages/${encodeURIComponent(snapshot.id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", "If-Match": String(baseRevision) },
@@ -580,7 +580,7 @@ Renderer は HTML の文字列を返すだけなので、描いた要素に直�
 import { enableBlocks } from "tajushin/blocks/client";
 
 const content = document.querySelector<HTMLElement>("#content")!;
-content.innerHTML = await renderer.renderToString(resolve(root.node, { registry }), { mode: "publish" });
+content.innerHTML = await renderPublished(root, { registry, renderer });
 enableBlocks(content);
 ```
 

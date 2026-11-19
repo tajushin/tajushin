@@ -1,7 +1,8 @@
 import { enableBlocks } from "tajushin/blocks/client";
-import { resolve, type RootSnapshot } from "tajushin/core";
+import type { RootSnapshot } from "tajushin/core";
 import type { PreviewSource } from "tajushin/editor";
-import { createLocalStorageAdapter } from "tajushin/storage";
+import { renderPublished } from "tajushin/renderer";
+import { createLocalStorageAdapter, loadOrCreate } from "tajushin/storage";
 import { basicBlockSet } from "tajushin/blocks";
 import { registry, siteBlockSet } from "./definitions";
 import { clearMedia, createMediaDriver, startMediaServer } from "./media";
@@ -85,11 +86,7 @@ async function buildCampaignTemplate(): Promise<string> {
 // #endregion buildCampaignTemplate
 
 async function loadRoot(): Promise<RootSnapshot> {
-  let snapshot = await storage.load(ROOT_ID);
-  if (!snapshot) {
-    await storage.save(createSeed(registry, ROOT_ID), 0);
-    return (await storage.load(ROOT_ID))!;
-  }
+  let snapshot = await loadOrCreate(storage, ROOT_ID, () => createSeed(registry, ROOT_ID).node);
   // テンプレート固有ブロックより前に保存したデータには、それを足して保存し直す。
   // ほかのタブが先に保存していたら、その版に足し直す
   while (addTemplateBlocks(registry, snapshot)) {
@@ -102,9 +99,8 @@ async function loadRoot(): Promise<RootSnapshot> {
 
 async function renderPage(): Promise<void> {
   const root = await loadRoot();
-  content.innerHTML = await renderer.renderToString(resolve(root.node, { registry }), {
-    mode: "publish", // テンプレートを使わないので、テンプレート固有ブロックは描かない
-  });
+  // テンプレートを使わないので、テンプレート固有ブロックは描かない
+  content.innerHTML = await renderPublished(root, { registry, renderer });
 }
 
 let editorOpen = false;

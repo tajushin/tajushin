@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ResolvedNode } from "../core/index";
-import { createHtmlRenderer, escapeHtml, markerStart, safeUrl } from "./index";
+import { Registry, defineType, type ResolvedNode, type RootSnapshot } from "../core/index";
+import { createHtmlRenderer, escapeHtml, markerStart, renderPublished, safeUrl } from "./index";
 
 const tree: ResolvedNode = {
   key: "root",
@@ -51,5 +51,44 @@ describe("safeUrl", () => {
     for (const url of ["javascript:alert(1)", "JavaScript:alert(1)", " javascript:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "vbscript:x"]) {
       expect(safeUrl(url)).toBe("#");
     }
+  });
+});
+
+describe("renderPublished", () => {
+  const page = defineType({
+    type: "t:page",
+    version: 1,
+    groups: [],
+    props: {},
+    slots: { main: { kind: "blocks", accept: { groups: ["block"] } } },
+    editor: { label: "ページ" },
+  });
+  const text = defineType({
+    type: "t:text",
+    version: 1,
+    groups: ["block"],
+    props: { text: { kind: "string", label: "本文", default: "" } },
+    slots: {},
+    editor: { label: "テキスト" },
+  });
+  const banner = defineType({ ...text, type: "t:banner", template: "notice", editor: { label: "帯" } });
+  const registry = new Registry([page, text, banner]);
+  const root = registry.createNode("t:page");
+  root.slots!.main!.push(registry.createNode("t:text", { text: "<b>hi</b>" }), registry.createNode("t:banner", { text: "帯" }));
+  const snapshot: RootSnapshot = { format: "tajushin/1", id: "home", kind: "page", revision: 1, node: root };
+  const renderer = createHtmlRenderer({
+    "t:page": ({ slots }) => `<main>${slots.main}</main>`,
+    "t:text": ({ props }) => `<p>${escapeHtml(String(props.text))}</p>`,
+    "t:banner": ({ props }) => `<aside>${escapeHtml(String(props.text))}</aside>`,
+  });
+
+  it("公開モードで描き、テンプレートを省くとテンプレート固有ブロックを描かない", async () => {
+    expect(await renderPublished(snapshot, { registry, renderer })).toBe("<main><p>&lt;b&gt;hi&lt;/b&gt;</p></main>");
+  });
+
+  it("template を渡すと、そのテンプレートのブロックも描く", async () => {
+    expect(await renderPublished(snapshot, { registry, renderer, template: "notice" })).toBe(
+      "<main><p>&lt;b&gt;hi&lt;/b&gt;</p><aside>帯</aside></main>",
+    );
   });
 });

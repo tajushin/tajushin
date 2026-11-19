@@ -1,4 +1,4 @@
-import type { RootId, RootSnapshot } from "../core/index";
+import type { Node, RootId, RootSnapshot } from "../core/index";
 
 // CORE_DESIGN.md 11 章
 
@@ -9,6 +9,23 @@ export interface StorageAdapter {
   load(id: RootId): Promise<RootSnapshot | null>;
   /** baseRevision が保存されている版と違えば保存せず、保存されている版を返す（楽観ロック） */
   save(snapshot: RootSnapshot, baseRevision: number): Promise<SaveResult>;
+}
+
+/**
+ * 保存した内容を読む。無ければ create() が返す Node で作って保存し、それを返す（mountEditor は保存してある内容しか開けない）。
+ * 作る間にほかのタブなどが先に保存していたら、そちらを返す
+ */
+export async function loadOrCreate(
+  storage: StorageAdapter,
+  id: RootId,
+  create: () => Node,
+  kind: RootSnapshot["kind"] = "page",
+): Promise<RootSnapshot> {
+  const saved = await storage.load(id);
+  if (saved) return saved;
+  const snapshot: RootSnapshot = { format: "tajushin/1", id, kind, revision: 0, node: create() };
+  const result = await storage.save(snapshot, 0);
+  return result.ok ? { ...snapshot, revision: result.revision } : result.conflict;
 }
 
 /** localStorage と同じ形の入れ物 */

@@ -138,14 +138,14 @@ await mountEditor({
 
 #### 公開ページで描く
 
-`resolve` に `registry` を渡すと、表示しない Node を外す。`template` を省くと、
+`renderPublished` は、`registry` で表示しない Node を外してから描く。`template` を省くと、
 テンプレート固有ブロックはどれも描かない。
 
 ```ts
-const html = await renderer.renderToString(resolve(root.node, { registry }), { mode: "publish" });
+const html = await renderPublished(root, { registry, renderer });
 ```
 
-テンプレートを使って公開するページなら、`resolve(root.node, { registry, template: "notice" })` のように渡す。
+テンプレートを使って公開するページなら、`renderPublished(root, { registry, renderer, template: "notice" })` のように渡す。
 
 #### ページに置く
 

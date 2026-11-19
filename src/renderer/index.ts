@@ -1,4 +1,4 @@
-import type { Json, ResolvedNode, TypeName } from "../core/index";
+import { resolve, type Json, type ResolveOptions, type ResolvedNode, type RootSnapshot, type TypeName } from "../core/index";
 import { escapeHtml } from "./html";
 import { rawHtml, type SafeHtml } from "./template";
 
@@ -79,6 +79,15 @@ export function createHtmlRenderer(components: Readonly<Record<TypeName, HtmlCom
     return ctx.mode === "edit" ? markerStart(node.key) + html + markerEnd(node.key) : html;
   }
   return { renderToString: render };
+}
+
+/**
+ * 保存した内容（RootSnapshot）を、公開ページの HTML にする。resolve してから、公開モードで描く。
+ * template を省くと、テンプレート固有ブロックはどれも描かない（ResolveOptions と同じ）
+ */
+export function renderPublished(snapshot: RootSnapshot, options: ResolveOptions & { renderer: Renderer }): Promise<string> {
+  const { renderer, ...resolveOptions } = options;
+  return renderer.renderToString(resolve(snapshot.node, resolveOptions), { mode: "publish" });
 }
 
 /** その場で編集できる props の要素に付ける属性。値は props のキー */
