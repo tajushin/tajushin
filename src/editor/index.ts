@@ -92,6 +92,13 @@ export interface MountEditorOptions {
    * 既定は PC（"pc"）とスマートフォン（"sp"）。空にすると、端末の条件の欄を出さない（期間の欄は出す）
    */
   devices?: readonly DeviceOption[];
+  /**
+   * この編集画面で許す capabilities（Definition の capabilities。"raw-html" など）。
+   * 許していないものを宣言した型は、追加・編集できない（パレットに出さず、インスペクタとその場の編集で変えられない。
+   * 移動と削除はできる）。編集する人の役割に合わせて渡す。省くと、すべて許す。
+   * 画面で隠すだけなので、保存の API（サーバ）でも同じ権限を検査する
+   */
+  allowedCapabilities?: readonly string[];
   onClose?: (result: { saved: boolean }) => void;
 }
 
@@ -136,10 +143,16 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const labels = Object.fromEntries(registry.list().map((d) => [d.type, d.editor.label]));
   /** テンプレート固有ブロックの型。プレビューで見分けられるように描く */
   const templateTypes = registry.list().flatMap((d) => (isFixedTemplateBlock(d) ? [d.type] : []));
+  /** 危ない出力を宣言した型。プレビューは、これらを描いた HTML を無害化してから入れる */
+  const inertTypes = registry.list().flatMap((d) => (d.capabilities?.some((c) => INERT_CAPABILITIES.includes(c)) ? [d.type] : []));
+  /** この編集画面で許していない capabilities を宣言した型か。追加・編集させない（移動・削除はできる） */
+  const isRestricted = (def: Definition): boolean =>
+    options.allowedCapabilities !== undefined && (def.capabilities ?? []).some((c) => !options.allowedCapabilities!.includes(c));
 
   /** 型ごとの、プレビューでその場で編集する props（リッチテキストと inline の文字列）と、その形式 */
   const inline: Record<TypeName, Record<string, string>> = {};
   for (const def of registry.list()) {
+    if (isRestricted(def)) continue; // 編集させない型は、その場の編集もさせない
     for (const [key, spec] of Object.entries(def.props)) {
       const format = spec.kind === "richText" ? spec.format : spec.kind === "string" && spec.inline ? "text" : null;
       if (format !== null) (inline[def.type] ??= {})[key] = format;
@@ -211,7 +224,10 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    */
   function paletteSets(): { label: string; blocks: Definition[] }[] {
     const inPalette = (def: Definition): boolean =>
-      def.groups.some((g) => paletteGroups.includes(g)) && !isFixedTemplateBlock(def) && isShownInTemplate(def, options.template);
+      def.groups.some((g) => paletteGroups.includes(g)) &&
+      !isFixedTemplateBlock(def) &&
+      !isRestricted(def) &&
+      isShownInTemplate(def, options.template);
     const sets = options.blockSets ?? [];
     const listed = new Set(sets.flatMap((set) => set.blocks.map((def) => def.type)));
     const fromTemplate = registry.list().filter((def) => def.template !== undefined && inPalette(def) && !listed.has(def.type));
@@ -298,6 +314,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         labels,
         inline,
         templateTypes,
+        inertTypes,
         blockSlots: slotLimits,
         moves: movesOf(selectedId),
         insertion,
@@ -772,14 +789,21 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         ),
       );
     }
-    // 組（group）の props は、組でない props の後ろに、組ごとに見出しを付けてまとめる
-    const groups = new Map<string, [string, PropSpec][]>();
-    for (const [key, spec] of Object.entries(def.props)) {
-      if (!isPropVisible(def, key, node.props) || toggleKeys[def.type]?.has(key)) continue;
-      if (spec.group === undefined) inspector.append(field(node, key, spec));
-      else groups.set(spec.group, [...(groups.get(spec.group) ?? []), [key, spec]]);
+    const restricted = isRestricted(def);
+    if (restricted) {
+      inspector.append(
+        h("p", { class: "hint note" }, "この種類のブロック（任意の HTML など）を編集する権限がありません。移動と削除はできます。"),
+      );
+    } else {
+      // 組（group）の props は、組でない props の後ろに、組ごとに見出しを付けてまとめる
+      const groups = new Map<string, [string, PropSpec][]>();
+      for (const [key, spec] of Object.entries(def.props)) {
+        if (!isPropVisible(def, key, node.props) || toggleKeys[def.type]?.has(key)) continue;
+        if (spec.group === undefined) inspector.append(field(node, key, spec));
+        else groups.set(spec.group, [...(groups.get(spec.group) ?? []), [key, spec]]);
+      }
+      for (const [name, entries] of groups) inspector.append(propGroup(node, name, entries));
     }
-    for (const [name, entries] of groups) inspector.append(propGroup(node, name, entries));
     // 中にブロックを置ける Node（マスなど）が空なら、追加のしかたを案内する
     for (const { spec, children } of blocksSlots(node)) {
       if (children.length > 0) continue;
@@ -788,7 +812,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     }
     // 表示条件を付けられるのは、ブロックを置く場所の Node だけ（ルート・グリッドのマスなどは付けない）。
     // テンプレート固有ブロックは利用者が削除できないので、期間などで隠せないようにする
-    if (blocksLocation(node.id) && !isTemplate) inspector.append(conditionsSection(node));
+    if (blocksLocation(node.id) && !isTemplate && !restricted) inspector.append(conditionsSection(node));
     if (focusKey !== undefined) controls.get(focusKey)?.focus();
     const moves = movesOf(node.id);
     if (moves) {
@@ -1494,6 +1518,9 @@ function iconSpan(svg: string, className: string): HTMLElement {
   icon.innerHTML = svg;
   return icon;
 }
+
+/** プレビューで無害化する capabilities（CORE_DESIGN.md 10.4） */
+const INERT_CAPABILITIES: readonly string[] = ["raw-html", "script"];
 
 /** 期間の入力欄で選べる最後の日時（core:period の日時は、年が 4 桁） */
 const MAX_DATE_TIME = "9999-12-31T23:59";

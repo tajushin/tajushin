@@ -39,6 +39,14 @@ export interface PreviewAgentOptions {
    * "always" は設定にかかわらず動かし、"off" は動かさない
    */
   moveAnimation?: "auto" | "always" | "off";
+  /**
+   * プレビューの文書に入れる Content-Security-Policy（"script-src 'self'; object-src 'none'; base-uri 'none'" など）。
+   * 最初に描く前に、<head> に <meta http-equiv="Content-Security-Policy"> で入れる。描いた HTML の on* 属性などを止める、
+   * 無害化（Definition の capabilities）から漏れたものへの備え。URL で読み込むプレビューのページは、管理画面の CSP を引き継がないため。
+   * 入れた後は、ページのほかのスクリプト（インラインのものなど）にも効き、destroy() しても外れない。
+   * meta では効かない指示（frame-ancestors・report-uri・sandbox）は、ページの応答のヘッダーで送る
+   */
+  csp?: string;
 }
 
 export interface PreviewAgent {
@@ -97,6 +105,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   let renderer = options.renderer;
   const moveAnimation = options.moveAnimation ?? "auto";
   const editors = [...(options.editors ?? [])];
+  if (options.csp) addCsp(options.csp);
 
   let tree: ResolvedNode | null = null;
   let labels: Record<string, string> = {};
@@ -109,6 +118,9 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
    * 条件は ResolvedNode.when に残っている
    */
   let conditionKeys: string[] = [];
+  /** 危ない出力を宣言した型（capabilities）と、描いている木の中のそのブロックのキー。あれば、描いた HTML を無害化して入れる */
+  let inertTypes = new Set<string>();
+  let inertKeys: string[] = [];
   /** 型ごとの、ブロックを置ける Slot と、その数の上限 */
   let blockSlots: BlockSlots = {};
   /** 選択中のブロックを動かせるか（ブロック用のツールバーの ↑↓） */
@@ -163,7 +175,11 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         animateNext && (moveAnimation === "always" || (moveAnimation === "auto" && !prefersReducedMotion()));
       animateNext = false;
       const before = animate ? blockPositions() : null;
-      container.innerHTML = html;
+      // いったん <template> で解析し（中身は動かず、画像も読み込まない）、無害化してから入れる
+      const template = document.createElement("template");
+      template.innerHTML = html;
+      makeInert(template.content, inertKeys);
+      container.replaceChildren(template.content);
       ranges = scanMarkers(container);
       // 動かし始める前（transform の掛かっていない、移った先の位置）で、画面内に出すかを決める
       revealPending();
@@ -584,6 +600,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         nodes = collectNodes(message.tree);
         templateKeys = [...nodes].flatMap(([key, node]) => (templateTypes.has(node.type) ? [key] : []));
         conditionKeys = [...nodes].flatMap(([key, node]) => (node.when?.length ? [key] : []));
+        inertTypes = new Set(message.inertTypes);
+        inertKeys = [...nodes].flatMap(([key, node]) => (inertTypes.has(node.type) ? [key] : []));
         // 印は描画のメッセージごとに決め直す（描画が飛ばされても、後の別の描き直しに持ち越さない）
         animateNext = message.animate === true;
         if (message.reveal) pendingReveal = message.selected;
@@ -655,6 +673,77 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       overlay.destroy();
     },
   };
+}
+
+/** 描いた HTML から、いつでも外す要素。innerHTML で入れていたときと同じく、スクリプトは動かさない */
+const ALWAYS_REMOVED = "script";
+/**
+ * 無害化するブロックがあるとき、ページ全体から外す要素。ページの基準の URL・再読み込み（base・meta）と、
+ * SVG のアニメーションで href などを書き換えるもの
+ */
+const INERT_REMOVED = "script, base, meta, set, animate, animatemotion, animatetransform";
+/** 無害化するブロックの中で、目印に置き換える埋め込み */
+const INERT_EMBEDS = "iframe, frame, frameset, object, embed, applet";
+/** URL を値に取る属性。javascript: などの URL は外す */
+const URL_ATTRIBUTES = new Set(["href", "src", "action", "formaction", "xlink:href", "data", "poster", "background"]);
+
+/**
+ * 描いた HTML（<template> で解析した、まだ文書に入れていないもの）を無害化する（CORE_DESIGN.md 10.4）。
+ * 危ない出力を宣言した型（inertKeys のブロック）があるときは、ページ全体から on* 属性・srcdoc・javascript: の URL と
+ * INERT_REMOVED を外し、そのブロックの中の埋め込みを目印に置き換える。ページ全体から外すのは、表の中に置いた要素が
+ * 解析で表の前へ出されるなど、ブロックの範囲の外へ動くことがあるため。無害化するブロックが無ければ、スクリプトだけを外す
+ */
+function makeInert(root: DocumentFragment, inertKeys: readonly string[]): void {
+  if (inertKeys.length === 0) {
+    for (const el of root.querySelectorAll(ALWAYS_REMOVED)) el.remove();
+    return;
+  }
+  for (const el of root.querySelectorAll(INERT_REMOVED)) el.remove();
+  for (const el of root.querySelectorAll("*")) {
+    for (const { name, value } of [...el.attributes]) {
+      const lower = name.toLowerCase();
+      if (lower.startsWith("on") || lower === "srcdoc" || (URL_ATTRIBUTES.has(lower) && isScriptUrl(value))) el.removeAttribute(name);
+    }
+  }
+  const ranges = scanMarkers(root);
+  const inert = inertKeys.flatMap((key) => ranges.get(key) ?? []);
+  for (const el of root.querySelectorAll(INERT_EMBEDS)) {
+    if (inert.some((range) => inRange(range, el))) el.replaceWith(embedPlaceholder(el));
+  }
+}
+
+/** javascript: などの、開くとスクリプトが動く URL か。ブラウザと同じく、制御文字と空白を除いてから見る */
+function isScriptUrl(value: string): boolean {
+  return /^(?:javascript|vbscript):/i.test(value.replace(/[\u0000-\u0020]/g, ""));
+}
+
+/** node が、マーカーの範囲の中（開始と終了の間）にあるか */
+function inRange(range: MarkerRange, node: globalThis.Node): boolean {
+  return (
+    (range.start.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
+    (range.end.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) !== 0
+  );
+}
+
+/** 外した埋め込みの代わりに置く目印。編集画面のプレビューでだけ出る */
+function embedPlaceholder(el: Element): HTMLElement {
+  const box = el.ownerDocument.createElement("div");
+  box.setAttribute("data-tajushin-inert", "");
+  box.style.cssText =
+    "padding:12px;border:1px dashed #8c959f;border-radius:4px;background:#f6f8fa;color:#57606a;font:12px/1.5 system-ui,sans-serif;";
+  box.textContent = `埋め込み（${el.localName}）は、編集画面では表示しません`;
+  return box;
+}
+
+/**
+ * 文書に CSP の meta を入れる（<head> の先頭）。後から入れた meta の CSP も、それ以降に始まる読み込み・実行に効く。
+ * 先に読み込まれたもの（この Agent 自身など）には効かない
+ */
+function addCsp(policy: string): void {
+  const meta = document.createElement("meta");
+  meta.httpEquiv = "Content-Security-Policy";
+  meta.content = policy;
+  document.head.prepend(meta);
 }
 
 /** 並べ替えのアニメーションの長さ（ミリ秒） */

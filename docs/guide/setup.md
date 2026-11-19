@@ -81,6 +81,30 @@ export const registry = new Registry([page, ...basicBlocks, quote]);
 
 基本ブロックを元にした型（派生のブロック）は `extendType` で作る（[派生のブロックを作る](/guide/custom-blocks#派生のブロックを作る)）。
 
+### 任意の HTML を出すブロック（capabilities） {#capabilities}
+
+任意の HTML やスクリプトを出しうる型は、Definition の `capabilities` で宣言する（`"raw-html"`・`"script"`）。
+
+```ts
+const freeHtml = defineType({
+  type: "site:free-html",
+  version: 1,
+  groups: ["block"],
+  capabilities: ["raw-html"],
+  props: { html: { kind: "string", label: "HTML", multiline: true, default: "" } },
+  slots: {},
+  editor: { label: "任意 HTML" },
+});
+```
+
+- **プレビューで無害化する。** その型のブロックがあるページでは、プレビューに入れる前に、ページ全体から `on*` 属性・
+  `javascript:` の URL・`srcdoc`・`script`・`base`・`meta` を外し、その型のブロックの中の `iframe` などの埋め込みを目印に置き換える。
+  公開ページでは何もしない（計測の `onclick` などはそのまま出る）。
+- **編集できる人を絞る。** `mountEditor` の `allowedCapabilities` に無いものを宣言した型は、パレットに出ず、
+  インスペクタ・その場の編集でも変えられない（移動と削除はできる）。編集画面で隠すだけなので、保存の API でも同じ権限を検査する。
+- プレビューを管理画面と同じオリジンで動かす間は、とくに大事になる（[プレビューの 4 つの方式](/preview/)）。
+  Preview Agent の `csp`（[Preview Agent を起動する](#preview-agent-を起動する)）も合わせて使うとよい。
+
 ### props の種類
 
 | `kind` | 値 | インスペクタ | その場での編集 |
@@ -628,6 +652,7 @@ async function openEditor(): Promise<void> {
 | `templateLabel` | パレットで、テンプレートが提供するブロックの見出しにする名前。省くとテンプレートの名前 |
 | `blockSets` | パレットで見出しを付けてまとめるブロックセット（[パレットに見出しを付ける](/guide/custom-blocks#パレットに見出しを付ける)） |
 | `paletteGroups` | パレットに出す型のグループ。既定は `["block"]` |
+| `allowedCapabilities` | この編集画面で許す [capabilities](#capabilities)（`["raw-html"]` など）。許していないものを宣言した型は、追加・編集できない（移動・削除はできる）。編集する人の役割に合わせて渡す。省くと、すべて許す |
 | `devices` | インスペクタの[表示条件](/guide/conditions#編集画面)で選べる端末（`{ value, label }` の配列）。既定は PC（`pc`）とスマートフォン（`sp`）。`[]` で端末の欄を出さない |
 | `onClose` | 閉じたときに呼ぶ。`saved` は 1 度でも保存したか |
 
@@ -705,6 +730,7 @@ export async function startPreview(container?: HTMLElement): Promise<void> {
 | `parentOrigin` | Editor（管理画面）のオリジン。既定は同じオリジン |
 | `editors` | その場で編集する UI。後から `agent.addEditor()` で足してもよい |
 | `moveAnimation` | ↑↓ で並べ替えたときにブロックを滑らせて見せるか。`"auto"`（既定）は OS の「アニメーションを減らす」設定（`prefers-reduced-motion`）がオンなら動かさない。`"always"` は常に動かし、`"off"` は動かさない |
+| `csp` | プレビューの文書に入れる Content-Security-Policy（`"script-src 'self'; object-src 'none'; base-uri 'none'"` など）。最初に描く前に `<head>` に meta で入れる。描いた HTML の `on*` 属性などを止める、[無害化](#capabilities)から漏れたものへの備え。入れた後はページのほかのスクリプト（インラインのものなど）にも効き、外せない。`frame-ancestors` など meta では効かない指示は、ページの応答のヘッダーで送る |
 
 `createRichTextEditors()` は、`html-block`・`html-inline`・`html-list`・`html-dl`・装飾の無い文字（`string` の `inline: true`）の
 5 つの編集 UI をまとめて作る。基本色を変えるなら `createRichTextEditors({ textColors, highlightColors })` を渡す。

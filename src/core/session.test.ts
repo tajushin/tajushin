@@ -790,3 +790,11 @@ describe("extendType（既存の型を元に型を作る）", () => {
     expect(() => extendType(text, { type: "t:x", props: { tone: { ...text.props.tone, default: "z" } } })).toThrow("既定値");
   });
 });
+
+describe("capabilities", () => {
+  it("空でない文字列の配列に限る", () => {
+    expect(defineType({ ...text, type: "t:raw", capabilities: ["raw-html"] }).capabilities).toEqual(["raw-html"]);
+    expect(() => defineType({ ...text, type: "t:raw", capabilities: [""] })).toThrow("capabilities");
+    expect(() => defineType({ ...text, type: "t:raw", capabilities: [1] as unknown as string[] })).toThrow("capabilities");
+  });
+});

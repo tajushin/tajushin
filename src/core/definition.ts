@@ -205,6 +205,13 @@ export interface Definition {
    * 省くと動かせる。テンプレート固有ブロック（template を付け、addable を付けない型）にだけ書ける
    */
   movable?: boolean;
+  /**
+   * この型が出しうる危ない出力（CORE_DESIGN.md 10.4）。"raw-html"（任意の HTML）・"script"（スクリプト）など。
+   * Core は強制せず、宣言を公開するだけ。Editor は、"raw-html"・"script" の型を描いたプレビューを無害化し
+   * （on* 属性・javascript: の URL・埋め込みなどを外す）、mountEditor の allowedCapabilities に無いものを宣言した型は、
+   * 追加・編集させない（移動・削除はできる）
+   */
+  capabilities?: readonly string[];
 }
 
 /**
@@ -242,6 +249,9 @@ export function defineType<const D extends Definition>(def: D): D {
   }
   if (def.addable && def.template === undefined) {
     throw new Error(`${def.type}: addable は template と一緒に書いてください`);
+  }
+  if (def.capabilities !== undefined && !def.capabilities.every((c) => typeof c === "string" && c !== "")) {
+    throw new Error(`${def.type}: capabilities は空でない文字列の配列にしてください`);
   }
   if (def.movable !== undefined && !isFixedTemplateBlock(def)) {
     throw new Error(`${def.type}: movable はテンプレート固有ブロック（template を付け、addable を付けない型）に書いてください`);
