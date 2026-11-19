@@ -15,6 +15,7 @@
 | プレビューのオリジン | 同じオリジンでも動く。別オリジンを推奨する（10.2） |
 | React の対象版 | 19.3 以上。編集時の DOM 範囲の取得に Fragment ref を使う（9.3.1） |
 | 表示条件（端末・期間） | props ではなく Node の `when` に持つ。Resolve で評価し、評価できないものは公開ページで評価する。編集画面では評価しない。秘匿には使わない（7 章） |
+| リッチテキストの形式 | 値の形（要素・属性・style）を形式ごとに宣言で書き、Renderer の許可リストとその場の編集の両方をそこから作る。見た目の装飾は名前（class）で持ち、見た目はサイト・ページの CSS で決める。Core にとっては不透明な値のまま（13.1） |
 
 ## 1. 用語
 
@@ -139,7 +140,7 @@ const faq = defineType({
 |---|---|
 | string / number / boolean / enum / list / object / json | 一般の値 |
 | url / color / length など | 形式つきの文字列。検証は実行時 |
-| richText(format) | リッチテキスト。Core にとっては 1 つの不透明な値。`format`（例: `"html-inline"`）で Part 編集 UI と Renderer が解釈する |
+| richText(format) | リッチテキスト。Core にとっては 1 つの不透明な値。`format`（例: `"html-inline"`）で Part 編集 UI と Renderer が解釈する。形式の宣言は 13.1 |
 | nodeRef | 同じ Root の Node を指す（目次・ページ内リンク）。Core が索引を持ち、指す先が消えたら診断を出す |
 | rootRef | 別の Root を指す（ページへのリンク）。URL への変換は Resolve 時に Catalog に問い合わせる |
 | image | 画像を公開する URL の文字列。編集中に選んだ画像の扱いは 11.1 |
@@ -578,6 +579,7 @@ Definition は自分が出しうる危険な出力を `capabilities` で宣言�
 - 管理画面（利用者）は権限の判定を差し込める（例: `raw-html` の型は特定の役割だけが追加・編集できる）。
   `mountEditor` の `allowedCapabilities` に無いものを宣言した型は、パレットに出さず、インスペクタ・その場の編集で変えさせない。
   移動と削除はできる（削除は危ないものを減らす向きなので）。画面で隠すだけなので、保存の API でも同じ権限を検査する。
+- リッチテキストの装飾・属性ごとの権限（計測の `onclick` など）は、形式の宣言に書く（13.1.6）。
 - プレビューは、描いた HTML を `<template>` で解析し、無害化してから文書に入れる。描いた木に `raw-html`・`script` の型があれば、
   ページ全体から `on*` 属性・`srcdoc`・`javascript:` の URL・`script`・`base`・`meta`・SVG のアニメーションを外し、
   その型のブロックの中の埋め込み（`iframe`・`object`・`embed` など）を目印に置き換える。
@@ -655,6 +657,411 @@ interface AssetDriver {
   既存の管理画面の任意の場所に置ける。
 - 選択状態・開閉状態などの Editor の状態は Node ID で持つ。Core には入れない。
 - Part 編集 UI（リッチテキストなど）は、props の型（`richText(format)` など）ごとにプラグインとして登録する。
+  リッチテキストの形式は宣言で書き、その場の編集と Renderer の許可リストの両方をそこから作る（13.1）。
+
+### 13.1 リッチテキストの形式
+
+richText の値の形（どの要素・属性・style を持てるか）を、形式ごとに 1 つの宣言（データ）で書く。
+宣言から次の 2 つを作り、手で揃えない。
+
+- Renderer が値を通す許可リスト（`HtmlAllowList`）。DOM を使わないので、サーバーの描画でも使う。
+- その場の編集（`tajushin/richtext`）の、ProseMirror のスキーマ・値との変換・ツールバー・キー。
+
+標準の 4 形式（`html-block`・`html-inline`・`html-list`・`html-dl`）も同じ宣言で書く。
+サイトは、標準の装飾を選んで自分の形式を組むか、自分の装飾（マーク）を宣言して足す。
+Core にとっては今までどおり不透明な値で、Definition の `format` も名前（文字列）のまま。
+宣言は Registry に登録せず、描き方とプレビューの両方で同じものを import する。
+
+#### 13.1.1 形式の宣言
+
+```ts
+// サイトの形式（描き方と、プレビューの両方で読む）
+export const siteText = defineTextFormat({
+  name: "site-text",            // props の richText の format に書く名前
+  structure: "inline",          // 値の形（下の表）
+  enter: "break",               // Enter で改行する
+  align: false,                 // 行の揃えを持たない
+  placeholder: "テキストを入力",
+  marks: [                      // 使う装飾（13.1.2）。並び順が入れ子の順（外側から）
+    linkMark({ anchors: true }),
+    // 名前は標準と同じ。13px・18px にするなら、サイトの CSS で --tajushin-size-small などを変える（13.1.3）
+    sizeMark({ steps: [{ name: "small", label: "小" }, { name: "large", label: "大" }, { name: "x-large", label: "特大", size: "1.5em" }] }),
+    colorMark({ roles: SITE_ROLES, colors: SITE_COLORS, custom: true }),
+    underlineMark(),
+    italicMark(),
+    strongMark(),
+  ],
+});
+```
+
+| 項目 | 意味 |
+|---|---|
+| `name` | props の `richText` の `format` に書く名前 |
+| `structure` | 値の形（下の表） |
+| `marks` | 使う装飾。並び順が入れ子の順（外側から）。色をリンクの文字に効かせるには、リンクを色より前に置く（内側の色がリンクの色に勝つ）。ツールバーは部品の種類ごとにまとめる |
+| `align` | 行・段落・項目ごとの揃え（左詰め・中央・右詰め）を持つか。`dl` には無い |
+| `enter` | `inline` だけ。Enter で編集を終えるか（`"exit"`、既定）、改行するか（`"break"`）。ほかの形は構造で決まる |
+| `placeholder` | 空のときに出す案内 |
+
+| `structure` | 値 | Enter | Shift+Enter |
+|---|---|---|---|
+| `inline` | インラインと `<br>`。揃えた行があれば、行ごとに `<span style="display: block; …">` で包む | `enter` で決める | 改行 |
+| `paragraphs` | `<p>` の並び | 段落を分ける | 改行 |
+| `list` | `<li>` の並び。`ul`・`ol` は Renderer が包む | 項目を分ける | 改行 |
+| `dl` | 用語（`<dt>`）1 つと説明（`<dd>`）0 個以上を `<div>` で包んだ組の並び。`dl` は Renderer が包む | 用語・説明で動きが違う | 改行 |
+
+構造はこの 4 つに限り、サイトが足す仕組みは持たない。本文の中の見出し・表・入れ子のリストは、ブロックで表す
+（ブロックの階層をリッチテキストの編集に任せない。`DESIGN_PLAN.md` 8 章）。
+
+標準の 4 形式は次のとおり。見た目の装飾を名前（class）で書く（13.1.3）ので、保存する値の形は今と変わる。
+今の値からの移行は用意しない（今の保存済みの値は捨てる）。
+
+| 形式 | `structure` | 装飾 | 揃え |
+|---|---|---|---|
+| `html-block` | `paragraphs` | リンク・大きさ・背景色・色・斜体・重要 | ○ |
+| `html-inline` | `inline`（`enter: "exit"`） | 背景色・色・斜体・重要 | ○ |
+| `html-list` | `list` | `html-block` と同じ | ○ |
+| `html-dl` | `dl` | `html-block` と同じ | — |
+
+#### 13.1.2 装飾（マーク）は、書き出す HTML で宣言する
+
+```ts
+interface TextMark {
+  name: string;                 // 形式の中で一意。ProseMirror のマークの名前にもなる
+  label: string;                // ツールバー・案内に出す名前
+  tag: string;                  // 書き出す要素（strong・a・span など）
+  attributes?: Record<string, AttributeRule>;   // 要素に付ける属性。値はマークの属性になる
+  styles?: Record<string, ValueCheck>;          // style に書く CSS のプロパティ。値はマークの属性になる
+  classes?: Record<string, string[]>;           // class に書く名前の候補（マークの属性ごと）。候補が 1 つなら常に付く
+  control: MarkControl;         // ツールバーの部品
+  capabilities?: string[];      // この装飾を付け外しできる人を絞る（13.1.6）
+}
+interface ColorRole { name: string; label: string; color: string }   // color は既定の色（13.1.3）
+interface ColorChoice { label: string; color: string }               // パレットの色（"#rrggbb"）
+interface AttributeRule {
+  check: ValueCheck;
+  label?: string;               // リンクの入力欄などに出す名前
+  publishOnly?: boolean;        // 公開の描画でだけ出す（13.1.6）
+  capabilities?: string[];      // この属性を編集できる人を絞る（13.1.6）
+}
+type ValueCheck = (value: string) => string | null;  // 正規形を返す。許さない値なら null
+type MarkControl =
+  | { kind: "toggle"; key?: string }                                  // 属性の無いマークを付け外しする
+  | { kind: "choice"; choices: { label: string; value: string }[] }   // 属性・style・class のどれか 1 つを候補から選ぶ
+  | { kind: "color"; roles: ColorRole[]; colors: ColorChoice[]; custom: boolean }                 // 13.1.3
+  | { kind: "highlight"; roles: ColorRole[]; colors: ColorChoice[]; custom: boolean; heights: HighlightHeight[] }
+  | { kind: "link"; anchors: boolean; newTab: boolean }
+  | { kind: "custom"; name: string };                                 // 編集側に登録した部品（13.1.7）
+```
+
+- マーク 1 つは要素 1 つ。宣言した属性・style・class のうち、値のあるものがマークの属性になる
+  （色は、役割なら class、パレットの色なら style に書く。13.1.3）。
+- マークは要素で見分ける。`span` のように同じ要素を使うマークは、持つ属性・style のプロパティ・class の名前で見分ける。
+  同じ要素の同じ属性・同じ style のプロパティ・同じ class の名前を 2 つのマークが使う宣言は、`defineTextFormat` がエラーにする
+  （`class` の属性そのものは、いくつのマークが使ってもよい）。
+  要素だけでは見分けられないマーク（ほかのマークや構造と同じ要素を使うもの。`span` など）は、class・style・属性のどれかを
+  必ず持つ。持たない宣言はエラーにする。
+  構造が使う要素（`p`・`li`・`div`・`dt`・`dd`・`br`）と、`inline` の行の `span` の `display`・`text-align` も、マークには使えない。
+- 書き出しは、マーク 1 つにつき要素 1 つで、属性・style・class は宣言の順に正規形で書く。
+  そのため、書き出した値を許可リストに通しても変わらない（今の形式が個別に守っている約束を、形式によらず成り立たせる）。
+- 値を読むときは、style 属性の文字列をそのまま検査に通す（ブラウザが `rgb()` などに直した値ではなく）。
+  編集側は、標準のマークについては、貼り付けで来る形（`b`・`i`・`em`・`u`・`font-weight`・`font-style`・`rgb()` の色・`background-color` など）も読む。
+  読むだけで、許可リストには入れない。
+- 1 つの要素に複数のマークの class・style があっても、全部読む（ProseMirror の読み込みの規則を `consuming: false` にする）。
+  tajushin はそう書き出さないが、貼り付けや移行データにはある。
+- 許可リストに、属性の値の検査を足す（今は属性の名前だけを見る）。`class` は、宣言した名前だけを残す。
+  `classes`・`attributes` を書いていない許可リストは、今までどおり属性の名前だけを見る（class の値も見ない）。
+  サイトが自分で書いた許可リストの動きは変わらない。
+  `href`・`src` は、属性の検査に関わらず `safeUrl` を通す。`javascript:` の URL は、宣言でも許せない。
+- `on` で始まる属性は、`publishOnly` で、属性かマークの `capabilities` に `script` を含むときだけ宣言できる（13.1.6）。`style` は属性ではなく `styles` に書く。
+
+標準のマークは、関数で作る。
+
+| 関数 | 書き出す形 | ツールバーの部品 |
+|---|---|---|
+| `strongMark()` | `<strong>` | 切り替え。名前は「重要」（Ctrl+B） |
+| `italicMark()` | `<span class="tajushin-italic">` | 切り替え。名前は「斜体」（Ctrl+I） |
+| `underlineMark()` | `<span class="tajushin-underline">` | 切り替え。名前は「下線」（Ctrl+U） |
+| `sizeMark({ steps })` | `<span class="tajushin-size-<名前>">` | 段階を選ぶ（標準の大きさは印を付けない） |
+| `colorMark({ roles, colors, custom })` | 役割は `<span class="tajushin-color-<名前>">`、パレットの色は `<span style="color: #rrggbb">` | 色の候補（13.1.3）と色ピッカー |
+| `highlightMark({ roles, colors, custom, heights })` | 役割は `<span class="tajushin-highlight-<名前> tajushin-highlight-<高さ>">`、パレットの色は `<span style="background-image: linear-gradient(…)">` | 色の候補と色ピッカーと、塗る高さ |
+| `linkMark({ anchors, newTab, attributes, classes })` | `<a href="…">` | リンク先の入力欄。ページ内の候補（13.1.5）・新しいタブ（`target`・`rel`）・宣言した属性と class の入力欄を足せる |
+| `classMark({ name, label, choices })` | `<span class="…">`。値は `choices` のどれか | 候補から選ぶ |
+
+要素は意味で選ぶ。見た目の装飾である斜体と下線は、`span` で書き、見た目は CSS に置く（13.1.3）。
+`<em>` は強勢を、`<u>` は誤字の印などの注記を表し、見た目の斜体・下線ではない。
+`<strong>` は重要さを表すので、ツールバーの名前も見た目（太字）ではなく「重要」にする。
+「強調」は日本語の HTML の用語で `<em>` を指すので使わない（サイトが `<em>` を足すときの名前に空けておく）。
+ボタンの説明には見た目も書く（「重要（太字で表示） Ctrl+B」）。
+標準のマークの関数は、`label` で名前を変えられる。`<em>` を使いたいサイトは、`TextMark` をそのまま書く。
+
+標準のマークで足りなければ、`TextMark` をそのまま書く（例: 注の番号の上付き `{ name: "sup", label: "上付き", tag: "sup", control: { kind: "toggle" } }`）。
+
+例として、重要・斜体・文字の色・リンク（class と計測の属性を足したもの）の 4 つを持つ形式（`structure: "inline"`）を書く。
+標準のマークの関数も、中ではこの形の宣言を作る。`hexColor`・`plainText` は値の検査の関数（正規形を返し、許さない値なら null）。
+
+```ts
+// 重要: 要素だけで見分ける
+{ name: "strong", label: "重要", tag: "strong",
+  control: { kind: "toggle", key: "Mod-b" } }
+
+// 斜体: class の名前で見分ける（候補が 1 つなので、常にこの class が付く）
+{ name: "italic", label: "斜体", tag: "span",
+  classes: { italic: ["tajushin-italic"] },
+  control: { kind: "toggle", key: "Mod-i" } }
+
+// 文字の色: 役割なら class、パレットと色ピッカーの色なら style
+{ name: "color", label: "文字の色", tag: "span",
+  classes: { role: ["tajushin-color-accent", "tajushin-color-muted"] },
+  styles: { color: hexColor },
+  control: { kind: "color", roles, colors, custom: true } }
+
+// リンク: 標準のリンクに、class と計測の属性を足したもの
+linkMark({
+  anchors: true,
+  classes: { variant: ["credit"] },
+  attributes: {
+    "data-track": { label: "計測の名前", check: plainText },
+    onclick: { label: "onclick", check: plainText, publishOnly: true, capabilities: ["script"] },
+  },
+})
+```
+
+`defineTextFormat` は、ここから次のものを作る。
+
+**許可リスト**（Renderer 用。サーバーでも使う）。今の `HtmlAllowList` に、`classes`（class の名前）と `attributes`（属性の値の検査）を足す。
+
+```ts
+{
+  tags:       { br: [], strong: [], span: ["class", "style"], a: ["href", "class", "data-track", "onclick"] },
+  classes:    { span: ["tajushin-italic", "tajushin-color-accent", "tajushin-color-muted"], a: ["credit"] },
+  styles:     { span: { color: hexColor } },
+  attributes: { a: { href: url, "data-track": plainText, onclick: plainText } },
+}
+// これは公開用（format.publishAllowList）。編集用（format.allowList）は onclick を除いたもの（13.1.4）
+```
+
+**ProseMirror のマーク**（`tajushin/richtext` 用）。`b`・`i`・`em` を読むのは、標準のマークが足す貼り付け用の読み方で、許可リストには入れない。
+
+```ts
+strong: { parseDOM: [{ tag: "strong" }, { tag: "b" }], toDOM: () => ["strong", 0] }
+italic: { parseDOM: [{ tag: "span.tajushin-italic" }, { tag: "i" }, { tag: "em" }],
+          toDOM: () => ["span", { class: "tajushin-italic" }, 0] }
+color:  { attrs: { role: { default: null }, color: { default: null } },
+          parseDOM: [{ tag: "span", getAttrs: /* 役割の class があれば { role } */ },
+                     { style: "color", getAttrs: /* hexColor が通れば { color } */ }],
+          toDOM: /* role なら class、color なら style を書いた span */ }
+link:   { attrs: { href: {}, variant: { default: null }, "data-track": { default: null }, onclick: { default: null } },
+          parseDOM: [{ tag: "a[href]", getAttrs: /* 宣言した属性を、それぞれの検査に通して読む */ }],
+          toDOM: /* 編集中の表示には onclick を出さない。値に書き出すときは書く */ }
+```
+
+**ツールバー**。`control` の種類から部品を作る。重要は切り替えのボタン（Ctrl+B）、文字の色は役割とパレットの見本と色ピッカー、
+リンクは URL とページ内の候補に「計測の名前」の入力欄を足したもの。`onclick` の入力欄は、`script` を許された人にだけ出す。
+
+**宣言のときの検査**。次の宣言はエラーにする。
+
+- `color` を `styles` に持つマークを、もう 1 つ足す（同じ `span` の同じ style のプロパティ）。
+- 2 つのマークが、同じ class の名前を使う。
+- `onclick` に、`publishOnly` か `script` の権限を付けない。
+- マークに `p` や、`span` の `display` を使う（構造が使うもの）。
+- `span` を使い、class・style・属性のどれも持たないマーク（ほかのマークや `inline` の行と見分けられない）。
+
+**値**。「重要なお知らせ」にリンクを張り、重要を付け、文字の色を役割の「アクセント」にすると、次のようになる。
+入れ子は `marks` の並び（リンク → 色 → 重要）で、属性・style・class は宣言の順に正規形で書く。
+この値を許可リストに通しても変わらない。編集モードで描くと、`onclick` だけが落ちる。
+
+```html
+<a href="/news" class="credit" data-track="top" onclick="track('top')"><span class="tajushin-color-accent"><strong>重要なお知らせ</strong></span></a>
+```
+
+この形で書けないものは、次のとおり。
+
+- 2 つの要素を重ねて書き出す、1 つの装飾（13.1.8）。
+- 1 つの値に複数の意味を詰めた style（背景色の「色と塗る高さ」の `linear-gradient`）は、検査の関数が値全体を読んで正規形に直し、
+  ツールバーの部品が値を分けて扱う。標準の背景色は、そうした宣言として tajushin が用意する。
+- 文中の画像のような、文字に付けるのではないもの。装飾ではなくノードになる（13.1.8）。
+
+#### 13.1.3 装飾の見た目と色の候補
+
+見た目の装飾（斜体・下線・大きさ・色と背景色の役割）は、値に CSS の値を書かず、装飾の名前（class）を書く。
+見た目はサイトの CSS が決めるので、サイトごと・ページごとに変えられ、変えると保存済みの本文にもそのまま効く。
+
+- class と CSS 変数の名前は `tajushin-<装飾>-<名前>`（例: `tajushin-size-large`・`tajushin-color-accent`）。
+  名前はサイト全体で 1 つの見た目を指す（形式が違っても、同じ名前は同じ見た目）。
+  サイトが足した名前も同じ名前空間に入れ、標準の名前と同じやり方（CSS 変数）で変えられるようにする。
+- 宣言に書く大きさ・色（`size`・`color`）は、CSS 変数の既定値にすぎない。標準と同じ名前では省き（標準の既定値を使う）、
+  見た目を変えるときは CSS 変数で変える。
+- 既定の見た目は、CSS 変数の既定値で持つ（`.tajushin-size-large { font-size: var(--tajushin-size-large, 1.25em) }`）。
+  `textFormatCss(...formats)` が、宣言から既定の CSS を作る。基本ブロックセットの CSS（`tajushin.css`）は、標準の形式の分を含む。
+  同じ名前に違う既定値を宣言した形式を渡すと、エラーにする。
+- サイトごとに変えるときは、サイトの CSS で変数（か規則）を上書きする。
+- ページごとに変えるときは、ページを包む要素で変数を上書きする。ページ（ルート）の型に `color` などの props を持たせ、
+  描き方が変数として出せば、編集画面のインスペクタでページごとに変えられる（新しい仕組みは要らない）。
+- プレビューにもサイトの CSS が効くので、編集中も実際の見た目になる。
+- class で書いた装飾は、その CSS（`textFormatCss` の出力か、同じ規則）が無い所では出ない。
+  サイト独自の CSS で描くサイトは、自分の CSS に入れる。RSS・メール・外部への転載のような CSS を読まない出し先では、
+  書き出すときに style へ変換する。
+- 値をそのまま style に書く必要があるサイト（旧サイトへの書き戻しなど）は、関数の option で style の形を選ぶか、`TextMark` を書く。
+- 行の揃え（`text-align`）は、今のまま style で書く。揃えはサイトで変えるものではなく、
+  `inline` の行は `display: block` で作るので、CSS が無いと行がつながるため。
+
+色（文字の色・背景色）の候補は、役割とパレット（固定色）の 2 つで、ほかに色ピッカーで好きな色を選べる。
+
+| 種類 | 書き出す形 | サイト・ページの CSS で |
+|---|---|---|
+| 役割（アクセント・控えめ など） | class（`tajushin-color-accent`） | 変わる |
+| パレットの色（赤・青・黄・緑 など） | style（`color: #rrggbb`） | 変わらない |
+| 色ピッカーで選んだ色 | style（同上） | 変わらない |
+
+```ts
+colorMark({
+  roles: [{ name: "accent", label: "アクセント", color: "#dc2626" }],     // color は既定の色（CSS 変数の既定値）
+  colors: [...DEFAULT_TEXT_COLORS, { label: "ブランド", color: "#c49122" }], // パレット。既定のものを好きなように変える
+  custom: true,                                                           // 色ピッカー
+})
+```
+
+- 役割は、色味ではなく役割で名付ける（ページで色を変えても、名前が合うように）。
+- ツールバーの役割の見本は、プレビューの文書で実際に効いている色を読む（ページで変えた色がそのまま見える）。
+- パレットは、tajushin が既定のもの（`DEFAULT_TEXT_COLORS`・`DEFAULT_HIGHLIGHT_COLORS`。赤・青・黄・緑 など）を用意し、
+  サイトが好きなように変える（足す・外す・色を変える）。形式の宣言では `colors` に書く。
+  標準の形式のパレットは、今までどおり `createRichTextEditors` の `textColors`・`highlightColors` で差し替える
+  （標準の形式は任意の色を許すので、許可リストは変わらない）。
+- 色ピッカーで選んだ色は、パレットの色と同じ形で書く。`custom: false` なら、役割とパレットの色だけを許す。
+- 背景色も同じ。役割は、色と塗る高さを class で書く。パレットの色と色ピッカーの色は、今の style（`linear-gradient`）で書く。
+- 標準の形式の役割は、少数（例: アクセント・控えめ）を用意する。名前と既定の色は実装のときに決める。
+  役割は許可リストに入るので、宣言で決める。
+
+#### 13.1.4 置き場所と使い方
+
+| 置き場所 | 持つもの |
+|---|---|
+| `tajushin/renderer` | `defineTextFormat`・標準のマークの関数・標準の 4 形式・`sanitizeText`・`textFormatCss`。DOM も ProseMirror も使わない |
+| `tajushin/richtext` | `createRichTextEditor(format)`。宣言から ProseMirror のスキーマ・ツールバー・キーを作る |
+
+```ts
+// 描き方
+const lead: HtmlComponent = ({ props, ctx }) =>
+  html`<p class="lead"${rawHtml(editableProp(ctx, "text"))}>${rawHtml(sanitizeText(propString(props.text), siteText, ctx.mode))}</p>`;
+
+// プレビュー
+startPreviewAgent({ container, renderer, editors: [...createRichTextEditors(), createRichTextEditor(siteText)] });
+```
+
+- `sanitizeText(value, format, mode)` は、形式の許可リストに値を通す。`mode` は省けない（`ctx.mode` を渡す）。
+- 形式の許可リストは 2 つある。`format.allowList` は編集用で、公開でだけ出す属性（13.1.6）を除く。
+  `format.publishAllowList` は公開用。公開用をわざわざ選ばないと `onclick` などが出ないので、描き方が間違えても
+  「公開で計測が出ない」になり、編集画面のプレビューに `on*` が入ることはない（安全な側に倒す）。
+  今の `HTML_BLOCK` などは、標準の形式の許可リストの別名として残す（標準の形式に公開でだけ出す属性は無いので、2 つは同じ）。
+- `createRichTextEditors()` は、今までどおり標準の 4 形式と、装飾の無い文字列（`string` の `inline: true`）の編集 UI をまとめて作る。
+- 描き方とプレビューは、同じ宣言のオブジェクトを import する。名前だけ同じ別の宣言だと、編集と描画で許すものが食い違う。
+  Preview Agent は、その場で編集する props の形式に編集 UI が無ければ、console に警告を出す（今は黙って編集できない）。
+
+公開 API は次のように変わる。
+
+- `tajushin/richtext`: ProseMirror のスキーマを持つ `htmlBlockFormat`・`htmlInlineFormat`・`htmlListFormat`・`htmlDlFormat`・
+  `plainTextFormat` と `TextFormat` 型を外す（形式は `tajushin/renderer` の宣言になる）。形式ごとの `createHtmlBlockEditor` などは、
+  `createRichTextEditor(format)` にまとめる。`createRichTextEditors` とその option は変わらない。
+- `tajushin/renderer`: `TEXT_SIZES`・`TextSize`・`parseTextSize` を外す（大きさは class になる）。
+  背景色・色・行の揃えの補助（`highlightBackground`・`parseHighlightBackground`・`normalizeHexColor`・`parseTextAlign` など）は、
+  パレットの色と行の揃えで使うので残す。`HtmlAllowList` には `classes`・`attributes` が足される（書かなければ今までどおり）。
+- `tajushin/preview`: `InlineEditorOptions` に文脈（13.1.5）が足される。
+
+#### 13.1.5 編集 UI に渡す文脈
+
+今の `InlineEditorOptions` には、値とクリックした位置しか無い。ページ内リンクの候補や権限を、編集 UI が知る手段が無い。次を足す。
+
+```ts
+interface InlineEditorOptions {
+  // …今のもの（value・at・onChange・onExit）
+  target: { id: NodeId; type: TypeName; prop: string };   // 編集している Node と props
+  anchors(): { id: string; label: string }[];             // ページ内リンクの候補
+  capabilities?: readonly string[];                       // 利用者に許した capabilities。undefined はすべて
+}
+```
+
+- `anchors` は、Preview Agent が描いた DOM から集める（`id` を持つ要素と、それを含むブロックの名札）。
+  描き方が `id` を出していれば、どの Renderer でも使える。
+  リッチテキストの値は Core にとって不透明なので、nodeRef（4.2）と違い、指す先が消えても診断は出ない。
+- `capabilities` は、`mountEditor` の `allowedCapabilities` を render のメッセージでプレビューに送ったもの。
+
+#### 13.1.6 装飾ごとの権限と、公開でだけ出す属性
+
+richtext を拡張するときに、装飾・属性ごとに編集できる人を絞るためのもの。
+あわせて、既存の HTML から移すとき（12 章）に、計測の `onclick` のようなスクリプトになる属性を落とさずに持つ。
+
+- 属性に `publishOnly: true` を付けると、その属性は公開の描画でだけ出る。
+  - その場の編集では、ProseMirror の表示（プレビューの DOM）に出さず、マークの属性に持ったまま値に書き戻す。
+  - 編集モードの描画でも落とす（`sanitizeText` の `"edit"`）。
+- マークの `capabilities` が利用者に許されていなければ、ツールバーにその部品を出さない。
+  付いている装飾は保つ（書式の取り消しでも外さない）。中の文字は編集できる。
+  属性の `capabilities` が許されていなければ、その属性の入力欄を出さず、値は保つ。
+- 型の `capabilities`（10.4）は型の出力全体についての宣言で、マーク・属性の `capabilities` は装飾ごとの権限。
+  編集モードでは `publishOnly` の属性を出さないので、そうした装飾を使う型でも、型の `capabilities` に `script` を書かずに済む
+  （プレビューがページ全体を無害化する対象にならない）。
+- 貼り付けでは、利用者に許されていない装飾・属性を読まない（気付かないうちに増やして、保存で断られないように）。
+- コピーは、値に書き出す形で行う。編集中の表示の形でコピーすると、権限のある人のコピーでも `publishOnly` の属性が落ちるため。
+  権限の無い人がそれを貼り付けたときは、上のとおり読まない。
+- 画面で隠すだけなので、保存の API でも検査する。`tajushin/renderer` に、そのための検査を置く（DOM を使わない）。
+
+  ```ts
+  // 増えた、許されていない装飾・属性を返す。空なら保存してよい
+  checkTextCapabilities(before: RootSnapshot, after: RootSnapshot, {
+    registry,                 // props の format を引く
+    formats,                  // 形式の宣言の一覧（形式は Registry に登録しないので渡す）
+    allowedCapabilities,
+  }): { node: NodeId; prop: string; mark: string; attribute?: string }[];
+  ```
+
+  - Root 全体で比べる。利用者に許されていない装飾・属性について、（マーク・属性・値）の集合を前と後で作り、後にしか無いものを返す。
+    集合で比べるので、ブロックの複製や、文を別の場所へ動かしても増えたことにならない。
+  - 消えたものは許す（危ないものを減らす向きなので。10.4 で、権限の無い型の削除を許すのと同じ考え）。
+
+#### 13.1.7 独自の部品
+
+標準の部品（切り替え・候補・色・背景色・リンク）で足りない装飾は、マークの `control` を `{ kind: "custom", name }` にし、
+編集側で部品を登録する。部品は、押したときに開くパネルの中身を作り、選択範囲のマークの属性を読み書きする。
+
+```ts
+createRichTextEditor(siteText, { controls: { "site:link": siteLinkControl } });
+
+// 叩き台
+interface MarkControlPlugin {
+  mount(panel: HTMLElement, api: {
+    current(): Record<string, string> | null;            // 選択範囲のマークの属性
+    apply(attrs: Record<string, string> | null): void;   // 付け替える（null は外す）
+    close(): void;
+    context: Pick<InlineEditorOptions, "target" | "anchors" | "capabilities">;   // 13.1.5
+  }): { update(): void; destroy(): void };
+}
+```
+
+#### 13.1.8 持たないもの
+
+- 構造（`structure`）を足す仕組み（13.1.1）。
+- 任意の HTML。形式は許可リストを持つものに限り、許可リストの無い値は形式にしない。任意の HTML は、
+  `raw-html` を宣言した型（10.4）の `string` の props に持つ（権限とプレビューの無害化が、型を単位に働くため）。
+- 2 つの要素を重ねて書き出す、1 つの装飾。重ねた形（`<a><span class="…">…</span></a>`）は、装飾を 2 つ重ねれば同じ値になる。
+  まとめて付ける操作が要るなら、値の形を変えずに、ツールバーの部品として後から足せる。
+- 1 つの `span` に複数の style をまとめて書き出すこと。読むことはできる（貼り付け・移行データ）が、書き出しはマーク 1 つにつき要素 1 つ。
+  別の形が要る書き出し先（旧サイトへの書き戻しなど）は、書き出すときに変換する。
+- 基本ブロックセットの形式の差し替え。基本ブロックの描き方は標準の形式を使う。装飾を変えたいときは、自分の形式を使う型を作る
+  （見た目だけなら、13.1.3 の CSS で変えられる）。
+- インラインのノード（文中の画像・アイコン）。要るときは、マークとは別の宣言として足す。
+- 文字単位の同時編集（14 章の L3）。
+
+#### 13.1.9 進める順
+
+1. 宣言（`defineTextFormat`・標準のマーク・標準の 4 形式）と、許可リスト（編集用・公開用）の導出・`sanitizeText`・`textFormatCss`。
+   書き出す形の値を許可リストに通しても変わらないことを、Renderer のテストで確かめる。demo の初期データを新しい形に直す。
+2. `tajushin/richtext` を宣言から作る。あわせて、重要の名前、class で書く斜体・下線・大きさ、色の役割・パレット・色ピッカー、
+   候補の class、`inline` の `enter: "break"`、リンクの新しいタブ。
+3. 編集 UI に渡す文脈（`target`・`anchors`・`capabilities`）と、リンクのページ内の候補。
+4. 公開でだけ出す属性と、装飾・属性ごとの権限（貼り付け・コピーの扱いを含む）、保存の API が使う検査（`checkTextCapabilities`）。
+5. 独自の部品の契約。
+
+今回は 1〜4 を行う。5 は、標準の部品で足りない装飾が出てきたときに契約を決める。
 
 ## 14. 同時編集
 
