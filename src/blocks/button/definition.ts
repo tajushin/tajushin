@@ -20,6 +20,17 @@ export const button = defineType({
       ],
       default: "primary",
     },
+    // 本文の幅の中で、ボタンをどちらに寄せるか。値は tajushin-button--{値} のクラスになる
+    align: {
+      kind: "enum",
+      label: "配置",
+      options: [
+        { value: "left", label: "左" },
+        { value: "center", label: "中央" },
+        { value: "right", label: "右" },
+      ],
+      default: "left",
+    },
     ...marginProps(),
   },
   slots: {},

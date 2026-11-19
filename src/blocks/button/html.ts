@@ -10,21 +10,22 @@ export interface ButtonRegions extends CommonRegions {
 }
 
 /**
- *   <p class="tajushin-button"><a class="tajushin-button__link tajushin-button__link--primary" href="…">
+ *   <p class="tajushin-button tajushin-button--left"><a class="tajushin-button__link tajushin-button__link--primary" href="…">
  *     <span class="tajushin-button__label">…</span></a></p>
- * 見た目（variant）の値が、そのまま tajushin-button__link--{値} のクラスになる
+ * 見た目（variant）の値が、そのまま tajushin-button__link--{値} のクラスに、配置（align）の値が tajushin-button--{値} のクラスになる
  */
 export function buttonComponent(def: Definition = button, regions: ButtonRegions = {}): HtmlComponent {
-  const specs = propSpecs(def, { label: "string", href: "url", variant: "enum" });
+  const specs = propSpecs(def, { label: "string", href: "url", variant: "enum", align: "enum" });
   return blockComponent(
     def,
     (args) => {
       const { props, ctx } = args;
       const variant = valid(specs.variant, props.variant);
+      const align = valid(specs.align, props.align);
       const href = safeUrl(propString(props.href, "#"));
       // ラベルはその場で編集できる。中身はエスケープした値だけにする
       const label = html`<span class="tajushin-button__label"${editable(ctx, "label")}>${propString(props.label)}</span>`;
-      return html`<p class="tajushin-button"><a class="tajushin-button__link tajushin-button__link--${variant}" href="${href}">${region(regions.label, args, label)}</a></p>`;
+      return html`<p class="tajushin-button tajushin-button--${align}"><a class="tajushin-button__link tajushin-button__link--${variant}" href="${href}">${region(regions.label, args, label)}</a></p>`;
     },
     regions,
   );
