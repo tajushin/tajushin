@@ -40,13 +40,12 @@ const rowsOf = (props: Readonly<Record<string, Json>>): number => (props.rows as
 
 /**
  * グリッド。列 × 行のマスを持ち、マスごとにブロックを 1 つ置ける（空いたマスがあってよい）。
- * グリッドの中にグリッドを置けるのは 1 段まで（maxNesting: 2）
+ * マスにはグリッドも置け、重ねる段の数は限らない（マスや開閉の中身に、ブロックを複数並べるのにもグリッドを使うため）
  */
 export const grid = defineType({
   type: "tajushin:grid",
   version: 1,
   groups: ["block"],
-  maxNesting: 2,
   props: {
     columns: { kind: "number", label: "列の数", default: 2, min: 1, max: GRID_MAX_COLUMNS, select: true },
     rows: {
