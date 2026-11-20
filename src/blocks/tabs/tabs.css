@@ -3,7 +3,8 @@
  * enableTabs がタブとして見せている間は tajushin-tabs--tabbed が付き、タブの並びを出して見出しを隠す。
  * 狭い画面（600px 以下）の「縦に積む」は tabbed を付けず、見出しのボタンで切り替える（開くのは 1 つだけ）。
  * 編集時（tajushin-tabs--edit）は、パネルごとにタブの文字と（開いていれば）中身が並ぶので、flex の order でタブを先に並べ、
- * 公開時と同じ見た目にする。入れ子のタブに効かないよう、子の結合子（>）で見る。
+ * 公開時と同じ見た目にする。パネルの入れ物（section）は display: contents にして、タブの文字と中身をタブの入れ物の flex に直に並べる
+ * （入れ物は、区画の attrs を公開時と同じ要素に付けるためにある）。入れ子のタブに効かないよう、子の結合子（>）で見る。
  * アコーディオンの開け閉めの長さは --tajushin-tabs-duration（ディスクロージャーと同じく、OS のアニメーションを減らす設定に
  * 従わせるなら、@media (prefers-reduced-motion: reduce) の中で 0s にする）
  */
@@ -75,7 +76,7 @@ button.tajushin-tabs__toggle:focus-visible {
 }
 
 .tajushin-tabs--tabbed > .tajushin-tabs__section > .tajushin-tabs__panel,
-.tajushin-tabs--edit > .tajushin-tabs__panel {
+.tajushin-tabs--edit > .tajushin-tabs__section > .tajushin-tabs__panel {
   padding: 16px 0 0;
 }
 
@@ -88,7 +89,11 @@ button.tajushin-tabs__toggle:focus-visible {
 }
 
 /* 編集時。タブの文字を先に 1 行に並べ、開いているパネルをその下に置く。線はパネルの上に引く（公開時のタブの並びの下の線と同じ位置） */
-.tajushin-tabs--edit > .tajushin-tabs__panel {
+.tajushin-tabs--edit > .tajushin-tabs__section {
+  display: contents;
+}
+
+.tajushin-tabs--edit > .tajushin-tabs__section > .tajushin-tabs__panel {
   order: 1;
   flex-basis: 100%;
   min-width: 0;
@@ -113,7 +118,7 @@ button.tajushin-tabs__toggle:focus-visible {
   border-bottom: 1px solid var(--tajushin-color-line);
 }
 
-.tajushin-tabs:not(.tajushin-tabs--tabbed) > .tajushin-tabs__section {
+.tajushin-tabs:not(.tajushin-tabs--tabbed, .tajushin-tabs--edit) > .tajushin-tabs__section {
   border-top: 1px solid var(--tajushin-color-line);
 }
 
@@ -153,7 +158,7 @@ button.tajushin-tabs__toggle:focus-visible {
 }
 
 /* 余白は切り取る入れ物（inner）の中に置く（アコーディオンで 0fr に縮めたとき、余白まで消えるように） */
-.tajushin-tabs:not(.tajushin-tabs--tabbed) > .tajushin-tabs__section > .tajushin-tabs__panel > .tajushin-tabs__inner > .tajushin-tabs__body {
+.tajushin-tabs:not(.tajushin-tabs--tabbed, .tajushin-tabs--edit) > .tajushin-tabs__section > .tajushin-tabs__panel > .tajushin-tabs__inner > .tajushin-tabs__body {
   padding: 0 4px 18px;
 }
 
@@ -215,7 +220,7 @@ button.tajushin-tabs__toggle:focus-visible {
     border-bottom: 1px solid var(--tajushin-color-line);
   }
 
-  .tajushin-tabs--stack.tajushin-tabs--edit > .tajushin-tabs__tab {
+  .tajushin-tabs--stack.tajushin-tabs--edit > .tajushin-tabs__section > .tajushin-tabs__tab {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -228,16 +233,16 @@ button.tajushin-tabs__toggle:focus-visible {
     box-shadow: none;
   }
 
-  .tajushin-tabs--stack.tajushin-tabs--edit > .tajushin-tabs__tab > .tajushin-tabs__icon {
+  .tajushin-tabs--stack.tajushin-tabs--edit > .tajushin-tabs__section > .tajushin-tabs__tab > .tajushin-tabs__icon {
     display: block;
   }
 
-  .tajushin-tabs--stack.tajushin-tabs--edit > .tajushin-tabs__panel {
+  .tajushin-tabs--stack.tajushin-tabs--edit > .tajushin-tabs__section > .tajushin-tabs__panel {
     padding: 0;
     border-top: 0;
   }
 
-  .tajushin-tabs--stack.tajushin-tabs--edit > .tajushin-tabs__panel > .tajushin-tabs__inner > .tajushin-tabs__body {
+  .tajushin-tabs--stack.tajushin-tabs--edit > .tajushin-tabs__section > .tajushin-tabs__panel > .tajushin-tabs__inner > .tajushin-tabs__body {
     padding: 0 4px 18px;
   }
 }

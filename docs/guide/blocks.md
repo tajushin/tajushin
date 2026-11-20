@@ -18,7 +18,7 @@ tajushin が用意するブロックの集まり。サイトはそのまま使�
 | `tajushin:frame` | 枠線 | 共通の区画・`title`・`content` |
 | `tajushin:disclosure` | ディスクロージャー | 共通の区画・`title`・`icon`・`content` |
 | `tajushin:tabs` | タブ | 共通の区画 |
-| `tajushin:tab-panel` | （タブのパネル。パレットには出ない） | 共通の区画 |
+| `tajushin:tab-panel` | （タブのパネル。パレットには出ない） | `attrs` だけ（`wrap` は無い） |
 | `tajushin:grid` | グリッド | 共通の区画 |
 | `tajushin:grid-cell` | （グリッドのマス。パレットには出ない） | 共通の区画 |
 

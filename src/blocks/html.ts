@@ -32,7 +32,7 @@ export { gridCellComponent, gridComponent } from "./grid/html";
 export { headingComponent, type HeadingRegions } from "./heading/html";
 export { imageComponent, type ImageRegions } from "./image/html";
 export { listComponent } from "./list/html";
-export { tabPanelComponent, tabsComponent } from "./tabs/html";
+export { tabPanelComponent, tabsComponent, type TabPanelRegions } from "./tabs/html";
 export { textComponent } from "./text/html";
 export {
   addAttributes,

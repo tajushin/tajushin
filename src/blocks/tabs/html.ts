@@ -69,6 +69,12 @@ export function tabsComponent(def: Definition = tabs, regions: CommonRegions = {
 }
 
 /**
+ * タブのパネルの区画。共通の区画のうち attrs だけ（wrap は無い）。attrs は、公開時も編集時もパネルの入れ物（tajushin-tabs__section）に付く。
+ * 入れ物は、タブの切り替え（enableTabs）と tabs.css がタブの直の子として探すので、ほかの要素で包めない
+ */
+export type TabPanelRegions = Pick<CommonRegions, "attrs">;
+
+/**
  * タブのパネル。
  *
  * 公開時:
@@ -82,25 +88,30 @@ export function tabsComponent(def: Definition = tabs, regions: CommonRegions = {
  * アコーディオンの開け閉めは、外側（panel）の grid-template-rows を 0fr ↔ 1fr で動かし、内側（inner）で切り取る（ディスクロージャーと同じ）。
  *
  * 編集時:
- *   <span class="tajushin-tabs__tab">（タブの文字。その場で編集する）</span>
- *   <div class="tajushin-tabs__panel">…</div>（開いているパネルだけ）
- * タブの文字を押すとこのパネルが選ばれ、Preview Agent がこのパネルを開いて描き直す
+ *   <div class="tajushin-tabs__section">
+ *     <span class="tajushin-tabs__tab">（タブの文字。その場で編集する）</span>
+ *     <div class="tajushin-tabs__panel">…</div>（開いているパネルだけ）
+ *   </div>
+ * タブの文字を押すとこのパネルが選ばれ、Preview Agent がこのパネルを開いて描き直す。
+ * 入れ物（section）は、attrs を公開時と同じ要素に付けるためのもの。tabs.css が display: contents にし、タブの文字とパネルを
+ * タブの入れ物の flex に直に並べる
  */
-export function tabPanelComponent(def: Definition = tabPanel, regions: CommonRegions = {}): HtmlComponent {
+export function tabPanelComponent(def: Definition = tabPanel, regions: TabPanelRegions = {}): HtmlComponent {
   return blockComponent(
     def,
     ({ node, props, slots, ctx, parent, index = 0 }) => {
       if (ctx.mode === "edit") {
         const open = !parent || openIndex(parent, ctx) === index;
         const tab = html`<span class="tajushin-tabs__tab${open ? " tajushin-tabs__tab--selected" : ""}"><span class="tajushin-tabs__title"${editable(ctx, "title", untitled(index))}>${propString(props.title)}</span><span class="tajushin-tabs__icon" aria-hidden="true"></span></span>`;
-        if (!open) return tab;
+        if (!open) return html`<div class="tajushin-tabs__section">${tab}</div>`;
         const content = node.slots.content?.length ? slots.content : html`<p class="tajushin-tabs__empty">中身なし</p>`;
-        return html`${tab}<div class="tajushin-tabs__panel"><div class="tajushin-tabs__inner"><div class="tajushin-tabs__body tajushin-slot">${content}</div></div></div>`;
+        return html`<div class="tajushin-tabs__section">${tab}<div class="tajushin-tabs__panel"><div class="tajushin-tabs__inner"><div class="tajushin-tabs__body tajushin-slot">${content}</div></div></div></div>`;
       }
       const tag = headingTag(parent?.props.level);
       const id = panelId(node);
       return html`<div class="tajushin-tabs__section"><${tag} class="tajushin-tabs__heading"><button type="button" class="tajushin-tabs__toggle" id="${toggleId(node)}" aria-expanded="true" aria-controls="${id}"><span class="tajushin-tabs__title">${tabTitle(node, index)}</span><span class="tajushin-tabs__icon" aria-hidden="true"></span></button></${tag}><div class="tajushin-tabs__panel" id="${id}"><div class="tajushin-tabs__inner"><div class="tajushin-tabs__body tajushin-slot">${slots.content}</div></div></div></div>`;
     },
-    regions,
+    // wrap は受けない（JavaScript から渡されても使わない）
+    { attrs: regions.attrs },
   );
 }

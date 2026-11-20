@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Registry, Session, defineType, extendType, resolve, type Node } from "../core/index";
 import { createHtmlRenderer, html, type RenderContext } from "../renderer/index";
 import * as frameFolder from "tajushin/blocks/frame";
-import { basicBlocks, button, commonMarginProps, frame, grid, gridCell, heading, list, tabs, text } from "./index";
+import { basicBlocks, button, commonMarginProps, frame, grid, gridCell, heading, list, tabPanel, tabs, text } from "./index";
 import {
   addAttributes,
   basicBlockComponents,
@@ -11,6 +11,7 @@ import {
   frameComponent,
   gridComponent,
   headingComponent,
+  tabPanelComponent,
   textComponent,
 } from "./html";
 
@@ -231,9 +232,23 @@ describe("タブ", () => {
     expect(out).not.toContain("<p>B</p>");
     // タブの文字はパネルのマーカーの中にある（パネルの props として編集する。押すとパネルが選ばれる）
     expect(out).toContain(
-      `<!--tj:${p2!.id}--><span class="tajushin-tabs__tab"><span class="tajushin-tabs__title" data-tj-prop="title" data-tajushin-placeholder="タブ 2">料金</span>`,
+      `<!--tj:${p2!.id}--><div class="tajushin-tabs__section"><span class="tajushin-tabs__tab"><span class="tajushin-tabs__title" data-tj-prop="title" data-tajushin-placeholder="タブ 2">料金</span>`,
     );
-    expect(out).toContain(`<!--tj:${p1!.id}--><span class="tajushin-tabs__tab tajushin-tabs__tab--selected"`);
+    expect(out).toContain(`<!--tj:${p1!.id}--><div class="tajushin-tabs__section"><span class="tajushin-tabs__tab tajushin-tabs__tab--selected"`);
+  });
+
+  it("パネルの区画 attrs は、公開時も編集時もパネルの入れ物（section）に付く。wrap は受けない", async () => {
+    const node = tabsOf(["概要", "料金"], ["A", "B"]);
+    const components = {
+      ...basicBlockComponents,
+      // @ts-expect-error パネルは wrap を受けない（タブの切り替えと CSS が、入れ物をタブの直の子として探すため）
+      [tabPanel.type]: tabPanelComponent(tabPanel, { attrs: () => ({ class: "x" }), wrap: (_args, base) => html`<div class="w">${base}</div>` }),
+    };
+    for (const ctx of [publish, edit]) {
+      const out = await renderPage([node], ctx, components);
+      expect(out.match(/<div class="tajushin-tabs__section x">/g)).toHaveLength(2);
+      expect(out).not.toContain('class="w"');
+    }
   });
 
   it("編集時は、Preview Agent が持つ見え方（RenderContext.view。最後に中を選んだパネル）のタブを開く", async () => {
