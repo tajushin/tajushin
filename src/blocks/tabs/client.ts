@@ -183,7 +183,7 @@ export function enableTabs(root: HTMLElement): () => void {
   /*
    * 描き直しに合わせて、タブにし直す（変わったところだけを見る）。
    * - 足された要素の中の、まだタブにしていないタブ（innerHTML の差し替えなど）
-   * - パネルの入れ物かタブの並びが足されたタブ（タブの一部だけを差し替えたとき）
+   * - 中の要素が足された・外されたタブ（タブの一部だけを差し替えたとき。パネルを減らした・見出しを作り直したなど）
    * - タブにした印（tajushin-tabs--ready）が外されたタブ（DOM を差分で更新するライブラリが、入れ物を残したまま、class などの
    *   属性を描いた HTML の値に戻したとき）。applyMode が付け直す印の変化は、印があるので拾わない
    */
@@ -208,11 +208,10 @@ export function enableTabs(root: HTMLElement): () => void {
         }
       }
       for (const added of record.addedNodes) {
-        if (!(added instanceof Element)) continue;
-        for (const el of tabsIn(added)) if (!isReady(el)) found.add(el);
-        const parent = added.parentElement;
-        if (parent?.matches(TABS) && added.matches(".tajushin-tabs__section, .tajushin-tabs__list")) found.add(parent);
+        if (added instanceof Element) for (const el of tabsIn(added)) if (!isReady(el)) found.add(el);
       }
+      const host = target instanceof Element ? target.closest<HTMLElement>(TABS) : null;
+      if (host && root.contains(host)) found.add(host);
     }
     for (const el of found) {
       if (!el.isConnected) continue;

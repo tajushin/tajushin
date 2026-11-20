@@ -11,7 +11,7 @@ import {
   type RootSnapshot,
   type TypeName,
 } from "../core/index";
-import { escapeHtml, safeImageUrl, safeUrl } from "./html";
+import { checkAttributeName, escapeHtml, safeImageUrl, safeUrl } from "./html";
 import { rawHtml, type SafeHtml } from "./template";
 import { STANDARD_TEXT_FORMATS, sanitizeText, type TextFormat } from "./text-format";
 
@@ -335,10 +335,13 @@ export function nodeFrameAttrs(ctx: RenderContext): Record<string, string> {
   return ctx.mode === "edit" ? { [FRAME_ATTRIBUTE]: "" } : {};
 }
 
-/** 属性の表を、開始タグに差し込む文字列（先頭に空白）にする。値はエスケープし、空の値は名前だけにする */
+/**
+ * 属性の表を、開始タグに差し込む文字列（先頭に空白）にする。値はエスケープし、空の値は名前だけにする。
+ * 開始タグに書けない名前（空白・引用符・> を含むなど）があれば例外を投げる
+ */
 export function attributesHtml(attrs: Readonly<Record<string, string>>): string {
   return Object.entries(attrs)
-    .map(([name, value]) => (value === "" ? ` ${name}` : ` ${name}="${escapeHtml(value)}"`))
+    .map(([name, value]) => (value === "" ? ` ${checkAttributeName(name)}` : ` ${checkAttributeName(name)}="${escapeHtml(value)}"`))
     .join("");
 }
 

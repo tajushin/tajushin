@@ -234,6 +234,9 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       } else {
         const html = await renderer.renderToString(tree, ctx);
         commit = async () => {
+          // クライアントで描いていたもの（危ない出力の型が足されて、文字列に切り替えたとき）は、入れ替える直前に片付ける
+          handle?.destroy();
+          handle = null;
           // いったん <template> で解析し（中身は動かず、画像も読み込まない）、無害化してから入れる
           const template = document.createElement("template");
           template.innerHTML = html;
@@ -243,7 +246,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
           return scanned ?? scanMarkers(container);
         };
       }
-      if (seq !== renderSeq || editing) return; // 後から来た描画と、その場での編集を優先する
+      // 後から来た描画（Renderer の差し替え・Agent の片付けも、描画の番号を進める）と、その場での編集を優先する
+      if (seq !== renderSeq || editing || destroyed) return;
       viewShown = shown;
       const before = positionsToAnimate();
       ranges = await commit();
@@ -259,15 +263,18 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   /**
    * クライアントで描く Renderer（Renderer.mount）なら、その RenderHandle（無ければ作る）。文字列で描くなら null。
    * 危ない出力を宣言した型（inertKeys のブロック）をフレームワークが自分で描くなら、文字列で描く
-   * （フレームワークが入れる要素は、文書に入れる前に無害化できない）。そのときは描いていたものを片付ける
+   * （フレームワークが入れる要素は、文書に入れる前に無害化できない）。描いていたものは、文字列の結果を入れる直前に片付ける
    */
   function mountHandle(): RenderHandle | null {
     if (!renderer.mount) return null;
     const current = (handle ??= renderer.mount(container));
-    if (!inertKeys.some((key) => current.framework(nodes.get(key)?.type ?? ""))) return current;
-    current.destroy();
-    handle = null;
-    return null;
+    return inertKeys.some((key) => current.framework(nodes.get(key)?.type ?? "")) ? null : current;
+  }
+
+  /** 描いている途中の描画を、反映させずに捨てる（Renderer を差し替えた・Agent を片付けたとき） */
+  function abandonRender(): void {
+    renderSeq++;
+    rendering = false;
   }
 
   /** 並べ替えのアニメーションをするなら、DOM を差し替える前の各ブロックの位置 */
@@ -372,7 +379,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       if (!outer.some((o) => contains(o.range, m.range))) outer.push(m);
     }
     const animations = outer.flatMap(({ range, dx, dy }) =>
-      elementsIn(range).map((el) =>
+      // 枠の要素を決めた Node（タブのパネル。入れ物は display: contents で動かせない）は、枠の要素を動かす
+      (frames.has(range.key) ? [frames.get(range.key)!] : elementsIn(range)).map((el) =>
         el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }], {
           duration: MOVE_DURATION,
           easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
@@ -820,6 +828,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     },
     setRenderer(next) {
       renderer = next;
+      abandonRender();
       handle?.destroy();
       handle = null;
       if (editing) stopEditing();
@@ -827,6 +836,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     },
     destroy() {
       destroyed = true;
+      abandonRender();
       for (const url of assetUrls.values()) URL.revokeObjectURL(url);
       cancelAnimationFrame(followFrame);
       const session = editing;

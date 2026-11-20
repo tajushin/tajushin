@@ -96,9 +96,11 @@ function* restrictedItems(value: string, format: TextFormat, allowed: readonly s
 }
 
 /**
- * このマークと読めない要素（必ず要る属性が無いなど）に付いた、このマークの属性のうち、利用者に許されていないもの。
+ * このマークと読めない要素（必ず要る属性が無いなど）に付いた、このマークの属性のうち、属性そのものに権限が要り、利用者に許されていないもの。
  * 要素と属性の組を持てるのはマーク 1 つだけ（validateFormat）なので、どのマークの属性かは決まる。
- * 許可リストがその要素に属性を残しても、権限の要る属性（onclick など）を見落とさないように、マークと読めるかに関係なく見る
+ * 許可リストがその要素に属性を残しても、権限の要る属性（onclick など）を見落とさないように、マークと読めるかに関係なく見る。
+ * マークそのものの権限は見ない（マークと読めない要素はそのマークではない。マークだった要素から必ず要る属性を消しただけで、
+ * 残った普通の属性を増えたものと数えないように）
  */
 function* strayItems(
   format: TextFormat,
@@ -106,11 +108,11 @@ function* strayItems(
   attributes: ReadonlyMap<string, string>,
   allowed: readonly string[],
 ): Generator<RestrictedItem> {
-  const markRestricted = isRestricted(mark.capabilities, allowed);
   for (const [name, rule] of Object.entries(mark.attributes ?? {})) {
+    if (!isRestricted(rule.capabilities, allowed)) continue;
     const raw = attributes.get(name);
     const value = raw === undefined ? null : checkAttribute(name, raw, rule.check);
-    if (value === null || !(markRestricted || isRestricted(rule.capabilities, allowed))) continue;
+    if (value === null) continue;
     yield { key: JSON.stringify([format.name, mark.name, name, value]), mark: mark.name, attribute: name };
   }
 }

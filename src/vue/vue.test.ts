@@ -1,5 +1,5 @@
-import { describe, expect, expectTypeOf, it, vi } from "vitest";
-import { defineComponent, h, type ExtractPropTypes } from "vue";
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import { defineAsyncComponent, defineComponent, h, type Component, type ExtractPropTypes } from "vue";
 import { marginProps } from "../blocks/index";
 import { defineType, type ResolvedNode } from "../core/index";
 import { html } from "../renderer/index";
@@ -76,6 +76,10 @@ const tree = node("root", "t:page", {}, {
 const plain = (out: string): string => out.replace(/<!--\[-->|<!--\]-->/g, "");
 
 describe("tajushin/vue（SSR）", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("公開モードでは、検査した props を部品に渡し、余白の属性を一番外の要素に付け、HTML の描き方の中にも部品を描く", async () => {
     const out = plain(await renderer.renderToString(tree, { mode: "publish" }));
     expect(out).toBe(
@@ -112,7 +116,35 @@ describe("tajushin/vue（SSR）", () => {
     expect(warn).toHaveBeenCalledOnce();
     // 編集モードでは条件にかかわらず描く
     expect(await renderer.renderToString(conditional, { mode: "edit" })).toContain("隠す");
-    warn.mockRestore();
+  });
+
+  it("部品が mixins・extends で宣言した props も渡す", async () => {
+    const Mixed: Component = {
+      extends: { props: { title: String } },
+      mixins: [{ props: { tone: String } }],
+      render: (ctx: Record<string, unknown>) => h("p", `${String(ctx.title)}/${String(ctx.tone)}`),
+    };
+    const out = await createVueRenderer({ blocks: [vueBlock(page, Page), vueBlock(card, Mixed)] }).renderToString(
+      node("root", "t:page", {}, { main: [node("c1", "t:card", { title: "題", tone: "b" })] }),
+      { mode: "publish" },
+    );
+    expect(plain(out)).toContain(">題/b</p>");
+  });
+
+  it("宣言を読めない遅れて読み込む部品は、知らせたうえで props をすべて渡す。vueBlock の props に名前を書けば、それだけを渡す", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const one = node("root", "t:page", {}, { main: [node("c1", "t:card", { title: "遅れて" })] });
+    const all = createVueRenderer({ blocks: [vueBlock(page, Page), vueBlock(card, defineAsyncComponent(async () => Card))] });
+    expect(await all.renderToString(one, { mode: "publish" })).toContain("<h3>遅れて</h3>");
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockClear();
+    const named = createVueRenderer({
+      blocks: [vueBlock(page, Page), vueBlock(card, defineAsyncComponent(async () => Card), { props: ["title", "tone", "body"] })],
+    });
+    const out = await named.renderToString(one, { mode: "publish" });
+    expect(out).toContain("<h3>遅れて</h3>");
+    expect(out).not.toMatch(/margin-?top=/i);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("vueProps は、Definition から部品の props の宣言と型を作る", () => {

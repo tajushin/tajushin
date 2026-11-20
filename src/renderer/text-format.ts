@@ -293,9 +293,13 @@ function allowListOf(format: Pick<TextFormat, "structure" | "marks" | "align">, 
     }
   }
   // 必ず要る属性（この描き方で出すもの）が無い要素は、どのマークでもないので、タグを外す（readMarkAttrs と同じ見方）。
-  // 同じ要素を使うマークが複数あれば、どのマークにも必ず要る属性だけにする（ほかのマークの要素を外さないように）
+  // 同じ要素を使うマークが複数あれば、どのマークにも必ず要る属性だけにする（ほかのマークの要素を外さないように）。
+  // 構造（段落・項目、揃えのある 1 行の形式の行の span）にも使う要素は、マークでなくても出るので外さない
+  const structural = new Set<string>(STRUCTURE_TAGS[format.structure]);
+  if (format.align && format.structure !== "dl") structural.add(ALIGNED_TAG[format.structure]);
   const required: Record<string, string[]> = {};
   for (const tag of new Set(format.marks.map((mark) => mark.tag))) {
+    if (structural.has(tag)) continue;
     const lists = format.marks
       .filter((mark) => mark.tag === tag)
       .map((mark) => Object.entries(mark.attributes ?? {}).flatMap(([name, rule]) => (rule.required && (publish || !rule.publishOnly) ? [name] : [])));

@@ -4,7 +4,8 @@ import { basicBlockSet } from "tajushin/blocks";
 import { enableBlocks } from "tajushin/blocks/client";
 import { resolve, type ResolvedNode } from "tajushin/core";
 import { createLocalStorageAdapter, loadOrCreate } from "tajushin/storage";
-import { clearMedia, createMediaDriver, startMediaServer } from "../site/media";
+import { createMediaDriver, startMediaServer } from "../site/media";
+import { resetDemo } from "../site/reset";
 import App from "./App.vue";
 import { lpBlockSet, registry } from "./definitions";
 import { renderer } from "./renderer";
@@ -70,13 +71,12 @@ async function reset(): Promise<void> {
   const { confirmDialog } = await import("tajushin/editor");
   const ok = await confirmDialog({
     title: "初期の内容に戻しますか？",
-    message: "この LP の保存した内容を消して、デモの初期の内容に戻します。画像はほかのデモのページと共通の保存先にあり、一緒に消えます。",
+    message: "デモのすべてのページ（この LP も）について、保存した内容と画像を消して、初期の内容に戻します。この操作は取り消せません。",
     confirmLabel: "初期の内容に戻す",
     danger: true,
   });
   if (!ok) return;
-  const results = await Promise.allSettled([storage.remove(ROOT_ID), clearMedia()]);
-  for (const result of results) if (result.status === "rejected") console.error(result.reason);
+  await resetDemo(storage);
   await renderPage();
 }
 

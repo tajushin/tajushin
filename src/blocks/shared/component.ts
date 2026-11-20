@@ -1,5 +1,5 @@
 import { checkPropValue, type Definition, type Json, type NumberProp } from "../../core/index";
-import { readAttributes } from "../../renderer/html";
+import { checkAttributeName, readAttributes } from "../../renderer/html";
 import { SafeHtml, escapeHtml, rawHtml, type HtmlComponent, type HtmlComponentArgs } from "../../renderer/index";
 import { MARGINS, MARGIN_KEYS, commonMarginProps, type MarginKey } from "./margin";
 import { valid } from "./props";
@@ -99,7 +99,6 @@ export function commonMarginStyle(props: Readonly<Record<string, Json>>, page?: 
   }).join("; ");
 }
 
-const ATTRIBUTE_NAME = /^[a-zA-Z_:][-a-zA-Z0-9_:.]*$/;
 /** 先頭の要素の開始タグ。前の空白とコメントは飛ばす */
 const FIRST_TAG = /^((?:\s|<!--[\s\S]*?-->)*)<([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/;
 
@@ -116,7 +115,7 @@ export function addAttributes(html: string, attrs: BlockAttributes): string {
     }));
     for (const [attr, value] of Object.entries(attrs)) {
       if (value === null || value === undefined || value === false) continue;
-      if (!ATTRIBUTE_NAME.test(attr)) throw new Error(`属性の名前に使えません: ${attr}`);
+      checkAttributeName(attr);
       const added = value === true ? null : escapeHtml(String(value));
       const joiner = attr === "class" ? " " : attr === "style" ? "; " : null;
       if (joiner !== null && !added) continue;

@@ -5,7 +5,8 @@ import { renderPublished } from "tajushin/renderer";
 import { createLocalStorageAdapter, loadOrCreate } from "tajushin/storage";
 import { basicBlockSet } from "tajushin/blocks";
 import { registry, siteBlockSet } from "./definitions";
-import { clearMedia, createMediaDriver, startMediaServer } from "./media";
+import { createMediaDriver, startMediaServer } from "./media";
+import { resetDemo } from "./reset";
 import { renderer as initialRenderer } from "./renderer";
 import { addTemplateBlocks, createBlocksSeed, createHomeSeed, createLayoutsSeed } from "./seed";
 import { TEMPLATES, campaignHue } from "./template-blocks";
@@ -212,15 +213,12 @@ if (isPreview) {
     const { confirmDialog } = await import("tajushin/editor");
     const reset = await confirmDialog({
       title: "初期の内容に戻しますか？",
-      message: "すべてのページについて、保存した内容と画像を消して、デモの初期の内容に戻します。この操作は取り消せません。",
+      message: "すべてのページ（Vue の LP も）について、保存した内容と画像を消して、デモの初期の内容に戻します。この操作は取り消せません。",
       confirmLabel: "初期の内容に戻す",
       danger: true,
     });
     if (!reset) return;
-    // 画像を消せなくても（IndexedDB を使えないなど）、内容を消したら描き直す
-    // 画像はすべてのページで 1 つの保存先を使うので、内容もすべてのページを消す
-    const results = await Promise.allSettled([...Object.keys(PAGES).map((id) => storage.remove(id)), clearMedia()]);
-    for (const result of results) if (result.status === "rejected") console.error(result.reason);
+    await resetDemo(storage);
     await renderPage();
   });
   if (import.meta.hot) {

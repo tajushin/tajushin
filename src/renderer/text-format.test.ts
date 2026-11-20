@@ -267,6 +267,44 @@ describe("checkTextCapabilities", () => {
     ).toEqual([{ node: "n0", prop: "text", format: "site-text", mark: "tracked", attribute: "onclick" }]);
   });
 
+  it("マークだった要素から必ず要る属性を消しただけなら、残った権限の要らない属性を、増えたものと数えない", () => {
+    const span = (name: string, extra: Partial<TextMark>): TextMark => ({ name, label: name, tag: "span", control: { kind: "toggle" }, ...extra });
+    const shared = defineTextFormat({
+      name: "site-text",
+      structure: "inline",
+      marks: [
+        span("tracked", {
+          control: { kind: "choice", attr: "data-ref", choices: [] },
+          capabilities: ["track"],
+          attributes: { "data-ref": { check: plainText, required: true }, "data-x": { check: plainText } },
+        }),
+        span("badge", { classes: { badge: ["hot"] } }),
+      ],
+    });
+    const before = root('<span data-ref="1" data-x="v">x</span>');
+    expect(checkTextCapabilities(before, root('<span data-x="v">x</span>'), { registry, formats: [shared], allowedCapabilities: [] })).toEqual([]);
+  });
+
+  it("揃えのある 1 行の形式では、行の span を、マークの必ず要る属性が無いことで外さない", () => {
+    const lines = defineTextFormat({
+      name: "site-line",
+      structure: "inline",
+      align: true,
+      marks: [
+        {
+          name: "tracked",
+          label: "計測",
+          tag: "span",
+          control: { kind: "choice", attr: "data-ref", choices: [] },
+          attributes: { "data-ref": { check: plainText, required: true } },
+        },
+      ],
+    });
+    const out = sanitizeText('<span style="display: block; text-align: center">1</span><span style="display: block">2</span>', lines, "publish");
+    expect(out.match(/<span style="[^"]*display: block/g)).toHaveLength(2);
+    expect(out).toContain("text-align: center");
+  });
+
   it("マークの権限は、マークごと（属性の値ごと）に比べる", () => {
     const restricted = defineTextFormat({
       name: "site-text",

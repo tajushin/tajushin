@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import { Registry, defineType, resolve, type ResolvedNode, type RootSnapshot } from "../core/index";
 import {
   HTML_BLOCK_FORMAT,
+  attributesHtml,
   componentProps,
   createHtmlRenderer,
   editablePropAttrs,
@@ -260,6 +261,11 @@ describe("フレームワークの部品が使う補助", () => {
   it("componentProps は、リッチテキストの形式が無ければ例外を投げる", () => {
     const odd = defineType({ ...card, type: "t:odd", props: { body: { kind: "richText", label: "本文", format: "t:none", default: "" } } });
     expect(() => componentProps(odd, {}, { mode: "edit" })).toThrow('"t:none"');
+  });
+
+  it("attributesHtml は値をエスケープし、空の値は名前だけにする。開始タグに書けない名前は例外を投げる", () => {
+    expect(attributesHtml({ "data-a": 'x"<y', "data-b": "" })).toBe(' data-a="x&quot;&lt;y" data-b');
+    expect(() => attributesHtml({ "x onmouseover=alert(1) y": "" })).toThrow("属性の名前");
   });
 
   it("その場で編集する要素と Node の枠の属性は、編集モードでだけ表で返す", () => {

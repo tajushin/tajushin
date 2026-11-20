@@ -109,7 +109,8 @@ export type TabPanelRegions = Pick<CommonRegions, "attrs">;
  *   </div>
  * タブの文字を押すとこのパネルが選ばれ、Preview Agent がこのパネルを開いて描き直す。
  * 入れ物（section）は、attrs を公開時と同じ要素に付けるためのもの。tabs.css が display: contents にし、タブの文字とパネルを
- * タブの入れ物の flex に直に並べる
+ * タブの入れ物の flex に直に並べる。入れ物は箱を持たないので、Node の枠（nodeFrame）は、開いたパネルは中身の入れ物、
+ * 閉じたパネルはタブの文字にする
  */
 export function tabPanelComponent(def: Definition = tabPanel, regions: TabPanelRegions = {}): HtmlComponent {
   return blockComponent(
@@ -119,7 +120,8 @@ export function tabPanelComponent(def: Definition = tabPanel, regions: TabPanelR
         const open = !parent || openIndex(parent, ctx) === index;
         // 空白だけの文字は空にする（:empty で番号の目印を出し、公開時の「タブ N」と同じに見せる）
         const title = propString(props.title).trim() ? propString(props.title) : "";
-        const tab = html`<span class="tajushin-tabs__tab${open ? " tajushin-tabs__tab--selected" : ""}"><span class="tajushin-tabs__title"${editable(ctx, "title", untitled(index))}>${title}</span><span class="tajushin-tabs__icon" aria-hidden="true"></span></span>`;
+        // 閉じたパネルは、タブの文字を Node の枠にする（入れ物は display: contents で箱を持たない）
+        const tab = html`<span class="tajushin-tabs__tab${open ? " tajushin-tabs__tab--selected" : ""}"${rawHtml(open ? "" : nodeFrame(ctx))}><span class="tajushin-tabs__title"${editable(ctx, "title", untitled(index))}>${title}</span><span class="tajushin-tabs__icon" aria-hidden="true"></span></span>`;
         if (!open) return html`<div class="tajushin-tabs__section">${tab}</div>`;
         const content = node.slots.content?.length ? slots.content : html`<p class="tajushin-tabs__empty">中身なし</p>`;
         return html`<div class="tajushin-tabs__section">${tab}<div class="tajushin-tabs__panel"${rawHtml(nodeFrame(ctx))}><div class="tajushin-tabs__inner"><div class="tajushin-tabs__body tajushin-slot">${content}</div></div></div></div>`;

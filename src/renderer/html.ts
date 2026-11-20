@@ -7,6 +7,15 @@ export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
 }
 
+/** 開始タグに書ける属性の名前 */
+const ATTRIBUTE_NAME = /^[a-zA-Z_:][-a-zA-Z0-9_:.]*$/;
+
+/** 属性の名前が開始タグに書けるものか確かめる。書けなければ例外を投げる（空白・引用符・> で別の属性を差し込ませない） */
+export function checkAttributeName(name: string): string {
+  if (!ATTRIBUTE_NAME.test(name)) throw new Error(`属性の名前に使えません: ${name}`);
+  return name;
+}
+
 const SAFE_SCHEMES = new Set(["http", "https", "mailto", "tel"]);
 
 /** href に入れてよい URL だけを通す。危険なもの（javascript: など）は "#" にする */

@@ -243,7 +243,7 @@ describe("タブ", () => {
     expect(out).not.toContain("<p>B</p>");
     // タブの文字はパネルのマーカーの中にある（パネルの props として編集する。押すとパネルが選ばれる）
     expect(out).toContain(
-      `<!--tj:${p2!.id}--><div class="tajushin-tabs__section"><span class="tajushin-tabs__tab"><span class="tajushin-tabs__title" data-tj-prop="title" data-tajushin-placeholder="タブ 2">料金</span>`,
+      `<!--tj:${p2!.id}--><div class="tajushin-tabs__section"><span class="tajushin-tabs__tab" data-tj-frame><span class="tajushin-tabs__title" data-tj-prop="title" data-tajushin-placeholder="タブ 2">料金</span>`,
     );
     expect(out).toContain(`<!--tj:${p1!.id}--><div class="tajushin-tabs__section"><span class="tajushin-tabs__tab tajushin-tabs__tab--selected"`);
   });

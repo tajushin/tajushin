@@ -49,7 +49,9 @@ const tj = useTajushin();
 
 - **props:** `vueProps(Definition)` で、Definition の props をそのまま部品の props にする（型も付く。選択肢は値の合併型）。
   - Adapter は、Definition で検査し既定で埋めた値を渡す。
-  - 部品が宣言していない props は渡さない（Vue では HTML の属性になってしまうため）。
+  - 部品が宣言していない props は渡さない（Vue では HTML の属性になってしまうため）。宣言は `props`・`mixins`・`extends` から読む。
+  - 宣言を読めない部品（`defineAsyncComponent` で遅れて読み込むもの）は、`vueBlock(Definition, 部品, { props: ["title", …] })` で
+    渡す名前を書く（書かなければ、コンソールに知らせてすべて渡す）。
 - **値の安全:** リッチテキストは形式の許可リストに通してから渡すので、`v-html` にそのまま渡せる。
   URL は `safeUrl` を、画像は `safeImageUrl` を通してから渡す（`javascript:` の URL を `:href` に渡さない）。
 - **その場の編集:** 編集できる要素に `tj.editable(props のキー, 空のときの目印)` の属性を付ける。
@@ -86,7 +88,8 @@ tree.value = resolve(snapshot.node, { registry, context });
 ## プレビュー
 
 `startPreviewAgent` に、この Renderer を渡すだけでよい。Agent は文字列ではなく `renderer.mount` で描くので、
-Vue の部品は DOM と状態を保ったまま描き直される（並べ替えても作り直さず、要素を移す）。
+Vue の部品は DOM と状態を保ったまま描き直される（同じ Slot の中で並べ替えても、作り直さずに要素を移す。
+別の入れ物や、基本ブロックの別のマスへ動かしたときは、親の要素が変わるので作り直す）。
 
 ```ts
 const agent = startPreviewAgent({ container, renderer });

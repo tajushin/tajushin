@@ -49,11 +49,16 @@ import {
 export interface VueBlock<D extends Definition = Definition> {
   definition: D;
   component: Component;
+  /**
+   * 部品に渡す props の名前。省くと、部品が宣言した props（props・mixins・extends）を読む。
+   * 宣言を読めない部品（defineAsyncComponent で遅れて読み込むものなど）では書く
+   */
+  props?: readonly string[];
 }
 
-/** Definition と Vue の部品を組にする */
-export function vueBlock<D extends Definition>(definition: D, component: Component): VueBlock<D> {
-  return { definition, component };
+/** Definition と Vue の部品を組にする。options.props は、部品に渡す props の名前（VueBlock.props） */
+export function vueBlock<D extends Definition>(definition: D, component: Component, options: { props?: readonly string[] } = {}): VueBlock<D> {
+  return { definition, component, ...options };
 }
 
 export interface VueRendererOptions {
@@ -126,8 +131,8 @@ const STATE: InjectionKey<ShallowRef<State | null>> = Symbol("tajushin:state");
 const NODE: InjectionKey<TajushinNode> = Symbol("tajushin:node");
 
 export function createVueRenderer(options: VueRendererOptions): VueRenderer {
-  const blocks = new Map<TypeName, VueBlock & { declared: ReadonlySet<string> }>(
-    options.blocks.map((block) => [block.definition.type, { ...block, declared: declaredProps(block.component) }]),
+  const blocks = new Map<TypeName, VueBlock & { declared: ReadonlySet<string> | null }>(
+    options.blocks.map((block) => [block.definition.type, { ...block, declared: declaredProps(block) }]),
   );
   const html = createHtmlRenderer(options.html ?? {});
   const framework = (type: TypeName): boolean => blocks.has(type);
@@ -156,8 +161,15 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
     props: { nodeKey: { type: String, required: true } },
     setup(props) {
       const state = inject(STATE)!;
-      const at = (): FrameworkNode => state.value!.nodes.get(props.nodeKey)!;
-      const ctx = (): RenderContext => state.value!.ctx;
+      // 最後に見つかった Node と文脈。新しい木から消えた Node の部品が、片付け（onBeforeUnmount など）で読んでも落ちないように
+      let last = { entry: state.value!.nodes.get(props.nodeKey)!, ctx: state.value!.ctx };
+      const current = (): typeof last => {
+        const entry = state.value?.nodes.get(props.nodeKey);
+        if (entry) last = { entry, ctx: state.value!.ctx };
+        return last;
+      };
+      const at = (): FrameworkNode => current().entry;
+      const ctx = (): RenderContext => current().ctx;
       provide(NODE, {
         get mode() {
           return ctx().mode;
@@ -190,7 +202,7 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
           return part ? partVNodes(current, part) : null;
         }
         const passed: Record<string, unknown> = { ...blockAttributes(block.definition, node.props) };
-        for (const [key, value] of Object.entries(entry.props ?? {})) if (block.declared.has(key)) passed[key] = value;
+        for (const [key, value] of Object.entries(entry.props ?? {})) if (!block.declared || block.declared.has(key)) passed[key] = value;
         const slots: Record<string, () => VNodeChild[]> = {};
         for (const [name, children] of Object.entries(node.slots)) slots[name] = () => children.map((c) => child(c.key));
         const vnode = h(block.component, passed, slots);
@@ -240,11 +252,14 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
     mount(container) {
       const state = shallowRef<State | null>(null);
       let app: App | null = null;
+      let destroyed = false;
       return {
         framework,
         async prepare(tree, ctx) {
           const next = await prepare(tree, ctx, false);
           return () => {
+            // 準備の間に片付けたなら描かない（片付けた container に、アプリを置き直さないように）
+            if (destroyed) return;
             state.value = next;
             if (app) return nextTick();
             container.replaceChildren();
@@ -255,7 +270,9 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
           };
         },
         destroy() {
-          app?.unmount();
+          destroyed = true;
+          if (!app) return; // まだ描いていない（container には触れていない）
+          app.unmount();
           app = null;
           container.replaceChildren();
         },
@@ -264,11 +281,31 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
   };
 }
 
-/** 部品が宣言した props の名前（camelCase）。宣言の無い props は $attrs になり、HTML の属性として出てしまうので渡さない */
-function declaredProps(component: Component): ReadonlySet<string> {
-  const props = (component as { props?: unknown }).props;
-  const names = Array.isArray(props) ? (props as string[]) : props && typeof props === "object" ? Object.keys(props) : [];
-  return new Set(names.map(camelize));
+/**
+ * 部品に渡す props の名前（camelCase）。宣言の無い props は $attrs になり、HTML の属性として出てしまうので渡さない。
+ * VueBlock.props が無ければ、部品の props・mixins・extends の宣言を読む。宣言を読めない遅れて読み込む部品は、
+ * 知らせたうえで null（すべて渡す。宣言していないものは、部品の一番外の要素の属性になる）
+ */
+function declaredProps(block: VueBlock): ReadonlySet<string> | null {
+  if (block.props) return new Set(block.props.map(camelize));
+  if ("__asyncLoader" in block.component) {
+    console.warn(
+      `[tajushin] ${block.definition.type}: 遅れて読み込む部品は props の宣言を読めないので、props をすべて渡します。vueBlock の props に、渡す名前を書いてください`,
+    );
+    return null;
+  }
+  const names = new Set<string>();
+  const collect = (options: unknown): void => {
+    if (!options || typeof options !== "object") return;
+    const { props, mixins, extends: base } = options as { props?: unknown; mixins?: unknown[]; extends?: unknown };
+    for (const name of Array.isArray(props) ? (props as string[]) : props && typeof props === "object" ? Object.keys(props) : []) {
+      names.add(camelize(name));
+    }
+    for (const mixin of mixins ?? []) collect(mixin);
+    collect(base);
+  };
+  collect(block.component);
+  return names;
 }
 
 /**
