@@ -1,5 +1,5 @@
 import { enableBlocks } from "tajushin/blocks/client";
-import type { Node, Registry, RootSnapshot } from "tajushin/core";
+import { isFixedTemplateBlock, type Node, type Registry, type RootSnapshot } from "tajushin/core";
 import type { PreviewSource } from "tajushin/editor";
 import { renderPublished } from "tajushin/renderer";
 import { createLocalStorageAdapter, loadOrCreate } from "tajushin/storage";
@@ -101,8 +101,21 @@ function throwError(message: string): never {
   throw new Error(message);
 }
 
+/** node の木に、テンプレート固有ブロックがあるか */
+function hasFixedTemplateBlock(node: Node): boolean {
+  const def = registry.get(node.type);
+  if (def && isFixedTemplateBlock(def)) return true;
+  return Object.values(node.slots ?? {}).some((children) => children.some(hasFixedTemplateBlock));
+}
+
 async function loadRoot(): Promise<RootSnapshot> {
   let snapshot = await loadOrCreate(storage, ROOT_ID, () => PAGE.seed(registry));
+  // 前の版のデモ（1 ページに全部入り）がトップに保存した内容は、今の初期内容に作り直す。テンプレートを使わないページに
+  // テンプレート固有ブロックがあるのは、その内容だけ（利用者は足せず、今のデモはテンプレートのページにだけ置く）
+  if (!PAGE.templateBlocks && hasFixedTemplateBlock(snapshot.node)) {
+    await storage.remove(ROOT_ID);
+    snapshot = await loadOrCreate(storage, ROOT_ID, () => PAGE.seed(registry));
+  }
   // テンプレート固有ブロックより前に保存したデータには、それを足して保存し直す。
   // ほかのタブが先に保存していたら、その版に足し直す
   while (PAGE.templateBlocks && addTemplateBlocks(registry, snapshot.node)) {

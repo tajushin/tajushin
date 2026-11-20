@@ -33,7 +33,7 @@ npm run dev      # http://localhost:5173/
 
 | ボタン | プレビュー | `mountEditor` の `preview` |
 |---|---|---|
-| このページを編集 | サイトのページそのもの（`/?tajushin=preview`）。描く場所だけを差し替える | `{ url }` |
+| このページを編集 | サイトのページそのもの（そのページに `?tajushin=preview` を付けたもの）。描く場所だけを差し替える | `{ url }` |
 | お知らせのテンプレートで編集 | テンプレートのページ `demo/templates/notice.html` | `{ url }` |
 | 特集のテンプレートで編集 | `demo/layouts.html` の `<template id="tajushin-template">` の HTML | `{ html: 文字列 }` |
 | キャンペーンのテンプレートで編集 | 開くときに `demo/site/main.ts` の関数が作る HTML | `{ html: 関数 }` |
@@ -100,7 +100,9 @@ tsconfig.types.json  配布物の型（dist/tajushin/types/）を書き出す設
 scripts/package-layout.ts  配布物のファイル（ビルドする順）と、そこに入る入口・読んでよいファイル
 scripts/build-demo.ts  デモを、配布物を import map で読むバンドラ無しの静的サイトにして dist/ に出す
 demo/           「既存サイト」役のデモ
-  index.html    サイトのページ。?tajushin=preview を付けるとプレビュー iframe として動く
+  index.html    サイトのトップ。どのページも ?tajushin=preview を付けるとプレビュー iframe として動く
+  blocks.html   基本ブロックをひととおり並べたページ
+  layouts.html  同じ内容をテンプレートで編集するページ（特集のテンプレートの HTML も持つ）
   templates/    URL で渡すテンプレートのページ
   site/         サイトが用意するもの（ページの Definition・Renderer・CSS・起動処理）
     callout/    基本ブロック（枠線）の派生のブロック「お知らせ枠」
