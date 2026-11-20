@@ -592,7 +592,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const lost = plan.dropped.reduce((n, child) => n + blockCount(child), 0);
     // 消える子（グリッドのマスなど）の名前は、その型の表示名
     const part = labels[plan.dropped[0]?.type ?? ""] ?? "部分";
-    const warning = (lost > 0 ? `消える${part}に入っている ${lost} 個のブロックが、中身ごと消えます。` : "") + (plan.confirm ?? "");
+    // 中身が空でも、設定を変えてある子（タブの文字を入れたパネルなど）が消えるなら確かめる
+    const edited = plan.dropped.filter((child) => editedProps(child).length > 0);
+    const editedLabels = [...new Set(edited.flatMap(editedProps))].join("・");
+    const warning =
+      (lost > 0 ? `消える${part}に入っている ${lost} 個のブロックが、中身ごと消えます。` : "") +
+      (edited.length > 0 ? `消える${part}のうち ${edited.length} 個は、${editedLabels}を変えてあります。` : "") +
+      (plan.confirm ?? "");
     if (warning) {
       const ok = await ask({
         title: lost > 0 ? "ブロックが消えます" : "内容が消えます",
@@ -624,6 +630,16 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     } finally {
       changeFrom = null;
     }
+  }
+
+  /** node の props のうち、既定から変えてあるものの表示名（インスペクタに出さない props は除く） */
+  function editedProps(node: TjNode): string[] {
+    const def = registry.get(node.type);
+    if (!def) return [];
+    return Object.entries(def.props).flatMap(([key, spec]) => {
+      const value = node.props[key];
+      return !spec.hidden && value !== undefined && JSON.stringify(value) !== JSON.stringify(spec.default) ? [spec.label] : [];
+    });
   }
 
   /** node の blocks の Slot にあるブロックの数（中のブロックの中は数えない） */
