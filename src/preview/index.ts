@@ -1,5 +1,5 @@
 import type { ResolvedNode } from "../core/index";
-import { EDITABLE_ATTRIBUTE, FRAME_ATTRIBUTE, urlScheme, type Renderer } from "../renderer/index";
+import { EDITABLE_ATTRIBUTE, FRAME_ATTRIBUTE, urlScheme, type RenderContext, type RenderHandle, type Renderer } from "../renderer/index";
 import { CONDITION_ICON, MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, type BlockKind } from "./icons";
 import { UI_ATTRIBUTE, createUiHost, type InlineAnchor, type InlineEditor, type InlineEditorPlugin } from "./inline";
 import {
@@ -95,6 +95,8 @@ interface Editing {
   prop: string;
   element: HTMLElement;
   editor?: InlineEditor;
+  /** 要素を、編集を始める前の中身と属性に戻す */
+  restore(): void;
 }
 
 export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
@@ -164,6 +166,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   let destroyed = false;
   /** 次の描画で、位置の変わったブロックを動かして見せるか（並べ替えの描画） */
   let animateNext = false;
+  /** クライアントで描く Renderer（Renderer.mount）で描いているときの操作。文字列で描いているときは null */
+  let handle: RenderHandle | null = null;
   let editing: Editing | null = null;
   /** ボタンを押している間は DOM を差し替えない（押した要素が消えるとクリックが失われる） */
   let pointerDown = false;
@@ -196,7 +200,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     try {
       // 描き方が読んだ見え方の親と、見せた子を覚えておく（見せる子が変わるときだけ描き直す。showPath）
       const shown = new Map<string, string | undefined>();
-      const html = await renderer.renderToString(tree, {
+      const keys = inertKeys;
+      const ctx: RenderContext = {
         mode: "edit",
         view: {
           get: (key, initial) => {
@@ -205,13 +210,24 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
             return value;
           },
         },
-      });
+        // クライアントで描く Renderer が、HTML の描き方の部分を解析した直後に通す（文字列で描くときと同じ無害化）
+        inert: (content) => void makeInert(content, keys),
+      };
+      const mount = mountHandle();
+      if (mount) {
+        const commit = await mount.prepare(tree, ctx);
+        if (seq !== renderSeq || editing) return; // 後から来た描画と、その場での編集を優先する
+        viewShown = shown;
+        const before = positionsToAnimate();
+        await commit();
+        ranges = scanMarkers(container);
+        rendered(before);
+        return;
+      }
+      const html = await renderer.renderToString(tree, ctx);
       if (seq !== renderSeq || editing) return; // 後から来た描画と、その場での編集を優先する
       viewShown = shown;
-      const animate =
-        animateNext && (moveAnimation === "always" || (moveAnimation === "auto" && !prefersReducedMotion()));
-      animateNext = false;
-      const before = animate ? blockPositions() : null;
+      const before = positionsToAnimate();
       // いったん <template> で解析し（中身は動かず、画像も読み込まない）、無害化してから入れる
       const template = document.createElement("template");
       template.innerHTML = html;
@@ -219,23 +235,54 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       container.replaceChildren(template.content);
       // 無害化で集めたマーカーは、文書に移しても同じ Comment なので、そのまま使う
       ranges = scanned ?? scanMarkers(container);
-      frames = new Map(
-        [...container.querySelectorAll(`[${FRAME_ATTRIBUTE}]`)].flatMap((el) => {
-          const key = hitTest(el);
-          return key === null ? [] : [[key, el] as const];
-        }),
-      );
-      // 動かし始める前（transform の掛かっていない、移った先の位置）で、画面内に出すかを決める
-      revealPending();
-      if (before) animateMoves(before);
-      layoutChanged();
-      post({ protocol: PROTOCOL, type: "rendered" });
+      rendered(before);
     } catch (err) {
       reportError(err);
     } finally {
       // 後から始めた描画があれば、途中のままにしておく
       if (seq === renderSeq) rendering = false;
     }
+  }
+
+  /**
+   * クライアントで描く Renderer（Renderer.mount）なら、その RenderHandle（無ければ作る）。文字列で描くなら null。
+   * 危ない出力を宣言した型（inertKeys のブロック）をフレームワークが自分で描くなら、文字列で描く
+   * （フレームワークが入れる要素は、文書に入れる前に無害化できない）。そのときは描いていたものを片付ける
+   */
+  function mountHandle(): RenderHandle | null {
+    if (!renderer.mount) return null;
+    const current = (handle ??= renderer.mount(container));
+    if (!inertKeys.some((key) => current.framework(nodes.get(key)?.type ?? ""))) return current;
+    current.destroy();
+    handle = null;
+    return null;
+  }
+
+  /** 並べ替えのアニメーションをするなら、DOM を差し替える前の各ブロックの位置 */
+  function positionsToAnimate(): Map<string, { x: number; y: number }> | null {
+    const animate = animateNext && (moveAnimation === "always" || (moveAnimation === "auto" && !prefersReducedMotion()));
+    animateNext = false;
+    return animate ? blockPositions() : null;
+  }
+
+  /** 描いた DOM（とマーカーの範囲）が変わったときに、枠にする要素を集め直す */
+  function collectFrames(): void {
+    frames = new Map(
+      [...container.querySelectorAll(`[${FRAME_ATTRIBUTE}]`)].flatMap((el) => {
+        const key = hitTest(el);
+        return key === null ? [] : [[key, el] as const];
+      }),
+    );
+  }
+
+  /** 描き終えた後。before は、並べ替えのアニメーションをするときの、描く前の位置 */
+  function rendered(before: Map<string, { x: number; y: number }> | null): void {
+    collectFrames();
+    // 動かし始める前（transform の掛かっていない、移った先の位置）で、画面内に出すかを決める
+    revealPending();
+    if (before) animateMoves(before);
+    layoutChanged();
+    post({ protocol: PROTOCOL, type: "rendered" });
   }
 
   /** 親から受け取った画像の URL を作り、使わなくなったものを手放す */
@@ -534,7 +581,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     stopEditing();
     const current = node.props[prop];
     const value = typeof current === "string" ? current : "";
-    const session: Editing = { key, id: node.id, prop, element };
+    const session: Editing = { key, id: node.id, prop, element, restore: keepElement(element) };
     editing = session;
     hovered = null;
     if (selected !== key) {
@@ -596,6 +643,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     } catch (err) {
       console.error(err);
     }
+    session.restore();
     post({ protocol: PROTOCOL, type: "editing", active: false });
     requestRender();
     layoutChanged(); // 編集している間に文字の量が変わり、ブロックの位置がずれている
@@ -732,6 +780,14 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
 
   const resizeObserver = new ResizeObserver(layoutChanged);
   resizeObserver.observe(container);
+  // クライアントで描くとき、部品が自分で描き直したら（非同期に読んだデータなど）、マーカーと枠を集め直す
+  const domObserver = new MutationObserver(() => {
+    if (!handle || editing) return;
+    ranges = scanMarkers(container);
+    collectFrames();
+    layoutChanged();
+  });
+  domObserver.observe(container, { childList: true, subtree: true });
   document.addEventListener("click", onClick, true);
   document.addEventListener("pointerdown", onPointerDown, true);
   document.addEventListener("pointerup", onPointerUp, true);
@@ -752,6 +808,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     },
     setRenderer(next) {
       renderer = next;
+      handle?.destroy();
+      handle = null;
       if (editing) stopEditing();
       else requestRender();
     },
@@ -764,6 +822,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       session?.editor?.destroy();
       cancelAnimationFrame(frame);
       resizeObserver.disconnect();
+      domObserver.disconnect();
+      handle?.destroy();
       document.removeEventListener("click", onClick, true);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("pointerup", onPointerUp, true);
@@ -819,6 +879,23 @@ function makeInert(root: DocumentFragment, inertKeys: readonly string[]): Map<st
     if (inert.some((range) => inRange(range, el))) el.replaceWith(embedPlaceholder(el));
   }
   return ranges;
+}
+
+/**
+ * 要素の中身と属性を覚え、元に戻す関数を返す。その場の編集 UI は要素の中身を差し替え、終えると空にするので、
+ * 終えたら編集の前の形に戻す。クライアントで描く Renderer（フレームワーク）の要素は、フレームワークが覚えている形に戻さないと、
+ * 次の描き直しの差分が正しく当たらない。編集した値は、この後の描き直しで入る
+ */
+function keepElement(element: Element): () => void {
+  const children = [...element.childNodes];
+  const attributes = [...element.attributes].map((a) => [a.name, a.value] as const);
+  return () => {
+    for (const name of element.getAttributeNames()) {
+      if (!attributes.some(([n]) => n === name)) element.removeAttribute(name);
+    }
+    for (const [name, value] of attributes) if (element.getAttribute(name) !== value) element.setAttribute(name, value);
+    element.replaceChildren(...children);
+  };
 }
 
 /** javascript: などの、開くとスクリプトが動く URL か（スキームの読み方は safeUrl と同じ） */

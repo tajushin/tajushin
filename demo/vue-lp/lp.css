@@ -1,0 +1,391 @@
+/*
+ * Vue の LP（タスク帳）の CSS。編集画面のプレビューにもそのまま効く。
+ * 基本ブロックセットの CSS（blocks.css）を先に読み、色をこの LP の色にする
+ */
+@import "tajushin/blocks/blocks.css";
+
+:root {
+  --lp-ink: #172033;
+  --lp-muted: #5b6475;
+  --lp-accent: #0f766e;
+  --lp-accent-strong: #115e59;
+  --lp-accent-soft: #e7f5f2;
+  --lp-bg: #f6f8fa;
+  --lp-surface: #fff;
+  --lp-line: #e2e7ee;
+  --lp-star: #d97706;
+  --lp-radius: 14px;
+  --lp-shadow: 0 1px 2px rgb(16 24 40 / 0.05), 0 12px 28px -16px rgb(16 24 40 / 0.18);
+
+  /* 基本ブロックセットの色を、LP の色にする */
+  --tajushin-color-muted: var(--lp-muted);
+  --tajushin-color-line: var(--lp-line);
+  --tajushin-color-accent: var(--lp-accent);
+  --tajushin-color-on-accent: #fff;
+  --tajushin-color-background: var(--lp-bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font: 16px/1.8 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+  color: var(--lp-ink);
+  background: var(--lp-bg);
+}
+
+/* ── 外枠 ── */
+
+.lp-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 14px 24px;
+  background: var(--lp-surface);
+  border-bottom: 1px solid var(--lp-line);
+}
+
+.lp-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--lp-ink);
+  font-weight: 700;
+  font-size: 1.15rem;
+  text-decoration: none;
+}
+
+.lp-brand__mark {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--lp-accent);
+  color: #fff;
+  font-size: 0.9rem;
+}
+
+.lp-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.lp-nav__link {
+  color: var(--lp-muted);
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+.lp-nav__link:hover {
+  color: var(--lp-ink);
+  text-decoration: underline;
+}
+
+.lp-button {
+  padding: 6px 14px;
+  border: 1px solid var(--lp-accent);
+  border-radius: 999px;
+  background: var(--lp-accent);
+  color: #fff;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.lp-button:hover {
+  background: var(--lp-accent-strong);
+}
+
+.lp-button--quiet {
+  border-color: var(--lp-line);
+  background: transparent;
+  color: var(--lp-muted);
+}
+
+.lp-button--quiet:hover {
+  background: var(--lp-surface);
+  color: var(--lp-ink);
+}
+
+.lp-content {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 48px 24px 72px;
+}
+
+.lp-footer {
+  padding: 24px;
+  border-top: 1px solid var(--lp-line);
+  color: var(--lp-muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.lp-footer p {
+  margin: 0;
+}
+
+/* ── 基本ブロックを LP の見た目に ── */
+
+.lp-main h1.tajushin-heading {
+  font-size: clamp(1.9rem, 5vw, 2.8rem);
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+}
+
+.lp-main h2.tajushin-heading {
+  font-size: 1.6rem;
+}
+
+.lp-accent {
+  color: var(--lp-accent);
+}
+
+/* ── カードに共通 ── */
+
+.lp-feature,
+.lp-price,
+.lp-voice {
+  margin: 0;
+  padding: 24px;
+  border: 1px solid var(--lp-line);
+  border-radius: var(--lp-radius);
+  background: var(--lp-surface);
+  box-shadow: var(--lp-shadow);
+}
+
+/* 基本ブロックのマス（縦並びの flex）に置いたカードは、マスの高さまで伸ばす（横に並べたカードの高さを揃える） */
+.tajushin-slot > :is(.lp-feature, .lp-price, .lp-voice) {
+  flex: 1;
+}
+
+/* ── カードの並び ── */
+
+.lp-cards {
+  display: grid;
+  grid-template-columns: repeat(var(--lp-columns, 3), minmax(0, 1fr));
+  gap: 24px;
+}
+
+/* 並びの中のカードは、ブロックの余白を使わない（間隔は並びの gap） */
+.lp-cards > .tajushin-block {
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .lp-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.lp-cards__empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 24px;
+  border: 1px dashed var(--lp-line);
+  border-radius: var(--lp-radius);
+  color: var(--lp-muted);
+  text-align: center;
+}
+
+/* ── 特長カード ── */
+
+.lp-feature__icon {
+  width: 44px;
+  height: 44px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--lp-accent-soft);
+  color: var(--lp-accent);
+}
+
+.lp-feature__title {
+  margin: 16px 0 4px;
+  font-size: 1.1rem;
+}
+
+.lp-feature__body {
+  color: var(--lp-muted);
+}
+
+.lp-feature__body p {
+  margin: 0;
+}
+
+/* ── 料金カード ── */
+
+.lp-price {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.lp-price--featured {
+  border: 2px solid var(--lp-accent);
+}
+
+.lp-price__badge {
+  position: absolute;
+  top: -13px;
+  left: 24px;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--lp-accent);
+  color: #fff;
+  font-size: 0.8rem;
+  line-height: 26px;
+}
+
+.lp-price__plan {
+  margin: 0;
+  color: var(--lp-muted);
+  font-size: 1rem;
+}
+
+.lp-price__amount {
+  margin: 4px 0 16px;
+}
+
+.lp-price__price {
+  font-size: 2rem;
+  font-weight: 700;
+}
+
+.lp-price__period {
+  margin-left: 4px;
+  color: var(--lp-muted);
+  font-size: 0.9rem;
+}
+
+.lp-price__features {
+  flex: 1;
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-price__features li {
+  padding-left: 1.6em;
+  position: relative;
+}
+
+.lp-price__features li::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  color: var(--lp-accent);
+  font-weight: 700;
+}
+
+.lp-price__cta {
+  display: block;
+  padding: 10px 16px;
+  border: 1px solid var(--lp-accent);
+  border-radius: 10px;
+  color: var(--lp-accent);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
+.lp-price--featured .lp-price__cta,
+.lp-price__cta:hover {
+  background: var(--lp-accent);
+  color: #fff;
+}
+
+/* ── お客様の声カード ── */
+
+.lp-voice {
+  display: flex;
+  flex-direction: column;
+}
+
+.lp-voice__stars {
+  margin: 0;
+  color: var(--lp-star);
+  letter-spacing: 0.1em;
+}
+
+.lp-voice__quote {
+  margin: 8px 0 0;
+}
+
+.lp-voice__quote p {
+  margin: 0;
+}
+
+.lp-voice__quote--clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+}
+
+.lp-voice__more {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--lp-accent);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.lp-voice__more:hover {
+  text-decoration: underline;
+}
+
+.lp-voice__person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 16px;
+}
+
+.lp-voice__photo,
+.lp-voice__avatar {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.lp-voice__photo {
+  object-fit: cover;
+}
+
+.lp-voice__avatar {
+  display: grid;
+  place-items: center;
+  background: var(--lp-accent-soft);
+  color: var(--lp-accent);
+  font-weight: 700;
+}
+
+.lp-voice__who {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.5;
+}
+
+.lp-voice__name {
+  font-weight: 700;
+}
+
+.lp-voice__role {
+  color: var(--lp-muted);
+  font-size: 0.85rem;
+}

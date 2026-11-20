@@ -1,0 +1,9 @@
+{
+  "name": "tajushin-vue-tsc",
+  "private": true,
+  "description": "Vue の部品（.vue）の型検査。vue-tsc は TypeScript 7 では動かないので、TypeScript 6 と一緒にここに分けて入れる（ルートの tsc は 7 のまま）",
+  "devDependencies": {
+    "typescript": "6.0.3",
+    "vue-tsc": "3.3.14"
+  }
+}

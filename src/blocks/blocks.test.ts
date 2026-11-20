@@ -6,6 +6,7 @@ import { basicBlocks, button, commonMarginProps, frame, grid, gridCell, heading,
 import {
   addAttributes,
   basicBlockComponents,
+  blockAttributes,
   blockComponent,
   commonMarginStyle,
   frameComponent,
@@ -165,6 +166,15 @@ describe("区画の上書き", () => {
     expect(String(await component({ node: { key: "k", id: "k", type: "t:plain", props: {}, slots: {} }, props: {}, slots: {}, ctx: publish }))).toBe(
       "<p>plain</p>",
     );
+  });
+
+  it("blockAttributes は、余白の props を持つ型にだけ、描き方と同じ余白の属性を返す（フレームワークの部品に付ける）", () => {
+    expect(blockAttributes(heading, { marginBottom: 2 })).toEqual({
+      class: "tajushin-block",
+      style: "--tajushin-margin-top: 1.5rem; --tajushin-margin-bottom: 2rem",
+    });
+    const plain = defineType({ type: "t:plain", version: 1, groups: ["block"], props: {}, slots: {}, editor: { label: "素" } });
+    expect(blockAttributes(plain, {})).toEqual({});
   });
 });
 

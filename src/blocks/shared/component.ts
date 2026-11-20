@@ -37,18 +37,35 @@ export function region(override: Region | undefined, args: HtmlComponentArgs, ba
  * カスタムブロックも、これで描き方を作れば同じ余白と区画が付く
  */
 export function blockComponent(def: Definition, render: HtmlComponent, regions: CommonRegions = {}): HtmlComponent {
-  const margins = MARGIN_KEYS.flatMap((key) => {
-    const spec = def.props[key];
-    return spec?.kind === "number" ? [[key, spec] as const] : [];
-  });
   return async (args) => {
     let out = String(await render(args));
     if (out === "") return "";
     if (regions.attrs) out = addAttributes(out, regions.attrs(args));
     out = String(region(regions.wrap, args, rawHtml(out)));
-    if (margins.length > 0) out = addAttributes(out, { class: "tajushin-block", style: marginVars(margins, args.props) });
-    return out;
+    const block = blockAttributes(def, args.props);
+    return block.class === undefined ? out : addAttributes(out, block);
   };
+}
+
+/** 型ごとの、余白の props（marginProps）の定義 */
+const marginSpecs = new WeakMap<Definition, readonly (readonly [MarginKey, NumberProp])[]>();
+
+/**
+ * ブロックの一番外の要素に付ける、余白の属性（tajushin-block クラスと --tajushin-margin-*）。
+ * def が余白の props（marginProps）を持たなければ空。フレームワークの部品（tajushin/vue など）にも、同じ余白をこれで付ける
+ */
+export function blockAttributes(def: Definition, props: Readonly<Record<string, Json>>): { class?: string; style?: string } {
+  let margins = marginSpecs.get(def);
+  if (!margins) {
+    margins = MARGIN_KEYS.flatMap((key) => {
+      const spec = def.props[key];
+      return spec?.kind === "number" ? [[key, spec] as const] : [];
+    });
+    marginSpecs.set(def, margins);
+  }
+  if (margins.length === 0) return {};
+  const style = marginVars(margins, props);
+  return style ? { class: "tajushin-block", style } : { class: "tajushin-block" };
 }
 
 /**

@@ -1,7 +1,19 @@
 import { CONDITION_ATTRIBUTE } from "../client/index";
-import { resolve, type Condition, type Json, type ResolveOptions, type ResolvedNode, type RootSnapshot, type TypeName } from "../core/index";
-import { escapeHtml } from "./html";
+import {
+  resolve,
+  validValue,
+  type Condition,
+  type Definition,
+  type Json,
+  type PropsOf,
+  type ResolveOptions,
+  type ResolvedNode,
+  type RootSnapshot,
+  type TypeName,
+} from "../core/index";
+import { escapeHtml, safeImageUrl, safeUrl } from "./html";
 import { rawHtml, type SafeHtml } from "./template";
+import { STANDARD_TEXT_FORMATS, sanitizeText, type TextFormat } from "./text-format";
 
 export {
   HIGHLIGHT_HEIGHTS,
@@ -90,11 +102,70 @@ export interface RenderContext {
    * get の initial は、見え方が無いときに描き方が見せる子のキー（Agent が、選んだ子と比べて描き直すかを決めるのに使う）
    */
   view?: { get(key: string, initial?: string): string | undefined };
+  /**
+   * 解析した HTML を、文書に入れる前に無害化する関数。編集モードで Preview Agent が入れる。
+   * フレームワークの Adapter が、HTML の描き方の出力を DOM に解析した直後（フレームワークの要素にする前）に通す。
+   * 文字列で描いたときに Agent がページ全体にかける無害化と同じ規則（CORE_DESIGN.md 10.4）
+   */
+  inert?: (content: DocumentFragment) => void;
 }
 
 /** Renderer の契約。SSR のために文字列を返す形を必須にする */
 export interface Renderer {
   renderToString(tree: ResolvedNode, ctx: RenderContext): Promise<string>;
+  /**
+   * クライアントで描く（フレームワークの Adapter が実装する）。container の中身は、返した RenderHandle が持つ。
+   * Preview Agent は、これがあれば文字列ではなくこれで描く（フレームワークの部品が DOM と状態を保ったまま描き直せる）
+   */
+  mount?(container: HTMLElement): RenderHandle;
+}
+
+/** クライアントで描いている Renderer の操作 */
+export interface RenderHandle {
+  /**
+   * tree を描く準備をする（HTML の描き方の部分を描くなど、時間のかかる処理）。返した関数を呼ぶと DOM に反映する。
+   * Preview Agent は、反映の直前に今のブロックの位置を測り（並べ替えのアニメーション）、準備の間に次の描画が始まっていたら反映しない。
+   * 反映の関数が Promise を返すなら、DOM に反映し終えたときに解決する。最初の反映では、container にあったもの
+   * （文字列で描いていたものなど）を置き換える
+   */
+  prepare(tree: ResolvedNode, ctx: RenderContext): Promise<() => void | Promise<void>>;
+  /**
+   * この型を、HTML の描き方を使わずにフレームワークで描くか。Preview Agent は、危ない出力を宣言した型（raw-html など）を
+   * フレームワークで描くなら、文字列で描く（フレームワークが入れる要素は、文書に入れる前に無害化できないため）
+   */
+  framework(type: TypeName): boolean;
+  /** 描いたものを片付ける（container の中身を空にする） */
+  destroy(): void;
+}
+
+/** HTML の描き方の Renderer。フレームワークの Adapter が、HTML の描き方の型を混ぜて描くための renderPart を持つ */
+export interface HtmlRenderer extends Renderer {
+  /**
+   * node と、その子孫のうち HTML の描き方の型を描く。framework(type) が真の型の子孫は描かず、その位置に穴のコメントを入れる
+   * （Adapter が、穴の位置にその Node を描く。HtmlPart）。place は node の親と Slot の中の位置（親がフレームワークの型のとき）
+   */
+  renderPart(node: ResolvedNode, ctx: RenderContext, options: HtmlPartOptions): Promise<HtmlPart>;
+}
+
+export interface HtmlPartOptions {
+  /** フレームワークで描く型か */
+  framework(type: TypeName): boolean;
+  /** node の親と、Slot の中の位置。ルートなら省く */
+  place?: { parent: ResolvedNode; index: number };
+}
+
+/**
+ * HTML の描き方で描いた部分。フレームワークで描く子孫の位置に穴（コメント）がある。
+ * 穴のコメントには描くたびに変わる印を入れるので、描いた内容（任意の HTML など）が穴に見せかけたコメントを含んでも、穴にはならない
+ */
+export interface HtmlPart {
+  html: string;
+  /** 穴の位置に描く Node のキー（HTML に現れる順） */
+  holes: readonly string[];
+  /** コメントの中身（<!-- と --> の間）が穴なら、そこに描く Node のキー */
+  holeOf(comment: string): string | null;
+  /** 穴で区切った HTML。文字列の間に、穴の Node を描く（DOM を使わずに描くとき。SSR など） */
+  split(): (string | { key: string })[];
 }
 
 export interface HtmlComponentArgs {
@@ -134,11 +205,22 @@ function checkKey(key: string): string {
  * 公開モードでは、評価しなかった表示条件（ResolvedNode.when）のある Node を <template> に入れて描く（conditionalHtml）。
  * 編集モードでは条件にかかわらず描く（隠すと選べない・直せない）
  */
-export function createHtmlRenderer(components: Readonly<Record<TypeName, HtmlComponent>>): Renderer {
-  async function render(node: ResolvedNode, ctx: RenderContext, place?: { parent: ResolvedNode; index: number }): Promise<string> {
+export function createHtmlRenderer(components: Readonly<Record<TypeName, HtmlComponent>>): HtmlRenderer {
+  /** hole があれば、フレームワークで描く子孫の位置に穴を入れる */
+  async function render(
+    node: ResolvedNode,
+    ctx: RenderContext,
+    place?: { parent: ResolvedNode; index: number },
+    hole?: { framework(type: TypeName): boolean; comment(key: string): string },
+  ): Promise<string> {
     const slots: { [slot: string]: SafeHtml } = {};
     for (const [name, children] of Object.entries(node.slots)) {
-      slots[name] = rawHtml((await Promise.all(children.map((child, index) => render(child, ctx, { parent: node, index })))).join(""));
+      const out = await Promise.all(
+        children.map((child, index) =>
+          hole?.framework(child.type) ? `<!--${hole.comment(child.key)}-->` : render(child, ctx, { parent: node, index }, hole),
+        ),
+      );
+      slots[name] = rawHtml(out.join(""));
     }
     const component = components[node.type];
     const args = { node, props: node.props, slots, ctx, ...place };
@@ -146,7 +228,46 @@ export function createHtmlRenderer(components: Readonly<Record<TypeName, HtmlCom
     if (ctx.mode === "edit") return markerStart(node.key) + html + markerEnd(node.key);
     return node.when?.length ? conditionalHtml(node.when, html) : html;
   }
-  return { renderToString: (tree, ctx) => render(tree, ctx) };
+  return {
+    renderToString: (tree, ctx) => render(tree, ctx),
+    async renderPart(node, ctx, { framework, place }) {
+      const prefix = `${HOLE_PREFIX}${holeNonce()}:`;
+      const keys = new Set<string>();
+      const html = await render(node, ctx, place, {
+        framework,
+        comment: (key) => (keys.add(checkKey(key)), prefix + key),
+      });
+      // 子は並んで（非同期に）描くので、穴を入れた順は HTML の中の順と限らない。HTML から順に拾う
+      const found = [...html.matchAll(new RegExp(`<!--${prefix}([^>]*?)-->`, "g"))].filter((m) => keys.has(m[1]!));
+      const holeOf = (comment: string): string | null => {
+        const key = comment.startsWith(prefix) ? comment.slice(prefix.length) : null;
+        return key !== null && keys.has(key) ? key : null;
+      };
+      return {
+        html,
+        holes: found.map((m) => m[1]!),
+        holeOf,
+        split() {
+          const out: (string | { key: string })[] = [];
+          let from = 0;
+          for (const m of found) {
+            out.push(html.slice(from, m.index), { key: m[1]! });
+            from = m.index + m[0].length;
+          }
+          out.push(html.slice(from));
+          return out;
+        },
+      };
+    },
+  };
+}
+
+/** 穴のコメントの頭。続けて描くたびの印と、Node のキーを書く */
+const HOLE_PREFIX = "tj-hole:";
+
+/** 穴のコメントに入れる、描くたびに変わる印 */
+function holeNonce(): string {
+  return [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /**
@@ -201,6 +322,73 @@ export const FRAME_ATTRIBUTE = "data-tj-frame";
  */
 export function nodeFrame(ctx: RenderContext): string {
   return ctx.mode === "edit" ? ` ${FRAME_ATTRIBUTE}` : "";
+}
+
+/** 編集時、空の要素に出す目印の文言を入れる属性（blocks.css が ::before で出す） */
+export const PLACEHOLDER_ATTRIBUTE = "data-tajushin-placeholder";
+
+// ── フレームワークの部品が使う補助（属性は、要素に付ける属性の表で返す。v-bind・{...attrs} などで付ける）──
+
+/**
+ * その場で編集できる props の要素に付ける属性（editableProp の表の形）。公開モードでは空。
+ * placeholder は、要素が空のときに出す目印の文言
+ */
+export function editablePropAttrs(ctx: RenderContext, key: string, placeholder?: string): Record<string, string> {
+  if (ctx.mode !== "edit") return {};
+  return placeholder === undefined ? { [EDITABLE_ATTRIBUTE]: key } : { [EDITABLE_ATTRIBUTE]: key, [PLACEHOLDER_ATTRIBUTE]: placeholder };
+}
+
+/** Node の枠にする要素に付ける属性（nodeFrame の表の形）。公開モードでは空 */
+export function nodeFrameAttrs(ctx: RenderContext): Record<string, string> {
+  return ctx.mode === "edit" ? { [FRAME_ATTRIBUTE]: "" } : {};
+}
+
+/**
+ * 評価しなかった表示条件（ResolvedNode.when）のある Node を除いた木。クライアントで描く Renderer（フレームワーク）が、
+ * 公開モードで描く前に使う（HTML の Renderer の <template> と applyConditions を使わない。条件は Resolve に context を渡して
+ * 評価しておく）。評価できない条件のブロックを出さないのは、applyConditions と同じ。除いた Node ごとに dropped を呼ぶ。
+ * ルートに条件があれば null。除くものが無ければ、写さずにそのまま返す
+ */
+export function withoutPendingConditions(tree: ResolvedNode, dropped?: (node: ResolvedNode) => void): ResolvedNode | null {
+  if (tree.when?.length) {
+    dropped?.(tree);
+    return null;
+  }
+  let slots = tree.slots;
+  for (const [name, children] of Object.entries(tree.slots)) {
+    const kept = children.flatMap((child) => withoutPendingConditions(child, dropped) ?? []);
+    if (kept.length !== children.length || kept.some((child, i) => child !== children[i])) slots = { ...slots, [name]: kept };
+  }
+  return slots === tree.slots ? tree : { ...tree, slots };
+}
+
+/**
+ * フレームワークの部品に渡す props の値。Definition の props ごとに、定義に合わない値（と、値の無いもの）は既定にする。
+ * リッチテキストは形式の許可リストに通す（部品は v-html などにそのまま渡せる。編集モードでは、公開でだけ出す属性も落とす）。
+ * URL は safeUrl に、画像は safeImageUrl に通す（javascript: などのスクリプトが動く URL を、href・src にそのまま渡さない）。
+ * formats はリッチテキストの形式（Definition の format の名前で引く）。既定は標準の形式。
+ * 全ブロック共通の余白（inherit のある数値）は、ここでは型ごとの既定になる。余白は blockAttributes（tajushin/blocks/html）が付ける
+ */
+export function componentProps<D extends Definition>(
+  def: D,
+  props: Readonly<Record<string, Json>>,
+  ctx: RenderContext,
+  formats: readonly TextFormat[] = STANDARD_TEXT_FORMATS,
+): PropsOf<D> {
+  const out: Record<string, Json> = {};
+  for (const [key, spec] of Object.entries(def.props)) {
+    const value = validValue(spec, props[key]);
+    if (spec.kind === "url") out[key] = safeUrl(String(value));
+    else if (spec.kind === "image") out[key] = safeImageUrl(String(value));
+    if (spec.kind !== "richText") {
+      out[key] ??= value;
+      continue;
+    }
+    const format = formats.find((f) => f.name === spec.format);
+    if (!format) throw new Error(`${def.type}: props "${key}" の形式 "${spec.format}" がありません（formats に渡してください）`);
+    out[key] = sanitizeText(String(value), format, ctx.mode);
+  }
+  return out as PropsOf<D>;
 }
 
 /** 描き方を知らない型。公開時は何も出さず、編集時だけ目印を出す */

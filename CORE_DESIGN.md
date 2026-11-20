@@ -457,16 +457,18 @@ build 段だけを済ませた Resolved Tree は JSON なので、JS 以外の�
 ```ts
 interface Renderer {
   renderToString(tree: ResolvedNode, ctx: RenderContext): Promise<string>;   // SSR（必須）
-  mount?(container: Element, tree: ResolvedNode, ctx: RenderContext): RenderHandle;  // クライアント描画
+  mount?(container: HTMLElement): RenderHandle;   // クライアント描画（フレームワークの Adapter）
 }
 interface RenderHandle {
-  update(tree: ResolvedNode, hint?: { changed: string[] }): Promise<void>;
-  locate?(key: string): DomRange | null;    // マーカーを出せない場合の代わり（9.3）
+  prepare(tree: ResolvedNode, ctx: RenderContext): Promise<() => void | Promise<void>>;  // 準備（非同期）→ 返した関数で DOM に反映
+  framework(type: TypeName): boolean;   // HTML の描き方を使わずにフレームワークで描く型か
   destroy(): void;
+  // locate?(key: string): DomRange | null;  マーカーを出せない場合の代わり（9.3。React で足す）
 }
 interface RenderContext {
   mode: "publish" | "edit";
   view?: { get(key: string, initial?: string): string | undefined };  // 編集中だけの見え方（親のキー → 最後に中を選んだ子のキー）。Preview Agent が持つ
+  inert?: (content: DocumentFragment) => void;   // 編集時に Agent が入れる無害化。Adapter が HTML を解析した直後に通す（10.4）
 }
 ```
 
@@ -480,6 +482,24 @@ Renderer が受け取るのは、評価しなかった条件（`ResolvedNode.whe
   それで見せる子を決める（閉じたタブの中を選べば、そのタブが開く）。親（Editor）には送らず、保存もしない。
 - HTML の Adapter は、描き方に親の Node（`parent`）と、Slot の中の位置（`index`）も渡す。
   子が親の props や位置で描き分ける（タブのパネル）ため。
+- `mount` のある Renderer では、Preview Agent は文字列ではなく `mount` で描く（部品の DOM と状態を保ったまま描き直せる）。
+  準備と反映を分けるのは、Agent が反映の直前に位置を測り（並べ替えのアニメーション）、準備の間に次の描画が始まれば反映しないため。
+  部品が自分で描き直したとき（非同期のデータなど）は、Agent が DOM の変化を見てマーカーを集め直す。
+
+#### 9.2.1 フレームワークの Adapter に共通の部分
+
+React・Svelte の Adapter でも使う部分は、フレームワークに依らない形で `tajushin/renderer` などに置く。
+
+| 部分 | 中身 |
+|---|---|
+| props の受け渡し | `componentProps`。Definition で検査して既定で埋め、リッチテキストは許可リストに、URL・画像は `safeUrl`・`safeImageUrl` に通す |
+| 属性の補助 | `editablePropAttrs`・`nodeFrameAttrs`（表の形）、`blockAttributes`（余白。`tajushin/blocks/html`） |
+| 基本ブロックとの混在 | `HtmlRenderer.renderPart`。フレームワークで描く子孫の位置に穴（コメント。描くたびに変わる印付き）を開けて HTML を描く。クライアントでは解析して `inert` を通し、フレームワークの要素に組み直して穴に部品を描く。SSR では穴で区切った文字列の間に部品を描く |
+| 公開時の表示条件 | `withoutPendingConditions`。クライアントで描くときは Resolve で条件を評価しておき、評価しなかった条件のブロックは描かない |
+| 型 | `PropsOf<Definition>`（`tajushin/core`） |
+
+フレームワークごとに違うのは、マーカーの出し方（Vue はコメントの VNode。React は 9.3.1）と、解析した HTML を組み直す先
+（Vue は VNode。React は要素。Svelte は穴の位置に `mount(部品, { anchor })`）。
 
 ### 9.3 編集モードのマーカー
 
@@ -497,6 +517,7 @@ Overlay は「どの DOM 範囲がどの Node か」を知る必要がある。
 - Preview Agent がマーカーを走査し、範囲内の要素の矩形を合わせて Overlay の領域を得る。
 - マーカーを出せない Renderer は、代わりに `RenderHandle.locate(key)` を実装し、Node の最上位の DOM ノードを返す。
   Agent はマーカーがあればマーカー、なければ `locate` を使う。
+- Vue の Adapter は、コメントの VNode でマーカーを出す（クライアントでも SSR でもコメントになり、並べ替えでは部品と一緒に動く）。
 
 #### 9.3.1 React Adapter
 
@@ -621,6 +642,9 @@ Definition は自分が出しうる危険な出力を `capabilities` で宣言�
   - 解析はブラウザ自身が行うので、文字列で解析する無害化と違い、解析のずれによるすり抜けが無い。
   - その型が無いページでは、スクリプトを外すだけにする（`innerHTML` で入れていたときと同じく、動かさない）。
     サイトの描き方の `on*` 属性（画像の読み込みに失敗したときの差し替えなど）はそのまま残る。
+  - クライアントで描く Renderer（`mount`。9.2）では、Adapter が HTML の描き方の部分を解析した直後、フレームワークの要素に
+    する前に、同じ無害化（`RenderContext.inert`）を通す。フレームワークが DOM の操作で作った `script` は動くので、いつも外す。
+    その型をフレームワークの部品で描くなら（入れる前に無害化できない）、Agent は文字列で描く。
 - Preview Agent の `csp` で、プレビューの文書に CSP の meta を入れられる。無害化から漏れたものへの備えで、
   URL で読み込むプレビューのページは管理画面の CSP を引き継がないため。後から入れた meta の CSP も、それ以降に効く。
 - 別オリジンのプレビューは、権限の設定を誤ったときの最後の防壁になる。

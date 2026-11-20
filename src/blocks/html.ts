@@ -36,6 +36,7 @@ export { tabPanelComponent, tabsComponent, type TabPanelRegions } from "./tabs/h
 export { textComponent } from "./text/html";
 export {
   addAttributes,
+  blockAttributes,
   blockComponent,
   commonMarginStyle,
   region,

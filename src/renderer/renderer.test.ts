@@ -1,6 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { Registry, defineType, resolve, type ResolvedNode, type RootSnapshot } from "../core/index";
-import { createHtmlRenderer, escapeHtml, markerStart, renderPublished, safeUrl, viewState } from "./index";
+import {
+  HTML_BLOCK_FORMAT,
+  componentProps,
+  createHtmlRenderer,
+  editablePropAttrs,
+  escapeHtml,
+  markerStart,
+  nodeFrameAttrs,
+  renderPublished,
+  safeUrl,
+  sanitizeText,
+  viewState,
+} from "./index";
 
 const tree: ResolvedNode = {
   key: "root",
@@ -158,5 +170,105 @@ describe("表示条件", () => {
     expect(html).not.toContain("<template");
     expect(html).toContain("<p>PC</p>");
     expect(html).toContain("<p>SP</p>");
+  });
+});
+
+describe("renderPart（フレームワークの木に、HTML の描き方の部分を混ぜる）", () => {
+  const leaf = (key: string, type: string, props: ResolvedNode["props"] = {}): ResolvedNode => ({ key, id: key, type, props, slots: {} });
+  const html = createHtmlRenderer({
+    "t:grid": ({ slots, parent, index }) => `<div class="grid" data-at="${parent?.key ?? "-"}#${index ?? "-"}">${slots.cells}</div>`,
+    "t:cell": ({ slots }) => `<div class="cell">${slots.content}</div>`,
+    // Slot が 2 つ。2 つ目の Slot は 1 つ目を描き終えてから描くので、後ろのマスの穴が先に入る
+    "t:two": ({ slots }) => `<div class="two">${slots.a}${slots.b}</div>`,
+    "t:text": ({ props }) => `<p>${escapeHtml(String(props.text))}</p>`,
+  });
+  const grid: ResolvedNode = {
+    key: "g",
+    id: "g",
+    type: "t:grid",
+    props: {},
+    slots: {
+      cells: [
+        { ...leaf("c1", "t:two"), slots: { a: [leaf("t1", "t:text", { text: "<!--x-->" })], b: [leaf("v1", "vue:card")] } },
+        { ...leaf("c2", "t:cell"), slots: { content: [leaf("v2", "vue:card")] } },
+      ],
+    },
+  };
+  const framework = (type: string): boolean => type.startsWith("vue:");
+  const shown = (pieces: (string | { key: string })[]): string => pieces.map((p) => (typeof p === "string" ? p : `[${p.key}]`)).join("");
+
+  it("フレームワークの型の子孫は描かずに穴を入れ、穴は HTML の中の順に並べる。ルートには親と位置を渡す", async () => {
+    const part = await html.renderPart(grid, { mode: "publish" }, { framework, place: { parent: leaf("root", "vue:page"), index: 2 } });
+    expect(part.holes).toEqual(["v1", "v2"]);
+    expect(shown(part.split())).toBe(
+      '<div class="grid" data-at="root#2"><div class="two"><p>&lt;!--x--&gt;</p>[v1]</div><div class="cell">[v2]</div></div>',
+    );
+  });
+
+  it("編集モードでは HTML の描き方の Node だけをマーカーで囲む（穴の Node のマーカーは、フレームワークの側が出す）", async () => {
+    const part = await html.renderPart(grid, { mode: "edit" }, { framework });
+    expect(part.html.startsWith('<!--tj:g--><div class="grid" data-at="-#-">')).toBe(true);
+    expect(part.html).toContain("<!--tj:c2-->");
+    expect(part.html).not.toContain("<!--tj:v1-->");
+    expect(shown(part.split())).toContain('<div class="cell">[v2]</div><!--/tj:c2-->');
+  });
+
+  it("穴に見せかけたコメントは穴にしない（穴の印は描くたびに変わる）", async () => {
+    const a = await html.renderPart(grid, { mode: "publish" }, { framework });
+    const b = await html.renderPart(grid, { mode: "publish" }, { framework });
+    const comment = /<!--(tj-hole:[^>]*)-->/.exec(a.html)![1]!;
+    expect(a.holeOf(comment)).toBe("v1");
+    expect(b.holeOf(comment)).toBeNull();
+    expect(a.holeOf("tj-hole:v1")).toBeNull();
+    expect(a.holeOf(comment.replace("v1", "t1"))).toBeNull(); // 穴でない Node のキー
+  });
+});
+
+describe("フレームワークの部品が使う補助", () => {
+  const card = defineType({
+    type: "t:card",
+    version: 1,
+    groups: ["block"],
+    props: {
+      title: { kind: "string", label: "見出し", default: "無題" },
+      count: { kind: "number", label: "数", default: 3, min: 1, max: 5 },
+      tone: { kind: "enum", label: "色", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }], default: "a" },
+      body: { kind: "richText", label: "本文", format: "html-block", default: "" },
+    },
+    slots: {},
+    editor: { label: "カード" },
+  });
+
+  it("componentProps は、定義に合わない値と無い値を既定にし、リッチテキストを形式の許可リストに通す", () => {
+    const body = '<p>a<script>x()</script><strong onclick="y()">b</strong></p>';
+    const props = componentProps(card, { count: 9, tone: "b", body }, { mode: "publish" });
+    expect(props).toEqual({ title: "無題", count: 3, tone: "b", body: sanitizeText(body, HTML_BLOCK_FORMAT, "publish") });
+    expect(props.body).not.toMatch(/script|onclick/);
+    expectTypeOf(props.tone).toEqualTypeOf<"a" | "b">();
+    expectTypeOf(props.count).toEqualTypeOf<number>();
+    expectTypeOf(props.title).toEqualTypeOf<string>();
+  });
+
+  it("componentProps は、URL と画像をスクリプトの動かない URL に絞る", () => {
+    const linked = defineType({
+      ...card,
+      type: "t:linked",
+      props: { href: { kind: "url", label: "リンク先", default: "#" }, photo: { kind: "image", label: "写真", default: "" } },
+    });
+    expect(componentProps(linked, { href: "javascript:alert(1)", photo: "javascript:alert(1)" }, { mode: "publish" })).toEqual({ href: "#", photo: "" });
+    expect(componentProps(linked, { href: "/a?b", photo: "/p.png" }, { mode: "publish" })).toEqual({ href: "/a?b", photo: "/p.png" });
+  });
+
+  it("componentProps は、リッチテキストの形式が無ければ例外を投げる", () => {
+    const odd = defineType({ ...card, type: "t:odd", props: { body: { kind: "richText", label: "本文", format: "t:none", default: "" } } });
+    expect(() => componentProps(odd, {}, { mode: "edit" })).toThrow('"t:none"');
+  });
+
+  it("その場で編集する要素と Node の枠の属性は、編集モードでだけ表で返す", () => {
+    expect(editablePropAttrs({ mode: "edit" }, "title")).toEqual({ "data-tj-prop": "title" });
+    expect(editablePropAttrs({ mode: "edit" }, "title", "見出し")).toEqual({ "data-tj-prop": "title", "data-tajushin-placeholder": "見出し" });
+    expect(editablePropAttrs({ mode: "publish" }, "title", "見出し")).toEqual({});
+    expect(nodeFrameAttrs({ mode: "edit" })).toEqual({ "data-tj-frame": "" });
+    expect(nodeFrameAttrs({ mode: "publish" })).toEqual({});
   });
 });

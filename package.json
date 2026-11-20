@@ -6,10 +6,10 @@
   "scripts": {
     "predev": "npm run docs:build",
     "dev": "vite",
-    "build": "npm run docs:build && npm run build:lib && node scripts/build-demo.ts && node scripts/build-quick-start.ts",
+    "build": "npm run docs:build && npm run build:lib && node scripts/build-demo.ts && node scripts/build-vue-lp.ts && node scripts/build-quick-start.ts",
     "build:lib": "node scripts/build-lib.ts",
     "preview": "vite preview",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.core.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.core.json && node tools/vue-tsc/check.mjs",
     "test": "vitest run",
     "check": "npm run typecheck && npm run test",
     "docs:dev": "vitepress dev docs",
@@ -18,11 +18,13 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@vitejs/plugin-vue": "^6.0.11",
     "lightningcss": "^1.33.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
     "vitepress": "^1.6.4",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.0",
+    "vue": "^3.5.46"
   },
   "dependencies": {
     "prosemirror-commands": "^1.7.2",

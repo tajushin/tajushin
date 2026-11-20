@@ -1,5 +1,6 @@
 import { validValue, type Definition, type Json, type PropSpec } from "../../core/index";
 import {
+  PLACEHOLDER_ATTRIBUTE,
   editableProp,
   html,
   propString,
@@ -56,6 +57,6 @@ export function richText(value: Json | undefined, format: TextFormat, ctx: Rende
  */
 export function editable(ctx: RenderContext, key: string, placeholder?: string): SafeHtml {
   if (ctx.mode !== "edit") return rawHtml("");
-  const mark = placeholder === undefined ? "" : html` data-tajushin-placeholder="${placeholder}"`;
+  const mark = placeholder === undefined ? "" : html` ${rawHtml(PLACEHOLDER_ATTRIBUTE)}="${placeholder}"`;
   return html`${rawHtml(editableProp(ctx, key))}${mark}`;
 }

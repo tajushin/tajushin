@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { fileURLToPath } from "node:url";
+import vue from "@vitejs/plugin-vue";
 import { defineConfig, type Plugin } from "vite";
 
 /**
@@ -49,7 +50,8 @@ function rewriteDocsIndex(req: IncomingMessage, res: ServerResponse, next: () =>
 export default defineConfig({
   // デモの「既存サイト」を開発サーバのルートにする
   root: "demo",
-  plugins: [docsIndex],
+  // Vue の LP（demo/vue-lp/）の .vue を読む
+  plugins: [docsIndex, vue()],
   resolve: { alias: tajushinAliases },
   server: { port: 5173 },
   // デモは Vite ではビルドしない。npm run build が dist/ に出す、バンドラ無しで動くデモと配布物を、

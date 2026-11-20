@@ -138,6 +138,27 @@ export interface ColorProp extends PropBase {
 
 export type PropSpec = StringProp | BooleanProp | UrlProp | NumberProp | EnumProp | RichTextProp | ImageProp | ColorProp;
 
+/**
+ * props の定義 1 つの値の型。選択肢は、値をリテラルで書いていれば（defineType に直接書いたもの）その値の合併型、
+ * そうでなければ string。文字列・URL・リッチテキスト・画像・色は string
+ */
+export type PropValue<S extends PropSpec> = S extends { kind: "number" }
+  ? number
+  : S extends { kind: "boolean" }
+    ? boolean
+    : S extends { kind: "enum"; options: readonly { value: infer V }[] }
+      ? V
+      : string;
+
+/**
+ * Definition の props の値の型（キーごと）。フレームワークの部品の props の型に使う
+ *
+ *   type CardProps = PropsOf<typeof card>;  // { title: string; columns: number; ... }
+ */
+export type PropsOf<D extends { props: Readonly<Record<string, PropSpec>> }> = {
+  readonly [K in keyof D["props"]]: PropValue<D["props"][K]>;
+};
+
 /** 子の置き場所の定義（CORE_DESIGN.md 3.2） */
 export interface SlotSpec {
   /** blocks: 自由に追加・移動できる。parts: 親の Definition が決めた範囲で編集する */

@@ -67,6 +67,7 @@ export default defineConfig({
           { text: "組み込みの流れ", link: "/guide/setup" },
           { text: "Definition を書く", link: "/guide/definition" },
           { text: "Renderer を書く", link: "/guide/renderer" },
+          { text: "Vue の部品で描く", link: "/guide/vue" },
           { text: "保存先と画像", link: "/guide/storage" },
           { text: "公開ページで描く", link: "/guide/publish" },
           { text: "編集画面を開く", link: "/guide/open-editor" },

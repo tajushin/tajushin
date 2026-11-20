@@ -13,6 +13,8 @@ export type {
   NumberToggle,
   PropCondition,
   PropSpec,
+  PropValue,
+  PropsOf,
   RichTextProp,
   SlotFill,
   SlotSpec,
