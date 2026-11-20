@@ -32,11 +32,12 @@ export default defineConfig({
   themeConfig: {
     nav: [
       { text: "はじめに", link: "/guide/overview" },
+      { text: "使いどころ", link: "/usecases/" },
       { text: "組み込み", link: "/guide/setup" },
       { text: "ブロック", link: "/guide/blocks" },
       { text: "編集画面", link: "/guide/editor" },
     ],
-    // 上のメニューは左のメニューのまとまりと揃える。まとまりは初めて読む人の順（tajushin とは → デモ → 最小の組み込み → 組み込みの各部品 → ブロック → 編集画面）
+    // 上のメニューは左のメニューのまとまりと揃える。まとまりは初めて読む人の順（tajushin とは → デモ → 最小の組み込み → 使いどころ → 組み込みの各部品 → ブロック → 編集画面）
     sidebar: [
       {
         text: "はじめに",
@@ -45,6 +46,19 @@ export default defineConfig({
           { text: "デモの使い方", link: "/guide/demo" },
           { text: "インストール", link: "/guide/installation" },
           { text: "クイックスタート", link: "/guide/quick-start" },
+        ],
+      },
+      {
+        // 場面ごとの例。並びはトップの「こんなときに」と同じ（足す → 組む → 守る・出し分ける）
+        text: "使いどころ",
+        items: [
+          { text: "使いどころの一覧", link: "/usecases/" },
+          { text: "静的なサイトのお知らせ欄", link: "/usecases/notice" },
+          { text: "Web アプリの文言と告知", link: "/usecases/web-app" },
+          { text: "商品やプランの説明", link: "/usecases/product-page" },
+          { text: "骨格の違うページ", link: "/usecases/templates" },
+          { text: "期間や端末で出し分ける", link: "/usecases/scheduled" },
+          { text: "サイトの部品だけを使ってもらう", link: "/usecases/brand-blocks" },
         ],
       },
       {

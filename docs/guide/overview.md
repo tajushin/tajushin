@@ -136,7 +136,8 @@ Editor とプレビューは postMessage だけでやり取りする。プレビ
 
 1. [デモを動かす](/guide/demo)（tajushin を後付けしたデモサイトで、編集画面を触る）
 2. [インストール](/guide/installation)・[クイックスタート](/guide/quick-start)（最小の組み込み）
-3. [組み込み](/guide/setup)（Definition・Renderer・保存先・公開ページで描く・編集画面を開く）
-4. [編集画面](/guide/editor)（画面の構成・[操作](/guide/editing)・プレビューの読み込み方）
+3. [使いどころ](/usecases/)（場面ごとに、何ができて、どの機能を使うか）
+4. [組み込み](/guide/setup)（Definition・Renderer・保存先・公開ページで描く・編集画面を開く）
+5. [編集画面](/guide/editor)（画面の構成・[操作](/guide/editing)・プレビューの読み込み方）
 
 コード例の多くは TypeScript で書いている。バンドラを使わないサイトでの読み替え方は[コード例の読み方](/guide/installation#コード例の読み方)にある。
