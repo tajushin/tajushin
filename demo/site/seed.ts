@@ -10,7 +10,7 @@ import { templateBlocks } from "./template-blocks";
 export function createHomeSeed(registry: Registry): Node {
   const page = registry.createNode("demo:page");
   page.slots!.main!.push(
-    registry.createNode("demo:accent-heading", { text: "既存のサイトに、あとから編集を", eyebrow: "SAMPLE SITE", level: "h1" }),
+    registry.createNode("demo:accent-heading", { text: "既存のサイトに、あとから編集を", eyebrow: "DEMO SITE", level: "h1" }),
     textOf(
       registry,
       "<p>このデモサイトは、<strong><span class=\"tajushin-highlight-marker tajushin-highlight-bold\">tajushin</span></strong> を後付けした「既存のサイト」です。" +
