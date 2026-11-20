@@ -100,17 +100,43 @@ function applyMode(el: HTMLElement, narrow: boolean): void {
   openSection(parts, active);
 }
 
+/** within の中（within 自身も）のタブの入れ物 */
+function tabsIn(within: Element): HTMLElement[] {
+  return [...(within.matches(TABS) ? [within] : []), ...within.querySelectorAll(TABS)].filter((el) => el instanceof HTMLElement);
+}
+
+/**
+ * タブにする前（描いたまま。パネルを見出し付きで縦に並べ、どれも開いた形）に戻す。外す関数が使う。
+ * 開いているタブ（data-tajushin-active）は残し、付け直したときにまた開く
+ */
+function resetMode(el: HTMLElement): void {
+  const { tabs, toggles, panels } = partsOf(el);
+  el.classList.remove("tajushin-tabs--ready", "tajushin-tabs--tabbed");
+  el.querySelector(":scope > .tajushin-tabs__list")?.removeAttribute("role");
+  for (const tab of tabs) {
+    for (const name of ["role", "aria-selected", "tabindex"]) tab.removeAttribute(name);
+  }
+  for (const toggle of toggles) {
+    toggle.setAttribute("aria-expanded", "true");
+    toggle.removeAttribute("aria-disabled");
+  }
+  for (const panel of panels) {
+    for (const name of ["role", "aria-labelledby", "tabindex"]) panel.removeAttribute(name);
+    panel.hidden = false;
+    panel.parentElement?.classList.remove("tajushin-tabs__section--open");
+  }
+}
+
 /**
  * root の中のタブを切り替えられるようにする。中身を描き直しても効く（root で受け、足されたタブもタブにする）。
- * 外す関数を返す
+ * 外す関数を返す。外すと、タブはタブにする前の形に戻る（閉じたパネルが隠れたままにならないように）
  */
 export function enableTabs(root: HTMLElement): () => void {
   const narrow = matchMedia(NARROW);
   /** within の中（within 自身も）のタブを、今の幅に合わせる。onlyNew なら、まだタブにしていないものだけ */
   const apply = (within: Element, onlyNew: boolean): void => {
-    const found = [...(within.matches(TABS) ? [within] : []), ...within.querySelectorAll(TABS)];
-    for (const el of found) {
-      if (el instanceof HTMLElement && !(onlyNew && el.classList.contains("tajushin-tabs--ready"))) applyMode(el, narrow.matches);
+    for (const el of tabsIn(within)) {
+      if (!(onlyNew && el.classList.contains("tajushin-tabs--ready"))) applyMode(el, narrow.matches);
     }
   };
 
@@ -157,7 +183,8 @@ export function enableTabs(root: HTMLElement): () => void {
     }
   });
   observer.observe(root, { childList: true, subtree: true });
-  apply(root, true);
+  // 初めは、もうタブにしてあるもの（外さずに付け直したときなど）も、今の幅に合わせ直す
+  apply(root, false);
   root.addEventListener("click", onClick);
   root.addEventListener("keydown", onKeyDown);
   narrow.addEventListener("change", onNarrowChange);
@@ -166,5 +193,6 @@ export function enableTabs(root: HTMLElement): () => void {
     root.removeEventListener("click", onClick);
     root.removeEventListener("keydown", onKeyDown);
     narrow.removeEventListener("change", onNarrowChange);
+    for (const el of tabsIn(root)) if (el.classList.contains("tajushin-tabs--ready")) resetMode(el);
   };
 }
