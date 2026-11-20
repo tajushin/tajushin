@@ -128,16 +128,15 @@ function resetMode(el: HTMLElement): void {
 }
 
 /**
- * root の中のタブを切り替えられるようにする。中身を描き直しても効く（root で受け、足されたタブもタブにする）。
+ * root の中のタブを切り替えられるようにする。中身を描き直しても効く（root で受け、足されたタブもタブにする。
+ * DOM を差分で更新するライブラリで描き直したときも、タブにし直す）。
  * 外す関数を返す。外すと、タブはタブにする前の形に戻る（閉じたパネルが隠れたままにならないように）
  */
 export function enableTabs(root: HTMLElement): () => void {
   const narrow = matchMedia(NARROW);
-  /** within の中（within 自身も）のタブを、今の幅に合わせる。onlyNew なら、まだタブにしていないものだけ */
-  const apply = (within: Element, onlyNew: boolean): void => {
-    for (const el of tabsIn(within)) {
-      if (!(onlyNew && el.classList.contains("tajushin-tabs--ready"))) applyMode(el, narrow.matches);
-    }
+  /** root の中のタブを、どれも今の幅に合わせる */
+  const applyAll = (): void => {
+    for (const el of tabsIn(root)) applyMode(el, narrow.matches);
   };
 
   const onClick = (e: MouseEvent): void => {
@@ -174,17 +173,35 @@ export function enableTabs(root: HTMLElement): () => void {
     selectTab(parts, next, true);
   };
 
-  const onNarrowChange = (): void => apply(root, false);
+  const onNarrowChange = applyAll;
 
-  // 描き直して足されたタブも、タブにする（足された要素の中だけを見る）
+  /*
+   * 描き直しに合わせて、タブにし直す（変わったところだけを見る）。
+   * - 足された要素の中の、まだタブにしていないタブ（innerHTML の差し替えなど）
+   * - パネルの入れ物かタブの並びが足されたタブ（タブの一部だけを差し替えたとき）
+   * - タブにした印（tajushin-tabs--ready）が外されたタブ（DOM を差分で更新するライブラリが、入れ物を残したまま、class などの
+   *   属性を描いた HTML の値に戻したとき）。applyMode が付け直す印の変化は、印があるので拾わない
+   */
   const observer = new MutationObserver((records) => {
+    const found = new Set<HTMLElement>();
     for (const record of records) {
-      for (const added of record.addedNodes) if (added instanceof Element) apply(added, true);
+      const target = record.target;
+      if (record.type === "attributes") {
+        if (target instanceof HTMLElement && target.matches(TABS) && !target.classList.contains("tajushin-tabs--ready")) found.add(target);
+        continue;
+      }
+      for (const added of record.addedNodes) {
+        if (!(added instanceof Element)) continue;
+        for (const el of tabsIn(added)) if (!el.classList.contains("tajushin-tabs--ready")) found.add(el);
+        const parent = added.parentElement;
+        if (parent?.matches(TABS) && added.matches(".tajushin-tabs__section, .tajushin-tabs__list")) found.add(parent);
+      }
     }
+    for (const el of found) if (el.isConnected) applyMode(el, narrow.matches);
   });
-  observer.observe(root, { childList: true, subtree: true });
+  observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
   // 初めは、もうタブにしてあるもの（外さずに付け直したときなど）も、今の幅に合わせ直す
-  apply(root, false);
+  applyAll();
   root.addEventListener("click", onClick);
   root.addEventListener("keydown", onKeyDown);
   narrow.addEventListener("change", onNarrowChange);
