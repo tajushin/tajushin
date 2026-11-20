@@ -26,12 +26,17 @@ const registry = new Registry([page, ...basicBlocks]);
 const publish: RenderContext = { mode: "publish" };
 const edit: RenderContext = { mode: "edit" };
 
-/** ページに blocks を並べて描く */
-async function renderPage(blocks: Node[], ctx: RenderContext, components = basicBlockComponents): Promise<string> {
+/** blocks を本文に並べたページの Node */
+function pageOf(blocks: Node[]): Node {
   const root = registry.createNode("t:page");
   root.slots!.main = blocks;
+  return root;
+}
+
+/** ページに blocks を並べて描く */
+async function renderPage(blocks: Node[], ctx: RenderContext, components = basicBlockComponents): Promise<string> {
   const renderer = createHtmlRenderer({ "t:page": ({ slots }) => slots.main ?? "", ...components });
-  return renderer.renderToString(resolve(root, { registry }), ctx);
+  return renderer.renderToString(resolve(pageOf(blocks), { registry }), ctx);
 }
 
 describe("基本ブロックセット", () => {
@@ -233,11 +238,16 @@ describe("タブ", () => {
     expect(await renderPage([node], { mode: "publish", view })).toContain('data-tajushin-initial="0"');
   });
 
+  it("編集時は、見え方を読むときに、選んだパネルが無ければ開くパネルを渡す（初めに開くパネルを選んでも描き直さずに済む）", async () => {
+    const node = tabsOf(["a", "b", "c"], [], { initial: 2 });
+    const asked: [string, string | undefined][] = [];
+    await renderPage([node], { mode: "edit", view: { get: (key, initial) => (asked.push([key, initial]), undefined) } });
+    expect(asked).toContainEqual([node.id, node.slots!.panels![1]!.id]);
+  });
+
   it("タブの数を減らすと、後ろのパネルが中身ごと消える（Editor が確かめるための dropped に入る）", () => {
     const node = tabsOf(["a", "b", "c"], [null, null, "C"]);
-    const root = registry.createNode("t:page");
-    root.slots!.main = [node];
-    const session = new Session(registry, { format: "tajushin/1", id: "p", kind: "page", revision: 1, node: root });
+    const session = new Session(registry, { format: "tajushin/1", id: "p", kind: "page", revision: 1, node: pageOf([node]) });
     const plan = session.planProps(node.id, { count: 2 });
     expect(plan.dropped.map((n) => n.id)).toEqual([node.slots!.panels![2]!.id]);
     expect(session.apply({ ops: plan.ops }).ok).toBe(true);

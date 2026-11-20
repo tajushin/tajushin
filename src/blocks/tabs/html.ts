@@ -12,9 +12,12 @@ const tabId = (panel: ResolvedNode): string => `tajushin-tab-${panel.key}`;
 /** 見出しのボタンの id（アコーディオンの間、パネルの aria-labelledby が指す） */
 const toggleId = (panel: ResolvedNode): string => `tajushin-tabtoggle-${panel.key}`;
 
+/** 文字の無いタブに出す、番号の文字（i は 0 から）。公開時の文字と、編集時の空の目印に使う */
+const untitled = (i: number): string => `タブ ${i + 1}`;
+
 /** タブの文字。空なら「タブ 1」のように番号で出す（i は 0 から） */
 function tabTitle(panel: ResolvedNode, i: number): string {
-  return propString(panel.props.title).trim() || `タブ ${i + 1}`;
+  return propString(panel.props.title).trim() || untitled(i);
 }
 
 /**
@@ -24,11 +27,11 @@ function tabTitle(panel: ResolvedNode, i: number): string {
  */
 function openIndex(tabs: ResolvedNode, ctx: RenderContext): number {
   const panels = tabs.slots.panels ?? [];
-  const viewed = viewState(ctx, tabs.key);
+  const value = Number(tabs.props.initial);
+  const initial = Math.max(0, Math.min(Number.isInteger(value) && value >= 1 ? value - 1 : 0, panels.length - 1));
+  const viewed = viewState(ctx, tabs.key, panels[initial]?.key);
   const selected = viewed === undefined ? -1 : panels.findIndex((panel) => panel.key === viewed);
-  if (selected >= 0) return selected;
-  const initial = Number(tabs.props.initial);
-  return Math.max(0, Math.min(Number.isInteger(initial) && initial >= 1 ? initial - 1 : 0, panels.length - 1));
+  return selected >= 0 ? selected : initial;
 }
 
 /**
@@ -87,17 +90,16 @@ export function tabPanelComponent(def: Definition = tabPanel, regions: CommonReg
   return blockComponent(
     def,
     ({ node, props, slots, ctx, parent, index = 0 }) => {
-      const body = (node.slots.content ?? []).length > 0 ? (slots.content ?? html``) : null;
       if (ctx.mode === "edit") {
         const open = !parent || openIndex(parent, ctx) === index;
-        const tab = html`<span class="tajushin-tabs__tab${open ? " tajushin-tabs__tab--selected" : ""}"><span class="tajushin-tabs__title"${editable(ctx, "title", `タブ ${index + 1}`)}>${propString(props.title)}</span><span class="tajushin-tabs__icon" aria-hidden="true"></span></span>`;
+        const tab = html`<span class="tajushin-tabs__tab${open ? " tajushin-tabs__tab--selected" : ""}"><span class="tajushin-tabs__title"${editable(ctx, "title", untitled(index))}>${propString(props.title)}</span><span class="tajushin-tabs__icon" aria-hidden="true"></span></span>`;
         if (!open) return tab;
-        const content = body ?? html`<p class="tajushin-tabs__empty">中身なし</p>`;
+        const content = node.slots.content?.length ? slots.content : html`<p class="tajushin-tabs__empty">中身なし</p>`;
         return html`${tab}<div class="tajushin-tabs__panel"><div class="tajushin-tabs__inner"><div class="tajushin-tabs__body tajushin-slot">${content}</div></div></div>`;
       }
       const tag = headingTag(parent?.props.level);
       const id = panelId(node);
-      return html`<div class="tajushin-tabs__section"><${tag} class="tajushin-tabs__heading"><button type="button" class="tajushin-tabs__toggle" id="${toggleId(node)}" aria-expanded="true" aria-controls="${id}"><span class="tajushin-tabs__title">${tabTitle(node, index)}</span><span class="tajushin-tabs__icon" aria-hidden="true"></span></button></${tag}><div class="tajushin-tabs__panel" id="${id}"><div class="tajushin-tabs__inner"><div class="tajushin-tabs__body tajushin-slot">${body}</div></div></div></div>`;
+      return html`<div class="tajushin-tabs__section"><${tag} class="tajushin-tabs__heading"><button type="button" class="tajushin-tabs__toggle" id="${toggleId(node)}" aria-expanded="true" aria-controls="${id}"><span class="tajushin-tabs__title">${tabTitle(node, index)}</span><span class="tajushin-tabs__icon" aria-hidden="true"></span></button></${tag}><div class="tajushin-tabs__panel" id="${id}"><div class="tajushin-tabs__inner"><div class="tajushin-tabs__body tajushin-slot">${slots.content}</div></div></div></div>`;
     },
     regions,
   );

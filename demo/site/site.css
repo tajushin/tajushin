@@ -98,7 +98,6 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  color: var(--site-muted);
   font-size: 13px;
 }
 

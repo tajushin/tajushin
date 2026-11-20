@@ -593,8 +593,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     // 消える子（グリッドのマスなど）の名前は、その型の表示名
     const part = labels[plan.dropped[0]?.type ?? ""] ?? "部分";
     // 中身が空でも、設定を変えてある子（タブの文字を入れたパネルなど）が消えるなら確かめる
-    const edited = plan.dropped.filter((child) => editedProps(child).length > 0);
-    const editedLabels = [...new Set(edited.flatMap(editedProps))].join("・");
+    const edited = plan.dropped.map(editedProps).filter((labels) => labels.length > 0);
+    const editedLabels = [...new Set(edited.flat())].join("・");
     const warning =
       (lost > 0 ? `消える${part}に入っている ${lost} 個のブロックが、中身ごと消えます。` : "") +
       (edited.length > 0 ? `消える${part}のうち ${edited.length} 個は、${editedLabels}を変えてあります。` : "") +
@@ -638,7 +638,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     if (!def) return [];
     return Object.entries(def.props).flatMap(([key, spec]) => {
       const value = node.props[key];
-      return !spec.hidden && value !== undefined && JSON.stringify(value) !== JSON.stringify(spec.default) ? [spec.label] : [];
+      return inInspector(def, key, node.props) && value !== undefined && JSON.stringify(value) !== JSON.stringify(spec.default)
+        ? [spec.label]
+        : [];
     });
   }
 

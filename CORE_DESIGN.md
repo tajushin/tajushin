@@ -465,7 +465,7 @@ interface RenderHandle {
 }
 interface RenderContext {
   mode: "publish" | "edit";
-  view?: ReadonlyMap<string, string>;  // 編集中だけの見え方（親のキー → 最後に中を選んだ子のキー）。Preview Agent が持つ
+  view?: { get(key: string, initial?: string): string | undefined };  // 編集中だけの見え方（親のキー → 最後に中を選んだ子のキー）。Preview Agent が持つ
 }
 ```
 

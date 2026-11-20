@@ -86,9 +86,10 @@ export interface RenderContext {
   /**
    * 編集中だけの見え方（Preview Agent が持つ）。親の Node のキー → その親の子のうち、最後に選んだ（選んだ Node を含む）子のキー。
    * Agent が、選んだ Node の祖先をたどって描く前に入れる。保存はしない。子を 1 つだけ見せる描き方（タブ）が、
-   * どの子を見せるかに使う（viewState で読む）。ほかの描き方は使わない
+   * どの子を見せるかに使う（viewState で読む）。ほかの描き方は使わない。
+   * get の initial は、見え方が無いときに描き方が見せる子のキー（Agent が、選んだ子と比べて描き直すかを決めるのに使う）
    */
-  view?: Pick<ReadonlyMap<string, string>, "get">;
+  view?: { get(key: string, initial?: string): string | undefined };
 }
 
 /** Renderer の契約。SSR のために文字列を返す形を必須にする */
@@ -169,10 +170,11 @@ export function renderPublished(snapshot: RootSnapshot, options: ResolveOptions 
 
 /**
  * 編集中だけの見え方（RenderContext.view）。key の Node の子のうち、最後に選んだ子のキー。
- * 公開モードと、まだ中を選んでいないときは undefined
+ * 公開モードと、まだ中を選んでいないときは undefined。
+ * initial には、選んだ子が無いときに見せる子のキーを渡す（初めに開く子を選んだとき、Preview Agent が描き直さずに済む）
  */
-export function viewState(ctx: RenderContext, key: string): string | undefined {
-  return ctx.mode === "edit" ? ctx.view?.get(key) : undefined;
+export function viewState(ctx: RenderContext, key: string, initial?: string): string | undefined {
+  return ctx.mode === "edit" ? ctx.view?.get(key, initial) : undefined;
 }
 
 /** その場で編集できる props の要素に付ける属性。値は props のキー */

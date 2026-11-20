@@ -143,8 +143,16 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
    * 保存する内容ではないので、親には送らず、ここで持つ。描くたびに Renderer に渡すので、描き直しても保つ
    */
   const view = new Map<string, string>();
-  /** 前の描画で、描き方が見え方を読んだ親のキー。ここに無い親の見え方は描いた結果に効かないので、変わっても描き直さない */
-  let viewRead = new Set<string>();
+  /**
+   * 前の描画で、描き方が見え方を読んだ親のキー → そのとき見せた子のキー（見え方が無ければ、描き方が渡した初めに見せる子）。
+   * ここに無い親の見え方は描いた結果に効かないので、変わっても描き直さない
+   */
+  let viewShown = new Map<string, string | undefined>();
+  /**
+   * 描いている途中か。途中で見え方が変わったら、その描画がどちらの見え方を読んだか分からないので、viewShown と比べずに描き直す
+   * （描き方が非同期のとき。比べると、描き終えた古い見え方のまま残る）
+   */
+  let rendering = false;
   let ranges = new Map<string, MarkerRange>();
   let selected: string | null = null;
   let hovered: string | null = null;
@@ -181,15 +189,22 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   async function render(): Promise<void> {
     if (!tree || editing) return;
     const seq = ++renderSeq;
+    rendering = true;
     try {
-      // 描き方が読んだ見え方の親を覚えておく（その親の見え方が変わったときだけ描き直す。showPath）
-      const read = new Set<string>();
+      // 描き方が読んだ見え方の親と、見せた子を覚えておく（見せる子が変わるときだけ描き直す。showPath）
+      const shown = new Map<string, string | undefined>();
       const html = await renderer.renderToString(tree, {
         mode: "edit",
-        view: { get: (key) => (read.add(key), view.get(key)) },
+        view: {
+          get: (key, initial) => {
+            const value = view.get(key);
+            shown.set(key, value ?? initial);
+            return value;
+          },
+        },
       });
       if (seq !== renderSeq || editing) return; // 後から来た描画と、その場での編集を優先する
-      viewRead = read;
+      viewShown = shown;
       const animate =
         animateNext && (moveAnimation === "always" || (moveAnimation === "auto" && !prefersReducedMotion()));
       animateNext = false;
@@ -208,6 +223,9 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       post({ protocol: PROTOCOL, type: "rendered" });
     } catch (err) {
       reportError(err);
+    } finally {
+      // 後から始めた描画があれば、途中のままにしておく
+      if (seq === renderSeq) rendering = false;
     }
   }
 
@@ -453,8 +471,9 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   // ── 編集中だけの見え方（タブの切り替えなど）──
 
   /**
-   * key の Node と祖先を、それぞれの親で最後に選んだ子にする（view）。描き方が読む親（タブ）の見え方が変わったら true（描き直す）。
-   * ほかの親（ページ・枠線など）の見え方も覚えるが、描いた結果には効かないので描き直さない（選ぶたびに描き直さないように）
+   * key の Node と祖先を、それぞれの親で最後に選んだ子にする（view）。描き方が読む親（タブ）で、見せる子が変わったら true（描き直す）。
+   * ほかの親（ページ・枠線など）の見え方も覚えるが、描いた結果には効かないので描き直さない（選ぶたびに描き直さないように）。
+   * 初めに開いている子を選んだときも、見せる子は変わらないので描き直さない。描いている途中なら、見え方が変わればいつも true
    */
   function showPath(key: string | null): boolean {
     let changed = false;
@@ -463,7 +482,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       if (parent === undefined) break;
       if (view.get(parent) !== child) {
         view.set(parent, child);
-        if (viewRead.has(parent)) changed = true;
+        if (rendering || (viewShown.has(parent) && viewShown.get(parent) !== child)) changed = true;
       }
       child = parent;
     }
