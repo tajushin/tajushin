@@ -190,6 +190,19 @@ export function editableProp(ctx: RenderContext, key: string): string {
   return ctx.mode === "edit" ? ` ${EDITABLE_ATTRIBUTE}="${escapeHtml(key)}"` : "";
 }
 
+/** 編集時、Node の枠（選択・ホバーの枠と、画面内に出す位置）にする要素に付ける属性 */
+export const FRAME_ATTRIBUTE = "data-tj-frame";
+
+/**
+ * Node の枠にする要素に付ける属性を返す。編集モードのときだけ出す。付けなければ、描いたもの全体（マーカーの間）を包む箱が枠になる。
+ * 描いたものが離れた箱に分かれ、包むと広すぎるとき（タブのパネル。タブの文字と中身が離れ、間にほかのタブの文字がある）に使う
+ *
+ *   `<div class="panel"${nodeFrame(ctx)}>…</div>`
+ */
+export function nodeFrame(ctx: RenderContext): string {
+  return ctx.mode === "edit" ? ` ${FRAME_ATTRIBUTE}` : "";
+}
+
 /** 描き方を知らない型。公開時は何も出さず、編集時だけ目印を出す */
 function unknownNode(node: ResolvedNode, ctx: RenderContext): string {
   if (ctx.mode === "publish") return "";

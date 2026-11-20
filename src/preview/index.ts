@@ -1,5 +1,5 @@
 import type { ResolvedNode } from "../core/index";
-import { EDITABLE_ATTRIBUTE, urlScheme, type Renderer } from "../renderer/index";
+import { EDITABLE_ATTRIBUTE, FRAME_ATTRIBUTE, urlScheme, type Renderer } from "../renderer/index";
 import { CONDITION_ICON, MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, type BlockKind } from "./icons";
 import { UI_ATTRIBUTE, createUiHost, type InlineAnchor, type InlineEditor, type InlineEditorPlugin } from "./inline";
 import {
@@ -155,6 +155,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
    */
   let rendering = false;
   let ranges = new Map<string, MarkerRange>();
+  /** Node の枠にする要素（描き方が FRAME_ATTRIBUTE を付けたもの）。キー → 要素。描くたびに集め直す */
+  let frames = new Map<string, Element>();
   let selected: string | null = null;
   let hovered: string | null = null;
   let pendingReveal: string | null = null;
@@ -217,6 +219,12 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       container.replaceChildren(template.content);
       // 無害化で集めたマーカーは、文書に移しても同じ Comment なので、そのまま使う
       ranges = scanned ?? scanMarkers(container);
+      frames = new Map(
+        [...container.querySelectorAll(`[${FRAME_ATTRIBUTE}]`)].flatMap((el) => {
+          const key = hitTest(el);
+          return key === null ? [] : [[key, el] as const];
+        }),
+      );
       // 動かし始める前（transform の掛かっていない、移った先の位置）で、画面内に出すかを決める
       revealPending();
       if (before) animateMoves(before);
@@ -265,6 +273,9 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   function rectOf(key: string | null): DOMRect | null {
     const range = key === null ? undefined : ranges.get(key);
     if (!range || range.depth === 0) return null; // ルート（ページ全体）は枠を出さない
+    // 描き方が枠の要素を決めていれば、それを使う（離れた箱をまとめると広すぎるとき。タブのパネルなど）
+    const frame = frames.get(range.key);
+    if (frame) return frame.getBoundingClientRect();
     const r = document.createRange();
     r.setStartAfter(range.start);
     r.setEndBefore(range.end);

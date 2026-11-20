@@ -4,7 +4,7 @@
 // enableTabs がそれをタブにする（tajushin-tabs--ready を付け、WAI-ARIA の tabs の役割と状態を付ける）。
 // タブとして見せている間は tajushin-tabs--tabbed を付ける（tabs.css が、タブの並びを出して見出しを隠す）。
 // 狭い画面（600px 以下）で「縦に積む」のタブは、タブにせず、見出しのボタンで切り替えるアコーディオンにする。
-// アコーディオンでも開くのは 1 つだけ（タブと同じ「開いているタブ」を開く。幅が変わっても開いているものは変わらない）。
+// アコーディオンでも開くのは 1 つだけ（タブと同じ「開いているタブ」を開く。幅が変わっても、innerHTML で描き直しても、開いているものは変わらない）。
 // アコーディオンの開け閉めは、見出しの入れ物（section）の tajushin-tabs__section--open で tabs.css が動かす（hidden は使わない。
 // hidden では高さが一気に変わり、動かせないため）。タブとして見せている間は、開いていないパネルを hidden にする。
 
@@ -156,6 +156,8 @@ export function enableTabs(root: HTMLElement): () => void {
 
   // WAI-ARIA の tabs のキー: ←→ で前後のタブ（端では反対の端へ）、Home・End で最初と最後のタブ。移ったタブを開く
   const onKeyDown = (e: KeyboardEvent): void => {
+    // 修飾キー付き（Alt+← の「戻る」など）は、ブラウザに任せる
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const tab = e.target instanceof HTMLButtonElement && e.target.matches(".tajushin-tabs__tab") ? e.target : null;
     const el = tab?.closest<HTMLElement>(TABS);
     if (!tab || !el || !el.classList.contains("tajushin-tabs--tabbed")) return;
@@ -183,6 +185,20 @@ export function enableTabs(root: HTMLElement): () => void {
    *   属性を描いた HTML の値に戻したとき）。applyMode が付け直す印の変化は、印があるので拾わない
    */
   const observer = new MutationObserver((records) => {
+    // 外されたタブの、開いていたパネル（id で覚える）。足したタブに同じパネルがあれば、それを開く
+    // （innerHTML で描き直したときも、開いているタブを保つ。パネルの id は Node のキーから作るので、同じ内容なら変わらない）
+    const opened = new Set<string>();
+    for (const record of records) {
+      for (const removed of record.removedNodes) {
+        if (!(removed instanceof Element)) continue;
+        for (const el of tabsIn(removed)) {
+          if (!el.classList.contains("tajushin-tabs--ready")) continue;
+          const parts = partsOf(el);
+          const id = parts.panels[activeOf(parts)]?.id;
+          if (id) opened.add(id);
+        }
+      }
+    }
     const found = new Set<HTMLElement>();
     for (const record of records) {
       const target = record.target;
@@ -197,7 +213,14 @@ export function enableTabs(root: HTMLElement): () => void {
         if (parent?.matches(TABS) && added.matches(".tajushin-tabs__section, .tajushin-tabs__list")) found.add(parent);
       }
     }
-    for (const el of found) if (el.isConnected) applyMode(el, narrow.matches);
+    for (const el of found) {
+      if (!el.isConnected) continue;
+      if (el.dataset.tajushinActive === undefined && opened.size > 0) {
+        const i = partsOf(el).panels.findIndex((panel) => opened.has(panel.id));
+        if (i >= 0) el.dataset.tajushinActive = String(i);
+      }
+      applyMode(el, narrow.matches);
+    }
   });
   observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
   // 初めは、もうタブにしてあるもの（外さずに付け直したときなど）も、今の幅に合わせ直す

@@ -12,6 +12,7 @@ import {
   gridComponent,
   headingComponent,
   tabPanelComponent,
+  tabsComponent,
   textComponent,
 } from "./html";
 
@@ -235,6 +236,31 @@ describe("タブ", () => {
       `<!--tj:${p2!.id}--><div class="tajushin-tabs__section"><span class="tajushin-tabs__tab"><span class="tajushin-tabs__title" data-tj-prop="title" data-tajushin-placeholder="タブ 2">料金</span>`,
     );
     expect(out).toContain(`<!--tj:${p1!.id}--><div class="tajushin-tabs__section"><span class="tajushin-tabs__tab tajushin-tabs__tab--selected"`);
+  });
+
+  it("編集時、開いているパネルの中身の入れ物を Node の枠にし、空白だけのタブの文字は空にする（番号の目印を出す）", async () => {
+    const out = await renderPage([tabsOf(["  ", "料金"], ["A", null])], edit);
+    expect(out).toContain('<div class="tajushin-tabs__panel" data-tj-frame>');
+    expect(out).toContain('data-tajushin-placeholder="タブ 1"></span>');
+    // 公開時は枠の印を出さず、空白だけの文字は番号にする
+    const published = await renderPage([tabsOf(["  ", "料金"], ["A", null])], publish);
+    expect(published).not.toContain("data-tj-frame");
+    expect(published).toContain(">タブ 1</button>");
+  });
+
+  it("パネルの見出しのレベルは、親のタブの型（派生なら派生の選択肢と既定）で検査する", async () => {
+    const level = tabs.props.level;
+    if (level.kind !== "enum") throw new Error("level が無い");
+    const narrowTabs = extendType(tabs, { type: "t:h2-tabs", props: { level: { ...level, options: [{ value: "h2", label: "H2" }], default: "h2" } } });
+    const reg = new Registry([page, ...basicBlocks, narrowTabs]);
+    const node = reg.createNode(narrowTabs.type, { count: 2, level: "h5" });
+    const components = { ...basicBlockComponents, [narrowTabs.type]: tabsComponent(narrowTabs) };
+    const renderer = createHtmlRenderer({ "t:page": ({ slots }) => slots.main ?? "", ...components });
+    const root = reg.createNode("t:page");
+    root.slots!.main = [node];
+    const out = await renderer.renderToString(resolve(root, { registry: reg }), publish);
+    expect(out.match(/<h2 class="tajushin-tabs__heading">/g)).toHaveLength(2);
+    expect(out).not.toContain("<h5");
   });
 
   it("パネルの区画 attrs は、公開時も編集時もパネルの入れ物（section）に付く。wrap は受けない", async () => {

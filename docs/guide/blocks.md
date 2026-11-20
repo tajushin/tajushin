@@ -119,10 +119,11 @@ enableBlocks(document.querySelector("#content")!);
 
 - タブの並びに `role="tablist"`、タブに `role="tab"` と `aria-selected`・`aria-controls`、パネルに `role="tabpanel"` と
   `aria-labelledby` を付け、開いていないパネルは `hidden` にする。フォーカスは開いているタブにだけ止まる。
-- ←→ で前後のタブ（端では反対の端）、Home・End で最初と最後のタブへ移り、移ったタブを開く。
+- ←→ で前後のタブ（端では反対の端）、Home・End で最初と最後のタブへ移り、移ったタブを開く（Alt などの修飾キーが付いていれば、ブラウザに任せる）。
 - 狭い画面（600px 以下）で「縦に積む」タブは、タブにせず、見出しのボタン（`aria-expanded`）で切り替えるアコーディオンにする。
   開くのは 1 つだけで、開いているパネルの見出しは閉じられないので `aria-disabled="true"` を付ける（WAI-ARIA の accordion のやり方）。
   幅が変わって境目をまたぐと、開いているものを保ったまま、タブとアコーディオンを切り替える。
+  `innerHTML` で描き直して同じタブがまた足されたときも、開いていたパネルを開く（パネルの id で見分ける）。
 - タブとして見せている間は `tajushin-tabs--tabbed`、付け終えたら `tajushin-tabs--ready` が付く。
 
 ### その場での編集
