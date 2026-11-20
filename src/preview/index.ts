@@ -139,7 +139,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   let parents = new Map<string, string>();
   /**
    * 編集中だけの見え方（RenderContext.view）。親のキー → その親の子のうち、最後に選んだ子のキー。選ぶたびに、選んだ Node の
-   * 祖先をたどって入れる（showPath）。タブは、これで開くパネルを決める（閉じたタブの中を選べば、そのタブが開く）。
+   * 祖先をたどって入れる（showPath）。元に戻す・やり直すで変わった Node の祖先も入れる（描画のメッセージの show）。
+   * タブは、これで開くパネルを決める（閉じたタブの中を選ぶか、元に戻すで中が変われば、そのタブが開く）。
    * 保存する内容ではないので、親には送らず、ここで持つ。描くたびに Renderer に渡すので、描き直しても保つ
    */
   const view = new Map<string, string>();
@@ -699,7 +700,9 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
           break;
         }
         selected = message.selected;
-        showPath(selected); // この後に描き直すので、変わったかは見ない
+        // この後に描き直すので、変わったかは見ない。元に戻す・やり直すで変わった Node は、選択より後に開く（そちらを見せる）
+        showPath(selected);
+        for (const key of message.show ?? []) showPath(key);
         if (editing) stopEditing(); // 描き直しもここで頼む
         else requestRender();
         break;

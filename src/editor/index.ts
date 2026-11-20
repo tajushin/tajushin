@@ -304,6 +304,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    * （選択の通知で頼むと、プレビューは描き直す前の位置で判断してしまう）
    */
   let renderMoved = false;
+  /** 次に送る描画で、プレビューに開いて見せてもらう Node（元に戻す・やり直すで変わったもの。閉じたタブの中でも見えるように） */
+  let renderShow = new Set<NodeId>();
   /** プレビューに送った画像の版（PendingAssets.version）。プレビューを読み込み直したら送り直す */
   let sentAssets = -1;
   function scheduleRender(echo = false): void {
@@ -328,10 +330,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         echo: renderEcho,
         animate: renderMoved,
         reveal: renderMoved,
+        show: renderShow.size > 0 ? [...renderShow] : undefined,
         assets: sendAssets ? assets.files() : undefined,
       });
       renderEcho = true;
       renderMoved = false;
+      renderShow = new Set();
       if (sendAssets) sentAssets = assets.version;
     });
   }
@@ -1398,7 +1402,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   // ───────────── イベント ─────────────
 
-  const unsubscribe = session.subscribe(() => {
+  const unsubscribe = session.subscribe(({ changed, cause }) => {
+    // 元に戻す・やり直すは選択を変えないので、変わった Node をプレビューに開いてもらう（閉じたタブの中の変更も見えるように）
+    if (cause !== "apply") for (const id of changed) renderShow.add(id);
     scheduleRender(changeFrom === "preview");
     updateToolbar();
     // undo などで選択中の Node・ブロックを入れる場所が消えていたら選択を外す
