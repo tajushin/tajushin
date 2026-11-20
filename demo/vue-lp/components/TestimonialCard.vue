@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useTajushin, vueProps } from "tajushin/vue";
-import { testimonialCard } from "../definitions";
+import { testimonialCard } from "../../lp/definitions";
 
 // お客様の声のカード。公開ページでは、長い声を 4 行で切り、「続きを読む」で開く（部品が持つ状態。描き直しても保つ）。
 // 編集中は切らずに全部を出す（その場で編集できるように）

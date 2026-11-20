@@ -1,11 +1,12 @@
 import type { Json, Node, Registry } from "tajushin/core";
 import { disclosureOf, gridOf, textOf } from "../site/seed";
 
-// 保存された内容が無いときの、LP の初期内容。基本ブロック（見出し・本文・ボタン・グリッド・開閉）と、
-// Vue のカード（カードの並び・特長・料金・お客様の声）を混ぜて組む。料金のカードは基本ブロックのグリッドのマスに入れる
-// （HTML の描き方の中に Vue の部品を置ける例）。「タスク帳」はデモのための架空のサービス
+// 保存された内容が無いときの、LP の初期内容（Vue と React の LP で共通）。基本ブロック（見出し・本文・ボタン・グリッド・開閉）と、
+// フレームワークの部品のカード（カードの並び・特長・料金・お客様の声）を混ぜて組む。料金のカードは基本ブロックのグリッドのマスに入れる
+// （HTML の描き方の中にフレームワークの部品を置ける例）。「タスク帳」はデモのための架空のサービス
 
-export function createLpSeed(registry: Registry): Node {
+/** framework は、LP を作ったフレームワークの名前（"Vue 3" など。本文に書く） */
+export function createLpSeed(registry: Registry, framework: string): Node {
   const page = registry.createNode("lp:page");
   const node = (type: string, props: Record<string, Json> = {}): Node => registry.createNode(type, props);
   const text = (html: string): Node => textOf(registry, html);
@@ -15,7 +16,7 @@ export function createLpSeed(registry: Registry): Node {
     heading("チームのタスクを、<span class=\"lp-accent\">ひとつの帳面</span>に", "h1"),
     text(
       "<p>タスク帳は、チームのやることを 1 か所にまとめる、デモのための架空のサービスです。" +
-        "このページは Vue 3 で作った LP で、右上の「このページを編集」から内容をその場で変えられます。</p>",
+        `このページは ${framework} で作った LP で、右上の「このページを編集」から内容をその場で変えられます。</p>`,
     ),
     node("tajushin:button", { label: "14 日間 無料で試す", href: "#" }),
 
@@ -39,7 +40,7 @@ export function createLpSeed(registry: Registry): Node {
     ]),
 
     heading("料金プラン"),
-    text("<p>料金のカードは、基本ブロックのグリッドのマスに置いた Vue の部品です。</p>"),
+    text(`<p>料金のカードは、基本ブロックのグリッドのマスに置いた ${framework} の部品です。</p>`),
     gridOf(
       registry,
       3,

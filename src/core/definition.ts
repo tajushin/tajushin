@@ -307,6 +307,8 @@ export function defineType<const D extends Definition>(def: D): D {
   if (def.maxNesting !== undefined && !(Number.isInteger(def.maxNesting) && def.maxNesting >= 1)) {
     throw new Error(`${def.type}: maxNesting は 1 以上の整数にしてください`);
   }
+  // フレームワークの Adapter（tajushin/react など）が、部品に Slot の子を渡すのに使う名前
+  if (Object.hasOwn(def.props, "slots")) throw new Error(`${def.type}: props の名前に "slots" は使えません（部品に Slot の子を渡すのに使うため）`);
   for (const [key, spec] of Object.entries(def.props)) {
     if (spec.kind === "number" && !(spec.min <= spec.max && (spec.step ?? 1) > 0)) {
       throw new Error(`${def.type}.${key}: min・max・step が不正です`);

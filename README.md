@@ -29,8 +29,9 @@ npm run dev      # http://localhost:5173/
 ブロック（見出し・テキスト・リスト・画像・ボタン・区切り線・枠線・ディスクロージャー・タブ・グリッドなど）を
 追加・選択・編集・並べ替え・削除して保存できる。ブロックには、表示する端末と期間の条件（表示条件）も付けられる。ブロックは tajushin が用意する**基本ブロックセット**（`src/blocks/`）で、
 デモのサイトは、それを元にしたカスタムブロック（装飾見出し・お知らせ枠）と、テンプレートごとのブロックを足している。
-上のメニューの「Vue の LP」（`demo/vue-lp/`）は、Vue 3 で作った LP を `tajushin/vue` で編集するページで、
-Vue のカード（特長・料金・お客様の声）がパレットに出る。
+上のメニューの「Vue の LP」（`demo/vue-lp/`）と「React の LP」（`demo/react-lp/`）は、同じ LP を Vue 3 と React で作り、
+`tajushin/vue`・`tajushin/react` で編集するページで、フレームワークの部品のカード（特長・料金・お客様の声）がパレットに出る。
+Definition・初期の内容・CSS は 2 つで共通（`demo/lp/`）。
 テンプレートのページには、テンプレートごとに編集画面を開くボタンがある。
 ボタンはプレビューに何を使うかの違いで、どれでも同じページの内容（Root）を編集する。
 
@@ -47,7 +48,7 @@ Vue のカード（特長・料金・お客様の声）がパレットに出る�
 背景色（塗る高さは細線・太線・半分・全体）を付けられる。色は役割（サイトの色に合わせて変わる）・パレットの色・カラーピッカーで選ぶ。
 色のパネルは、選んでいる色をもう一度押すか、色と高さ以外の場所を押すと閉じる。
 書式の取り消し（Ctrl+\）で重要・斜体・大きさ・色・背景色を外せる（リンクは残る）。
-保存先はブラウザの localStorage（ページごとに別々）。右上の「初期の内容に戻す」で、すべてのページ（Vue の LP も）の内容と画像が消える。
+保存先はブラウザの localStorage（ページごとに別々）。右上の「初期の内容に戻す」で、すべてのページ（Vue・React の LP も）の内容と画像が消える。
 
 | コマンド | 内容 |
 |---|---|
@@ -55,7 +56,7 @@ Vue のカード（特長・料金・お客様の声）がパレットに出る�
 | `npm run check` | 型検査と単体テスト |
 | `npm run typecheck` | 型検査。Core が DOM に依存していないことも `tsconfig.core.json` で検査する。Vue の LP の `.vue` は vue-tsc（`tools/vue-tsc/`）で検査する |
 | `npm test` | 単体テスト（Vitest） |
-| `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを import map で読むバンドラ無しのデモを作る（ドキュメントも `dist/docs/` に入る）。Vue の LP は Vite でバンドルして `dist/vue-lp/` に出す |
+| `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを import map で読むバンドラ無しのデモを作る（ドキュメントも `dist/docs/` に入る）。Vue・React の LP は Vite でバンドルして `dist/vue-lp/`・`dist/react-lp/` に出す |
 | `npm run build:lib` | 配布物（`dist/tajushin/`）だけを作る。バンドラを使わないサイトが `<script type="module">` と import map で読む、役割ごとの 4 つの ES モジュール（runtime・client・editor・richtext）と CSS、型（`types/`） |
 | `npm run preview` | `npm run build` で作った `dist/` を http://localhost:4173/ で配信する |
 | `npm run docs:dev` | 使い方のドキュメント（VitePress）の開発サーバ |
@@ -91,6 +92,7 @@ src/            tajushin 本体（"tajushin/<名前>" で import する）
   richtext/     リッチテキストと文字列を ProseMirror でその場で編集する Part 編集 UI
   storage/      Storage・AssetDriver（画像の保存先）の契約と localStorage 版
   vue/          "tajushin/vue" Vue 3 の Adapter（Vue の部品で描く Renderer。基本ブロックの HTML の描き方を混ぜて描ける）
+  react/        "tajushin/react" React（19.3 以上）の Adapter。Node の範囲は Fragment ref で Preview Agent に知らせる
   blocks/       基本ブロックセット。1 ブロック 1 フォルダ（definition.ts・html.ts・CSS・client.ts）
     index.ts    "tajushin/blocks"        Definition（描き方・DOM に依存しない）
     html.ts     "tajushin/blocks/html"   HTML の描き方（区画を上書きして派生のブロックを作れる）
@@ -103,7 +105,7 @@ scripts/package-types-check.ts  配布物の型の検査。配布物だけを置
 tsconfig.types.json  配布物の型（dist/tajushin/types/）を書き出す設定
 scripts/package-layout.ts  配布物のファイル（ビルドする順）と、そこに入る入口・読んでよいファイル
 scripts/build-demo.ts  デモを、配布物を import map で読むバンドラ無しの静的サイトにして dist/ に出す
-scripts/build-vue-lp.ts  Vue の LP（demo/vue-lp/）を Vite でバンドルして dist/vue-lp/ に出す
+scripts/build-lp.ts  Vue・React の LP（demo/vue-lp/・demo/react-lp/）を Vite でバンドルして dist/ に出す
 tools/vue-tsc/  .vue の型検査（vue-tsc は TypeScript 7 では動かないので、TypeScript 6 と一緒にここに分けて入れる）
 demo/           「既存サイト」役のデモ
   index.html    サイトのトップ。どのページも ?tajushin=preview を付けるとプレビュー iframe として動く
@@ -116,7 +118,9 @@ demo/           「既存サイト」役のデモ
     preview-entry.ts  テンプレートの中で Preview Agent を起動する入口
     template-blocks.ts  テンプレートのブロック（テンプレートごとのカードと、お知らせのテンプレートが提供する「お知らせの帯」）
     media.ts    画像の保存先（IndexedDB に入れる AssetDriver）
+  lp/           Vue・React の LP が共通に使う Definition・初期の内容・CSS と、tajushin を後付けする部分（host.ts）
   vue-lp/       Vue 3 で作った LP。カード（特長・料金・お客様の声）とカードの並びは Vue の部品で、tajushin/vue で描く
+  react-lp/     同じ LP を React で作ったもの。tajushin/react で描く
   public/media-sw.js  IndexedDB の画像を /media/ の URL で返す Service Worker（サーバの代わり）
   public/docs/  docs/ をビルドした HTML。git の管理外で、npm run dev・build・docs:build が作る
 ```
@@ -173,7 +177,7 @@ HTML で渡すテンプレート（`srcdoc`）は常に管理画面と同じオ�
   公開ページは静的な HTML のままで、PHP の `include` などで読み込む。レンタルサーバで静的なサイトを運用している現場に向けた例。
   編集できる人の絞り方（パスワード・CSRF の対策）と、書き込める先の限り方も例の中で見せる。
 - **フレームワークとの連携** … アダプタを用意し、サイトの既存のコンポーネントをブロックの描き方に使えるようにする。
-  Vue 3 の Adapter（`tajushin/vue`）はできた（配布物にはまだ入れていない）。次は React と Svelte。
+  Vue 3 と React の Adapter（`tajushin/vue`・`tajushin/react`）はできた（配布物にはまだ入れていない）。次は Svelte。
   フレームワークに依らない部分（Preview Agent のクライアントでの描画・props の検査・属性の補助・穴を開けて描く HTML の部分）は
   共通にしてある。基本ブロックセットは、HTML の文字列で描く版をフレームワークの木に組み直して使う。
 - **htmx で断片を読み込む例（先の予定）** … edit.php が書き出した断片を、静的な HTML のページから htmx（`hx-get`）で読み込む。

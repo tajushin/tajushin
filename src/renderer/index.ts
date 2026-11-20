@@ -134,8 +134,23 @@ export interface RenderHandle {
    * フレームワークで描くなら、文字列で描く（フレームワークが入れる要素は、文書に入れる前に無害化できないため）
    */
   framework(type: TypeName): boolean;
+  /**
+   * マーカー（コメント）を出せない Renderer（React）が実装する。Node のキー → 描いた位置。Preview Agent は反映した後と、
+   * DOM が変わったときに呼び、これがあればマーカーの代わりに使う（CORE_DESIGN.md 9.3）
+   */
+  locate?(): ReadonlyMap<string, NodeLocation>;
   /** 描いたものを片付ける（container の中身を空にする） */
   destroy(): void;
+}
+
+/** Node が描いた位置（RenderHandle.locate） */
+export interface NodeLocation {
+  /** node が、この Node が描いたものの中にあるか（ヒットテスト） */
+  contains(node: globalThis.Node): boolean;
+  /** 描いたものの矩形（要素の無い、文字だけの Node も含む）。何も描いていなければ空 */
+  rects(): readonly DOMRect[];
+  /** 描いた最上位の要素（並べ替えのアニメーションで動かす） */
+  elements(): readonly Element[];
 }
 
 /** HTML の描き方の Renderer。フレームワークの Adapter が、HTML の描き方の型を混ぜて描くための renderPart を持つ */

@@ -5,7 +5,7 @@ import FeatureCard from "./components/FeatureCard.vue";
 import LpPage from "./components/LpPage.vue";
 import PricingCard from "./components/PricingCard.vue";
 import TestimonialCard from "./components/TestimonialCard.vue";
-import { cardGrid, featureCard, lpPage, pricingCard, testimonialCard } from "./definitions";
+import { cardGrid, featureCard, lpPage, pricingCard, testimonialCard } from "../lp/definitions";
 
 // LP の Renderer。公開ページ（renderer.Content）とプレビュー（Preview Agent が renderer.mount で描く）で同じものを使う。
 // ページとカードは Vue の部品で、見出し・本文・ボタン・グリッドなどは基本ブロックセットの HTML の描き方で描く

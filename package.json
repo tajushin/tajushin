@@ -6,7 +6,7 @@
   "scripts": {
     "predev": "npm run docs:build",
     "dev": "vite",
-    "build": "npm run docs:build && npm run build:lib && node scripts/build-demo.ts && node scripts/build-vue-lp.ts && node scripts/build-quick-start.ts",
+    "build": "npm run docs:build && npm run build:lib && node scripts/build-demo.ts && node scripts/build-lp.ts && node scripts/build-quick-start.ts",
     "build:lib": "node scripts/build-lib.ts",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.core.json && node tools/vue-tsc/check.mjs",
@@ -18,8 +18,12 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-vue": "^6.0.11",
     "lightningcss": "^1.33.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
     "vitepress": "^1.6.4",

@@ -1,8 +1,8 @@
 import { Registry, defineType, type BlockSet } from "tajushin/core";
 import { basicBlocks, commonMarginProps, marginProps } from "tajushin/blocks";
 
-// Vue で作った LP（demo/vue-lp/）の Definition。Definition には描き方の都合を入れない
-// （同じ Definition を、React・Svelte の部品でも描けるように）。描き方は components/ の Vue の部品と renderer.ts
+// LP（タスク帳）の Definition。Vue の LP（demo/vue-lp/）と React の LP（demo/react-lp/）が共通に使う。
+// Definition には描き方の都合を入れない。描き方は、それぞれの components/ の部品と renderer.ts
 
 /** LP のページ（ルート）。全ブロック共通の余白を持ち、本文に "block" グループの型を置ける */
 export const lpPage = defineType({
@@ -107,7 +107,7 @@ export const testimonialCard = defineType({
 /** パレットで、基本ブロックセットより上に出すブロックセット */
 export const lpBlockSet: BlockSet = {
   name: "lp:cards",
-  label: "LP のカード（Vue）",
+  label: "LP のカード",
   blocks: [cardGrid, featureCard, pricingCard, testimonialCard],
 };
 

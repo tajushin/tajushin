@@ -462,8 +462,13 @@ interface Renderer {
 interface RenderHandle {
   prepare(tree: ResolvedNode, ctx: RenderContext): Promise<() => void | Promise<void>>;  // 準備（非同期）→ 返した関数で DOM に反映
   framework(type: TypeName): boolean;   // HTML の描き方を使わずにフレームワークで描く型か
+  locate?(): ReadonlyMap<string, NodeLocation>;   // マーカーを出せない Renderer（React）が、Node ごとの描いた位置を知らせる（9.3）
   destroy(): void;
-  // locate?(key: string): DomRange | null;  マーカーを出せない場合の代わり（9.3。React で足す）
+}
+interface NodeLocation {
+  contains(node: Node): boolean;   // ヒットテスト
+  rects(): readonly DOMRect[];     // 枠
+  elements(): readonly Element[];  // 並べ替えのアニメーションで動かす最上位の要素
 }
 interface RenderContext {
   mode: "publish" | "edit";
@@ -498,8 +503,9 @@ React・Svelte の Adapter でも使う部分は、フレームワークに依�
 | 基本ブロックとの混在 | `HtmlRenderer.renderPart`。フレームワークで描く子孫の位置に穴（コメント。描くたびに変わる印付き）を開けて HTML を描く。クライアントでは `parseHtmlPart` で解析して `inert` を通し、フレームワークの要素に組み直して穴に部品を描く。SSR では穴で区切った文字列の間に部品を描く |
 | 型 | `PropsOf<Definition>`（`tajushin/core`） |
 
-フレームワークごとに違うのは、マーカーの出し方（Vue はコメントの VNode。React は 9.3.1）と、解析した HTML を組み直す先
-（Vue は VNode。React は要素。Svelte は穴の位置に `mount(部品, { anchor })`）。
+フレームワークごとに違うのは、マーカーの出し方（Vue はコメントの VNode。React は Fragment ref と `locate`。9.3.1）と、
+解析した HTML を組み直す先（Vue は VNode で、属性は `^` を付けて属性のまま。React は要素で、属性は ref で `setAttribute`。
+Svelte は穴の位置に `mount(部品, { anchor })` の見込み）。
 
 ### 9.3 編集モードのマーカー
 
@@ -515,21 +521,30 @@ Overlay は「どの DOM 範囲がどの Node か」を知る必要がある。
 - コメントは要素ではないので、`:first-child`・`nth-child`・`+` などのセレクタに影響しない。
   ラッパー要素なしで複数ルートを囲める。
 - Preview Agent がマーカーを走査し、範囲内の要素の矩形を合わせて Overlay の領域を得る。
-- マーカーを出せない Renderer は、代わりに `RenderHandle.locate(key)` を実装し、Node の最上位の DOM ノードを返す。
-  Agent はマーカーがあればマーカー、なければ `locate` を使う。
+- マーカーを出せない Renderer は、代わりに `RenderHandle.locate()` を実装し、Node ごとの描いた位置（`NodeLocation`）を返す。
+  Agent は、`locate` があればそれを、無ければマーカーを使う。Agent の枠・ヒットテスト・ブロックの間・並べ替えは、
+  どちらから作っても同じ「Node の範囲」だけを見る。入れ子の深さは木から求める（外側と内側の Node が同じ要素を持ちうるため）。
 - Vue の Adapter は、コメントの VNode でマーカーを出す（クライアントでも SSR でもコメントになり、並べ替えでは部品と一緒に動く）。
 
 #### 9.3.1 React Adapter
 
-React はコメントを出せないため、`locate` で対応する。
+React はコメントを出せないため、`locate` で対応する（`tajushin/react`）。
 **React 19.3 以上を対象とし、Fragment ref を使う。**
 
 ```tsx
-// 編集モードの Adapter が各 Node を包む（<>…</> では ref を付けられない）
-<Fragment key={node.key} ref={(f) => agent.register(node.key, f)}>
-  <Component {...props} />
+// 編集モードの Adapter が各 Node を包む（<>…</> では ref を付けられない）。ref で Fragment を Node のキーで覚える
+<Fragment ref={(f) => fragments.set(node.key, f)}>
+  <Component {...props} slots={slots} />
 </Fragment>
 ```
+
+実装では、`locate()` が呼ばれたら container の中の要素の `reactFragments` を 1 回たどり、Fragment ごとの最上位の要素を集める。
+枠は `getClientRects()`、ヒットテストは最上位の要素が含むか（要素の無い、文字だけの Node は Fragment の `compareDocumentPosition`）で決める。
+基本ブロック（HTML の描き方の部分）は、解析して React の要素に組み直すときに、マーカーの対を Fragment ref に置き換える。
+SSR はマーカーを出せないので、仮の要素（`tj-mark`）を描き、描いた後にコメントへ置き換える。
+
+試作で、複数の要素を返す部品・入れ子（入れ物の部品がスロットの中身だけを返すとき、外側と内側の Fragment が同じ要素を持つ）・
+`null`・文字だけ・Portal・並べ替え（Fragment の要素は作り直さずに移る）で、範囲が取れることを確かめた。Suspense は確かめていない。
 
 Fragment ref は React 19.3.0（2026-09-09）で安定版に入った
 （CHANGELOG の「Add Refs to `<Fragment />`」。react-dom 19.3.1 の配布物に `FragmentInstance` の実装があることも確認した）。
@@ -1183,8 +1198,7 @@ L2 に進むときは、Session の検査と適用を分ける。
 
 優先度の高い順。
 
-1. **React Adapter の `locate`**（9.3.1）: Fragment ref で、複数ルート・入れ子・Portal・Suspense を含む Node の
-   Overlay が正しく出るかを試作で確かめる。19.3 より前の React に対応するかを決める。
+1. **React Adapter の残り**（9.3.1）: Fragment ref の範囲は、Suspense の中では確かめていない。19.3 より前の React に対応するかを決める。
 2. **別オリジンのプレビューの実地検証**: 既存サイトの Script・CSS・Cookie がプレビューのオリジンで動くか。
    また、オリジンをどう用意するか（サブドメイン、開発時の扱い）。同じオリジンでの運用（10.2）と同じ実装で動くか。
 3. **Definition のスキーマ記法**: `t.*` の最終形と、TS の型推論。Standard Schema 等の既存仕様に合わせるか。

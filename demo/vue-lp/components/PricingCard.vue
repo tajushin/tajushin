@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { isEmpty } from "tajushin/blocks/html";
 import { useTajushin, vueProps } from "tajushin/vue";
-import { pricingCard } from "../definitions";
+import { pricingCard } from "../../lp/definitions";
 
 // 料金カード。含まれるものは箇条書き（html-list。値は li の並びで、ul がその場で編集する要素）
 const props = defineProps(vueProps(pricingCard));

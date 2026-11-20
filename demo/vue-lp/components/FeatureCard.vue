@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useTajushin, vueProps } from "tajushin/vue";
-import { featureCard } from "../definitions";
+import { featureCard } from "../../lp/definitions";
 import FeatureIcon from "./FeatureIcon.vue";
 
 // 特長カード。見出しと説明は、プレビューの中でその場で編集できる（tj.editable の属性を付けた要素）
