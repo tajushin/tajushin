@@ -1,4 +1,7 @@
-/* ボタン。見た目（variant）ごとに tajushin-button__link--{値}、配置（align）ごとに tajushin-button--{値} が付く */
+/*
+ * ボタン。見た目（variant）ごとに tajushin-button__link--{値}、配置（align）ごとに tajushin-button--{値} が付く。
+ * 配置の「指定なし」（tajushin-button--auto）には規則を置かない（周りの文字寄せに従う）
+ */
 .tajushin-button--left {
   text-align: left;
 }

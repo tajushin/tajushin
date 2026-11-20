@@ -10,7 +10,7 @@ export interface ButtonRegions extends CommonRegions {
 }
 
 /**
- *   <p class="tajushin-button tajushin-button--left"><a class="tajushin-button__link tajushin-button__link--primary" href="…">
+ *   <p class="tajushin-button tajushin-button--auto"><a class="tajushin-button__link tajushin-button__link--primary" href="…">
  *     <span class="tajushin-button__label">…</span></a></p>
  * 見た目（variant）の値が、そのまま tajushin-button__link--{値} のクラスに、配置（align）の値が tajushin-button--{値} のクラスになる
  */

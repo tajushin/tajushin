@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Registry, Session, defineType, extendType, resolve, type Node } from "../core/index";
 import { createHtmlRenderer, html, type RenderContext } from "../renderer/index";
 import * as frameFolder from "tajushin/blocks/frame";
-import { basicBlocks, commonMarginProps, frame, grid, gridCell, heading, list, tabs, text } from "./index";
+import { basicBlocks, button, commonMarginProps, frame, grid, gridCell, heading, list, tabs, text } from "./index";
 import {
   addAttributes,
   basicBlockComponents,
@@ -98,6 +98,16 @@ describe("基本ブロックセット", () => {
     const wide = extendType(grid, { type: "t:wide-grid", props: { columns: { ...grid.props.columns, max: 6 } } });
     const reg = new Registry([...basicBlocks, wide]);
     expect(reg.createNode(wide.type, { columns: 6, rows: 10 }).slots!.cells).toHaveLength(60);
+  });
+
+  it("ボタンの配置は既定で「指定なし」にし、配置を足す前のデータ（align が無い）も同じに描く（周りの文字寄せに従う）", async () => {
+    const created = registry.createNode(button.type);
+    expect(created.props.align).toBe("auto");
+    const old = registry.createNode(button.type);
+    delete old.props.align;
+    for (const node of [created, old]) {
+      expect(await renderPage([node], publish)).toContain('<p class="tajushin-button tajushin-button--auto tajushin-block">');
+    }
   });
 
   it("ブロックのフォルダから、Definition と描き方を読み込める", () => {

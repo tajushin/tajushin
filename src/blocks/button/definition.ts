@@ -21,8 +21,9 @@ export const button = defineType({
       ],
       default: "primary",
     },
-    // 本文の幅の中で、ボタンをどちらに寄せるか。値は tajushin-button--{値} のクラスになる
-    align: alignProp(),
+    // 本文の幅の中で、ボタンをどちらに寄せるか。値は tajushin-button--{値} のクラスになる。
+    // 既定の「指定なし」（auto）は周りの文字寄せに従う（配置を足す前のボタンと同じ見た目）
+    align: alignProp({ auto: true }),
     ...marginProps(),
   },
   slots: {},

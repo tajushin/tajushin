@@ -2,17 +2,21 @@ import type { EnumProp, Json } from "../../core/index";
 
 // いくつかの基本ブロックで同じ選択肢を使う props（Definition 用。描き方・DOM に依存しない）
 
-/** 配置（左・中央・右）。本文の幅の中で、どちらに寄せるか。画像・ボタンが使う */
-export function alignProp(): EnumProp {
+/**
+ * 配置（左・中央・右）。本文の幅の中で、どちらに寄せるか。画像・ボタンが使う。
+ * auto を付けると、選択肢の先頭に「指定なし」（値は "auto"。寄せ方を決めず、周りに従う）を足して既定にする
+ */
+export function alignProp({ auto = false }: { auto?: boolean } = {}): EnumProp {
   return {
     kind: "enum",
     label: "配置",
     options: [
+      ...(auto ? [{ value: "auto", label: "指定なし" }] : []),
       { value: "left", label: "左" },
       { value: "center", label: "中央" },
       { value: "right", label: "右" },
     ],
-    default: "left",
+    default: auto ? "auto" : "left",
   };
 }
 
