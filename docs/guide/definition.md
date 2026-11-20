@@ -75,6 +75,8 @@ const freeHtml = defineType({
 
 ## props の種類
 
+props の名前に `slots`・`key`・`ref`・`class`・`style`（と、Vue が自分で扱う `ref_for`・`ref_key`・`onVnode` で始まる名前）は使えない（Vue・React の部品に渡すときに、ほかの意味で使うため。`defineType` が例外を投げる）。
+
 | `kind` | 値 | インスペクタ | その場での編集 |
 | --- | --- | --- | --- |
 | `string` | 文字列 | 1 行の入力欄（`multiline: true` で複数行） | `inline: true` のとき、装飾の無い文字として |

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useTajushin, vueProps } from "tajushin/vue";
+import { initialOf, isLongQuote, stars as starsOf } from "../../lp/cards";
 import { testimonialCard } from "../../lp/definitions";
 
 // お客様の声のカード。公開ページでは、長い声を 4 行で切り、「続きを読む」で開く（部品が持つ状態。描き直しても保つ）。
@@ -8,12 +9,10 @@ import { testimonialCard } from "../../lp/definitions";
 const props = defineProps(vueProps(testimonialCard));
 const tj = useTajushin();
 const expanded = ref(false);
-/** 声の文字数がこれを超えたら、公開ページで切る */
-const LONG = 70;
-const long = computed(() => props.quote.replace(/<[^>]*>/g, "").length > LONG);
+const long = computed(() => isLongQuote(props.quote));
 const clamped = computed(() => tj.mode === "publish" && long.value && !expanded.value);
-const initial = computed(() => props.name.trim().slice(0, 1) || "?");
-const stars = computed(() => "★".repeat(props.rating) + "☆".repeat(5 - props.rating));
+const initial = computed(() => initialOf(props.name));
+const stars = computed(() => starsOf(props.rating));
 </script>
 
 <template>

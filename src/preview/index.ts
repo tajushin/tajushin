@@ -2,6 +2,7 @@ import type { ResolvedNode } from "../core/index";
 import {
   EDITABLE_ATTRIBUTE,
   FRAME_ATTRIBUTE,
+  markerOf,
   urlScheme,
   type NodeLocation,
   type RenderContext,
@@ -69,18 +70,23 @@ interface MarkerRange {
   key: string;
   start: Comment;
   end: Comment;
-  /** 入れ子の深さ。0 がルート */
+  /** マーカーの入れ子の深さ。0 がルート */
   depth: number;
 }
 
 /**
  * Node の範囲（描いたもの）。マーカーの対（HTML の Renderer・Vue）か、Renderer が知らせた位置（RenderHandle.locate。
- * コメントを出せない React）から作る。Agent の枠・ヒットテスト・ブロックの間・並べ替えは、これだけを見る
+ * コメントを出せない React）から作る（nodeRange）。Agent の枠・ヒットテスト・ブロックの間・並べ替えは、これだけを見る
  */
-interface NodeRange extends NodeLocation {
+interface NodeRange {
   key: string;
   /** 入れ子の深さ。0 がルート */
   depth: number;
+  contains(node: globalThis.Node): boolean;
+  /** 枠の矩形。何も描いていなければ null */
+  rect(): DOMRect | null;
+  /** 並べ替えのアニメーションで動かす要素 */
+  elements(): Element[];
 }
 
 /** ブロックの間を、それを示す線から上下に何 px まで拾うか */
@@ -214,7 +220,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   }
 
   async function render(): Promise<void> {
-    if (!tree || editing) return;
+    if (!tree || editing || destroyed) return;
     const seq = ++renderSeq;
     rendering = true;
     try {
@@ -265,7 +271,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         };
       }
       // 後から来た描画（Renderer の差し替え・Agent の片付けも、描画の番号を進める）と、その場での編集を優先する
-      if (seq !== renderSeq || editing || destroyed) return;
+      if (seq !== renderSeq || editing) return;
       viewShown = shown;
       const before = positionsToAnimate();
       ranges = await commit();
@@ -357,10 +363,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   function rectOf(key: string | null): DOMRect | null {
     const range = key === null ? undefined : ranges.get(key);
     if (!range || range.depth === 0) return null; // ルート（ページ全体）は枠を出さない
-    // 描き方が枠の要素を決めていれば、それを使う（離れた箱をまとめると広すぎるとき。タブのパネルなど）
-    const frame = frames.get(range.key);
-    if (frame) return frame.getBoundingClientRect();
-    return unionRect(range.rects());
+    return range.rect();
   }
 
   /**
@@ -369,8 +372,31 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
    */
   function findRanges(scanned?: Map<string, MarkerRange> | null): Map<string, NodeRange> {
     const located = handle?.locate?.();
-    if (!located) return markerRanges(scanned ?? scanMarkers(container));
-    return new Map([...located].map(([key, location]) => [key, { key, depth: depthOf(key), ...bind(location) }]));
+    // マーカーの深さは、描いた DOM の入れ子から（描き直しが遅れている間も、今の DOM と合う）。Renderer が知らせた位置は、木から求める
+    // （React では外側と内側の Node が同じ要素を持ちうるので、DOM からは決まらない）
+    if (!located) return new Map([...(scanned ?? scanMarkers(container))].map(([key, m]) => [key, nodeRange(key, markerLocation(m), m.depth)]));
+    return new Map([...located].map(([key, location]) => [key, nodeRange(key, location, depthOf(key))]));
+  }
+
+  /**
+   * 位置から Node の範囲を作る。箱を持たない display: contents の要素は子に展開して測る。
+   * 描き方が枠の要素を決めていれば（離れた箱をまとめると広すぎるとき。タブの開いたパネルなど）、それを枠にし、それを動かす
+   */
+  function nodeRange(key: string, location: NodeLocation, depth: number): NodeRange {
+    return {
+      key,
+      depth,
+      contains: (node) => location.contains(node),
+      rect: () => {
+        const frame = frames.get(key);
+        if (frame) return frame.getBoundingClientRect();
+        return unionRect([...location.rects(), ...boxes(location.elements()).map((el) => el.getBoundingClientRect())]);
+      },
+      elements: () => {
+        const frame = frames.get(key);
+        return frame ? [frame] : boxes(location.elements());
+      },
+    };
   }
 
   /** 木の中の深さ（ルートが 0） */
@@ -418,7 +444,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     }
     const animations = outer.flatMap(({ range, dx, dy }) =>
       // 枠の要素を決めた Node（タブのパネル。入れ物は display: contents で動かせない）は、枠の要素を動かす
-      (frames.has(range.key) ? [frames.get(range.key)!] : range.elements()).map((el) =>
+      range.elements().map((el) =>
         el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }], {
           duration: MOVE_DURATION,
           easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
@@ -1015,33 +1041,23 @@ function prefersReducedMotion(): boolean {
   return matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** マーカーの対を、Node の範囲にする */
-function markerRanges(markers: Map<string, MarkerRange>): Map<string, NodeRange> {
-  const out = new Map<string, NodeRange>();
-  for (const [key, marker] of markers) {
-    out.set(key, {
-      key,
-      depth: marker.depth,
-      contains: (node) => inRange(marker, node),
-      rects: () => {
-        const r = document.createRange();
-        r.setStartAfter(marker.start);
-        r.setEndBefore(marker.end);
-        return [r.getBoundingClientRect()];
-      },
-      elements: () => elementsIn(marker),
-    });
-  }
-  return out;
+/** マーカーの対が示す位置 */
+function markerLocation(marker: MarkerRange): NodeLocation {
+  return {
+    contains: (node) => inRange(marker, node),
+    rects: () => {
+      const r = document.createRange();
+      r.setStartAfter(marker.start);
+      r.setEndBefore(marker.end);
+      return [r.getBoundingClientRect()];
+    },
+    elements: () => elementsIn(marker),
+  };
 }
 
-/** 位置の関数を、元のオブジェクトに結んで写す（Renderer の位置がクラスのメソッドでも呼べるように） */
-function bind(location: NodeLocation): NodeLocation {
-  return {
-    contains: (node) => location.contains(node),
-    rects: () => location.rects(),
-    elements: () => location.elements(),
-  };
+/** 箱を持たない display: contents の要素を、子の要素に展開する（Range も getClientRects も、その要素の箱を数えない） */
+function boxes(elements: readonly Element[]): Element[] {
+  return elements.flatMap((el) => (getComputedStyle(el).display === "contents" ? boxes([...el.children]) : [el]));
 }
 
 /** 矩形を合わせた矩形。無ければ null */
@@ -1076,11 +1092,11 @@ export function scanMarkers(root: globalThis.Node): Map<string, MarkerRange> {
   const stack: { key: string; start: Comment; depth: number }[] = [];
   const found = new Map<string, MarkerRange>();
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const data = (node as Comment).data;
-    if (data.startsWith("tj:")) {
-      stack.push({ key: data.slice(3), start: node as Comment, depth: stack.length });
-    } else if (data.startsWith("/tj:")) {
-      const key = data.slice(4);
+    const marker = markerOf((node as Comment).data);
+    if (marker && !marker.end) {
+      stack.push({ key: marker.key, start: node as Comment, depth: stack.length });
+    } else if (marker) {
+      const key = marker.key;
       const open = stack.pop();
       if (!open || open.key !== key) {
         console.warn(`[tajushin] マーカーの対応が崩れています: ${key}`);

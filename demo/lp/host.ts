@@ -5,7 +5,7 @@ import type { PreviewAgent } from "tajushin/preview";
 import type { Renderer } from "tajushin/renderer";
 import { createLocalStorageAdapter, loadOrCreate } from "tajushin/storage";
 import { createMediaDriver, startMediaServer } from "../site/media";
-import { resetDemo } from "../site/reset";
+import { DEMO_STORAGE_PREFIX, resetDemo } from "../site/reset";
 import { lpBlockSet, registry } from "./definitions";
 import { createLpSeed } from "./seed";
 
@@ -32,7 +32,7 @@ export interface LpHost {
 
 /** rootId は、この LP の内容を保存する単位（Root）。framework は初期の内容の本文に書く名前 */
 export function createLpHost(rootId: string, framework: string): LpHost {
-  const storage = createLocalStorageAdapter({ prefix: "tajushin-demo:" });
+  const storage = createLocalStorageAdapter({ prefix: DEMO_STORAGE_PREFIX });
   /** 端末の見分け方（基本ブロックセットの CSS と同じ 600px を境にする） */
   const spQuery = matchMedia("(max-width: 600px)");
   let show: ((tree: ResolvedNode) => void) | null = null;
@@ -96,16 +96,7 @@ export function createLpHost(rootId: string, framework: string): LpHost {
       }
     },
     async reset() {
-      const { confirmDialog } = await import("tajushin/editor");
-      const ok = await confirmDialog({
-        title: "初期の内容に戻しますか？",
-        message: "デモのすべてのページ（この LP も）について、保存した内容と画像を消して、初期の内容に戻します。この操作は取り消せません。",
-        confirmLabel: "初期の内容に戻す",
-        danger: true,
-      });
-      if (!ok) return;
-      await resetDemo(storage);
-      await renderPage();
+      if (await resetDemo()) await renderPage();
     },
   };
 }

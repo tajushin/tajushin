@@ -36,7 +36,8 @@ export function App({ tree, preview, onEdit, onReset }: { tree: ResolvedNode | n
         )}
       </header>
       <main className="lp-content">
-        {preview ? <div className="lp-root" /> : <div className="lp-root">{tree && <renderer.Content tree={tree} />}</div>}
+        {/* プレビューでは中身を描かない（Agent が置く React のルートが持つ） */}
+        <div className="lp-root">{!preview && tree && <renderer.Content tree={tree} />}</div>
       </main>
       <footer className="lp-footer">
         <p>タスク帳（tajushin のデモのための架空のサービス）。この LP は React の部品と、tajushin の基本ブロックで描いています。</p>

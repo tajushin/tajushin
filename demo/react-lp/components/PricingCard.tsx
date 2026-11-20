@@ -1,9 +1,8 @@
 import { isEmpty } from "tajushin/blocks/html";
 import { useTajushin, type ReactBlockProps } from "tajushin/react";
+import { PERIODS } from "../../lp/cards";
 import type { pricingCard } from "../../lp/definitions";
 import { classes } from "./classes";
-
-const PERIODS = { month: "/ 月", year: "/ 年", once: "（買い切り）" } as const;
 
 /** 料金カード。含まれるものは箇条書き（html-list。値は li の並びで、ul がその場で編集する要素） */
 export function PricingCard({ plan, price, period, features, ctaLabel, ctaUrl, featured }: ReactBlockProps<typeof pricingCard>) {

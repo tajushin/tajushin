@@ -6,7 +6,7 @@ import { createLocalStorageAdapter, loadOrCreate } from "tajushin/storage";
 import { basicBlockSet } from "tajushin/blocks";
 import { registry, siteBlockSet } from "./definitions";
 import { createMediaDriver, startMediaServer } from "./media";
-import { resetDemo } from "./reset";
+import { DEMO_STORAGE_PREFIX, resetDemo } from "./reset";
 import { renderer as initialRenderer } from "./renderer";
 import { addTemplateBlocks, createBlocksSeed, createHomeSeed, createLayoutsSeed } from "./seed";
 import { TEMPLATES, campaignHue } from "./template-blocks";
@@ -31,7 +31,7 @@ const PAGES: Record<string, { seed: (registry: Registry) => Node; templateBlocks
   layouts: { seed: createLayoutsSeed, templateBlocks: true },
 };
 
-const storage = createLocalStorageAdapter({ prefix: "tajushin-demo:" });
+const storage = createLocalStorageAdapter({ prefix: DEMO_STORAGE_PREFIX });
 const content = document.querySelector<HTMLElement>("#content")!;
 const ROOT_ID = content.dataset.root ?? "";
 // 関数の中からも使うので、if で絞るのではなく式で undefined を外す（関数宣言の中には if の絞り込みが届かない）
@@ -209,17 +209,7 @@ if (isPreview) {
     button.addEventListener("click", () => void openEditor(button.dataset.preview as PreviewMode));
   }
   document.querySelector("#reset-demo")!.addEventListener("click", async () => {
-    // 確認は tajushin の確認のダイアログで行う（window.confirm() の代わり）
-    const { confirmDialog } = await import("tajushin/editor");
-    const reset = await confirmDialog({
-      title: "初期の内容に戻しますか？",
-      message: "すべてのページ（Vue の LP も）について、保存した内容と画像を消して、デモの初期の内容に戻します。この操作は取り消せません。",
-      confirmLabel: "初期の内容に戻す",
-      danger: true,
-    });
-    if (!reset) return;
-    await resetDemo(storage);
-    await renderPage();
+    if (await resetDemo()) await renderPage();
   });
   if (import.meta.hot) {
     import.meta.hot.accept("./renderer", (mod) => {

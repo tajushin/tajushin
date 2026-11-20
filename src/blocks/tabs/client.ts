@@ -11,6 +11,8 @@
 /** 狭い画面。基本ブロックセットの CSS と同じ 600px を境にする */
 const NARROW = "(max-width: 600px)";
 const TABS = ".tajushin-tabs";
+/** タブの組み立てに使う要素（partsOf がたどる）。この中の子が変わったら、タブにし直す */
+const STRUCTURE = ".tajushin-tabs, .tajushin-tabs__list, .tajushin-tabs__section, .tajushin-tabs__heading";
 
 interface TabsParts {
   el: HTMLElement;
@@ -210,7 +212,8 @@ export function enableTabs(root: HTMLElement): () => void {
       for (const added of record.addedNodes) {
         if (added instanceof Element) for (const el of tabsIn(added)) if (!isReady(el)) found.add(el);
       }
-      const host = target instanceof Element ? target.closest<HTMLElement>(TABS) : null;
+      // タブの組み立て（partsOf が見る入れ物・並び・見出し）の中の子が変わったタブ。パネルの中身だけの変化は拾わない
+      const host = target instanceof Element && target.matches(STRUCTURE) ? target.closest<HTMLElement>(TABS) : null;
       if (host && root.contains(host)) found.add(host);
     }
     for (const el of found) {

@@ -282,6 +282,17 @@ export function isFixedTemplateBlock(def: Definition): boolean {
 
 const TEMPLATE_NAME = /^[a-z][a-z0-9-]*$/;
 
+/**
+ * props に使えない名前。フレームワークの Adapter が部品に渡すときに、ほかの意味で使う（Slot の子を渡す slots、
+ * React・Vue が自分で扱う key・ref と、Vue の ref_for・ref_key・onVnode〜、余白の属性と混ざる class・style）
+ */
+const RESERVED_PROPS: ReadonlySet<string> = new Set(["slots", "key", "ref", "ref_for", "ref_key", "class", "style"]);
+
+/** props に使えない名前か（RESERVED_PROPS と、Vue が VNode の動きに使う onVnode〜） */
+function isReservedProp(name: string): boolean {
+  return RESERVED_PROPS.has(name) || name.startsWith("onVnode");
+}
+
 /** Definition を検査して返す。型推論のために const 型引数で受ける */
 export function defineType<const D extends Definition>(def: D): D {
   checkName(def.type, "型名");
@@ -307,8 +318,8 @@ export function defineType<const D extends Definition>(def: D): D {
   if (def.maxNesting !== undefined && !(Number.isInteger(def.maxNesting) && def.maxNesting >= 1)) {
     throw new Error(`${def.type}: maxNesting は 1 以上の整数にしてください`);
   }
-  // フレームワークの Adapter（tajushin/react など）が、部品に Slot の子を渡すのに使う名前
-  if (Object.hasOwn(def.props, "slots")) throw new Error(`${def.type}: props の名前に "slots" は使えません（部品に Slot の子を渡すのに使うため）`);
+  const reserved = Object.keys(def.props).find(isReservedProp);
+  if (reserved !== undefined) throw new Error(`${def.type}: props の名前に "${reserved}" は使えません（フレームワークの部品に渡すときに使う名前）`);
   for (const [key, spec] of Object.entries(def.props)) {
     if (spec.kind === "number" && !(spec.min <= spec.max && (spec.step ?? 1) > 0)) {
       throw new Error(`${def.type}.${key}: min・max・step が不正です`);

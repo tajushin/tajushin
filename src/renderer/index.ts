@@ -143,6 +143,72 @@ export interface RenderHandle {
   destroy(): void;
 }
 
+/**
+ * RenderHandle の寿命の扱いを、フレームワークの Adapter で共通にしたもの。最初の反映で container の中身を置き換えて mount し、
+ * 以降は update する。片付けた後の反映は何もしない（準備の間に片付けられたとき、片付けた container に描き直さないように）。
+ * まだ描いていなければ、片付けても container に触れない
+ */
+export function createRenderHandle<S>(
+  container: HTMLElement,
+  options: {
+    framework(type: TypeName): boolean;
+    /** 描く材料をそろえる（非同期） */
+    prepare(tree: ResolvedNode, ctx: RenderContext): Promise<S>;
+    /** 最初の反映（container は空にしてある） */
+    mount(state: S): void | Promise<void>;
+    /** 2 回目からの反映 */
+    update(state: S): void | Promise<void>;
+    /** 描いたものを片付ける（この後で container を空にする） */
+    unmount(): void;
+    locate?(): ReadonlyMap<string, NodeLocation>;
+  },
+): RenderHandle {
+  let mounted = false;
+  let destroyed = false;
+  return {
+    framework: options.framework,
+    async prepare(tree, ctx) {
+      const state = await options.prepare(tree, ctx);
+      return () => {
+        if (destroyed) return;
+        if (mounted) return options.update(state);
+        container.replaceChildren();
+        mounted = true;
+        return options.mount(state);
+      };
+    },
+    ...(options.locate ? { locate: options.locate } : {}),
+    destroy() {
+      destroyed = true;
+      if (!mounted) return;
+      mounted = false;
+      options.unmount();
+      container.replaceChildren();
+    },
+  };
+}
+
+/**
+ * フレームワークの部品が useTajushin() で読む、描いている Node の情報（Adapter に共通の部分）。
+ * Adapter はこれにフレームワークの都合のもの（React の block など）を足す
+ */
+export interface FrameworkNodeInfo {
+  readonly mode: RenderContext["mode"];
+  readonly node: ResolvedNode;
+  /** 親の Node。ルートでは無い */
+  readonly parent: ResolvedNode | undefined;
+  /** 親の Slot の中の位置（0 から）。ルートでは無い */
+  readonly index: number | undefined;
+  /** Definition で検査した props（部品が受け取らないものも含む） */
+  readonly props: Readonly<Record<string, Json>>;
+  /** その場で編集できる要素に付ける属性。placeholder は、空のときに出す目印の文言 */
+  editable(prop: string, placeholder?: string): Record<string, string>;
+  /** Node の枠にする要素に付ける属性（描いたものが離れた箱に分かれるとき） */
+  frame(): Record<string, string>;
+  /** 編集中だけの見え方（子を 1 つだけ見せる部品が、見せる子のキーを読む）。initial は、まだ選んでいないときに見せる子のキー */
+  view(initial?: string): string | undefined;
+}
+
 /** Node が描いた位置（RenderHandle.locate） */
 export interface NodeLocation {
   /** node が、この Node が描いたものの中にあるか（ヒットテスト） */
@@ -210,6 +276,13 @@ export function markerEnd(key: string): string {
 /** マーカーのコメントの中身（<!-- と --> の間）。コメントを DOM やフレームワークの部品で作る Adapter が使う */
 export function markerText(key: string, end = false): string {
   return `${end ? "/" : ""}tj:${checkKey(key)}`;
+}
+
+/** コメントの中身がマーカーなら、その Node のキーと、終わりのマーカーか。マーカーでなければ null（markerText の逆） */
+export function markerOf(comment: string): { key: string; end: boolean } | null {
+  if (comment.startsWith("tj:")) return { key: comment.slice(3), end: false };
+  if (comment.startsWith("/tj:")) return { key: comment.slice(4), end: true };
+  return null;
 }
 
 function checkKey(key: string): string {
@@ -356,7 +429,7 @@ export function nodeFrameAttrs(ctx: RenderContext): Record<string, string> {
  */
 export function attributesHtml(attrs: Readonly<Record<string, string>>): string {
   return Object.entries(attrs)
-    .map(([name, value]) => (value === "" ? ` ${checkAttributeName(name)}` : ` ${checkAttributeName(name)}="${escapeHtml(value)}"`))
+    .map(([name, value]) => ` ${checkAttributeName(name)}${value === "" ? "" : `="${escapeHtml(value)}"`}`)
     .join("");
 }
 

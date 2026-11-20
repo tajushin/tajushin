@@ -40,7 +40,7 @@ export function FeatureCard({ title, body }: ReactBlockProps<typeof featureCard>
 - **props:** `ReactBlockProps<typeof Definition>` で、Definition の props と `slots` の型が付く（選択肢は値の合併型）。
   - Adapter は、Definition で検査し既定で埋めた値を渡す。
   - リッチテキストは形式の許可リストに、URL・画像は `safeUrl`・`safeImageUrl` に通してから渡すので、`dangerouslySetInnerHTML`・`href`・`src` にそのまま渡せる。
-- **Slot:** `slots` の prop で、Slot ごとの子を受け取る（`{slots.cards}`）。そのため `slots` は Definition の props の名前に使えない（`defineType` が例外を投げる）。
+- **Slot:** `slots` の prop で、Slot ごとの子を受け取る（`{slots.cards}`）。そのため `slots` は Definition の props の名前に使えない（`key`・`ref`・`class`・`style` も同じ。`defineType` が例外を投げる）。
 - **余白:** React には属性を一番外の要素へ引き継ぐ仕組みが無いので、一番外の要素に `tj.block`（`className` と `style`）を付ける。
   ページ（ルート）の共通の余白は、`styleObject(commonMarginStyle(props, page))` で style にする。
 - **`useTajushin()`:** `mode`・`node`・`parent`・`index`・`props`・`block`・`editable()`・`frame()`・`view()` を返す（Vue と同じ。`block` が足してある）。

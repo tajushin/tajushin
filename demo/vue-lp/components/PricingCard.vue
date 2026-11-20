@@ -2,12 +2,12 @@
 import { computed } from "vue";
 import { isEmpty } from "tajushin/blocks/html";
 import { useTajushin, vueProps } from "tajushin/vue";
+import { PERIODS } from "../../lp/cards";
 import { pricingCard } from "../../lp/definitions";
 
 // 料金カード。含まれるものは箇条書き（html-list。値は li の並びで、ul がその場で編集する要素）
 const props = defineProps(vueProps(pricingCard));
 const tj = useTajushin();
-const PERIODS = { month: "/ 月", year: "/ 年", once: "（買い切り）" } as const;
 const showFeatures = computed(() => tj.mode === "edit" || !isEmpty(props.features));
 </script>
 

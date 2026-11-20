@@ -19,9 +19,10 @@ import {
   type VNodeChild,
 } from "vue";
 import { blockAttributes } from "../blocks/html";
-import type { Definition, Json, PropValue, ResolvedNode, TypeName } from "../core/index";
+import type { Definition, PropValue, ResolvedNode, TypeName } from "../core/index";
 import {
   createHtmlRenderer,
+  createRenderHandle,
   editablePropAttrs,
   markerText,
   nodeFrameAttrs,
@@ -29,6 +30,7 @@ import {
   prepareFrameworkTree,
   viewState,
   type FrameworkNode,
+  type FrameworkNodeInfo,
   type FrameworkTree,
   type HtmlComponent,
   type HtmlPart,
@@ -57,7 +59,7 @@ export interface VueBlock<D extends Definition = Definition> {
 }
 
 /** Definition と Vue の部品を組にする。options.props は、部品に渡す props の名前（VueBlock.props） */
-export function vueBlock<D extends Definition>(definition: D, component: Component, options: { props?: readonly string[] } = {}): VueBlock<D> {
+export function vueBlock<D extends Definition>(definition: D, component: Component, options: Pick<VueBlock, "props"> = {}): VueBlock<D> {
   return { definition, component, ...options };
 }
 
@@ -82,23 +84,8 @@ export interface VueRenderer extends Renderer {
   Content: Component;
 }
 
-/** 描いている Node の情報。Vue の部品の中で useTajushin() で読む */
-export interface TajushinNode {
-  readonly mode: RenderContext["mode"];
-  readonly node: ResolvedNode;
-  /** 親の Node。ルートでは無い */
-  readonly parent: ResolvedNode | undefined;
-  /** 親の Slot の中の位置（0 から）。ルートでは無い */
-  readonly index: number | undefined;
-  /** Definition で検査した props（部品が宣言していないものも含む） */
-  readonly props: Readonly<Record<string, Json>>;
-  /** その場で編集できる要素に付ける属性（v-bind で付ける）。placeholder は、空のときに出す目印の文言 */
-  editable(prop: string, placeholder?: string): Record<string, string>;
-  /** Node の枠にする要素に付ける属性（描いたものが離れた箱に分かれるとき） */
-  frame(): Record<string, string>;
-  /** 編集中だけの見え方（子を 1 つだけ見せる部品が、見せる子のキーを読む）。initial は、まだ選んでいないときに見せる子のキー */
-  view(initial?: string): string | undefined;
-}
+/** 描いている Node の情報。Vue の部品の中で useTajushin() で読む（属性は v-bind で付ける） */
+export type TajushinNode = FrameworkNodeInfo;
 
 /** Vue の部品の props の宣言を、Definition から作る（defineProps(vueProps(def)) と書く。値は Adapter が検査してから渡す） */
 export function vueProps<D extends Definition>(def: D): VueProps<D> {
@@ -146,30 +133,32 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
     return { ...prepared, ctx, ssr };
   }
 
-  const child = (key: string): VNodeChild => h(NodeView, { key, nodeKey: key });
-  const rootOf = (state: State | null): VNodeChild => (state?.tree ? child(state.tree.key) : null);
+  /** key の Node を描く（今の木に無ければ何も描かない） */
+  const child = (state: State, key: string): VNodeChild => {
+    const entry = state.nodes.get(key);
+    return entry ? h(NodeView, { key, entry }) : null;
+  };
+  const rootOf = (state: State | null): VNodeChild => (state?.tree ? child(state, state.tree.key) : null);
 
   /** HTML の描き方で描いた部分を、Vue の VNode にする。穴の位置には、その Node を描く */
   function partVNodes(state: State, part: HtmlPart): VNodeChild[] {
-    if (state.ssr) return part.split().flatMap((piece) => (typeof piece !== "string" ? [child(piece.key)] : piece ? [createStaticVNode(piece, 0)] : []));
-    return toVNodes(parseHtmlPart(part, state.ctx).childNodes, part, child);
+    const hole = (key: string): VNodeChild => child(state, key);
+    if (state.ssr) return part.split().flatMap((piece) => (typeof piece !== "string" ? [hole(piece.key)] : piece ? [createStaticVNode(piece, 0)] : []));
+    return toVNodes(parseHtmlPart(part, state.ctx).childNodes, part, hole);
   }
 
-  /** Node 1 つ。Vue の部品で描く型なら部品を（編集モードではマーカーで囲んで）、ほかは HTML の部分を描く */
+  /**
+   * Node 1 つ。Vue の部品で描く型なら部品を（編集モードではマーカーで囲んで）、ほかは HTML の部分を描く。
+   * Node は親から props で受け取る（新しい木から消えた Node の部品も、片付け（onBeforeUnmount など）で最後の Node を読める）
+   */
   const NodeView = defineComponent({
     name: "TajushinNode",
-    props: { nodeKey: { type: String, required: true } },
+    props: { entry: { type: Object as PropType<FrameworkNode>, required: true } },
     setup(props) {
       const state = inject(STATE)!;
-      // 最後に見つかった Node と文脈。新しい木から消えた Node の部品が、片付け（onBeforeUnmount など）で読んでも落ちないように
-      let last = { entry: state.value!.nodes.get(props.nodeKey)!, ctx: state.value!.ctx };
-      const current = (): typeof last => {
-        const entry = state.value?.nodes.get(props.nodeKey);
-        if (entry) last = { entry, ctx: state.value!.ctx };
-        return last;
-      };
-      const at = (): FrameworkNode => current().entry;
-      const ctx = (): RenderContext => current().ctx;
+      // 親が子を使い回した（v-memo など）ときも、今の木の Node を使う。今の木に無ければ（消える途中）、親から受け取った最後の Node
+      const at = (): FrameworkNode => state.value?.nodes.get(props.entry.node.key) ?? props.entry;
+      const ctx = (): RenderContext => state.value!.ctx;
       provide(NODE, {
         get mode() {
           return ctx().mode;
@@ -193,8 +182,8 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
 
       return () => {
         const current = state.value;
-        const entry = current?.nodes.get(props.nodeKey);
-        if (!current || !entry) return null;
+        if (!current) return null;
+        const entry = at();
         const { node } = entry;
         const block = blocks.get(node.type);
         if (!block) {
@@ -204,7 +193,7 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
         const passed: Record<string, unknown> = { ...blockAttributes(block.definition, node.props) };
         for (const [key, value] of Object.entries(entry.props ?? {})) if (!block.declared || block.declared.has(key)) passed[key] = value;
         const slots: Record<string, () => VNodeChild[]> = {};
-        for (const [name, children] of Object.entries(node.slots)) slots[name] = () => children.map((c) => child(c.key));
+        for (const [name, children] of Object.entries(node.slots)) slots[name] = () => children.map((c) => child(current, c.key));
         const vnode = h(block.component, passed, slots);
         if (current.ctx.mode !== "edit") return vnode;
         return [h(Comment, markerText(node.key)), vnode, h(Comment, markerText(node.key, true))];
@@ -252,31 +241,25 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
     mount(container) {
       const state = shallowRef<State | null>(null);
       let app: App | null = null;
-      let destroyed = false;
-      return {
+      return createRenderHandle<State>(container, {
         framework,
-        async prepare(tree, ctx) {
-          const next = await prepare(tree, ctx, false);
-          return () => {
-            // 準備の間に片付けたなら描かない（片付けた container に、アプリを置き直さないように）
-            if (destroyed) return;
-            state.value = next;
-            if (app) return nextTick();
-            container.replaceChildren();
-            app = createApp({ name: "TajushinRoot", render: () => rootOf(state.value) });
-            app.provide(STATE, state);
-            options.setup?.(app);
-            app.mount(container);
-          };
+        prepare: (tree, ctx) => prepare(tree, ctx, false),
+        mount(next) {
+          state.value = next;
+          app = createApp({ name: "TajushinRoot", render: () => rootOf(state.value) });
+          app.provide(STATE, state);
+          options.setup?.(app);
+          app.mount(container);
         },
-        destroy() {
-          destroyed = true;
-          if (!app) return; // まだ描いていない（container には触れていない）
-          app.unmount();
+        update(next) {
+          state.value = next;
+          return nextTick();
+        },
+        unmount() {
+          app?.unmount();
           app = null;
-          container.replaceChildren();
         },
-      };
+      });
     },
   };
 }

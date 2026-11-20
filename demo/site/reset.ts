@@ -1,14 +1,36 @@
-import type { LocalStorageAdapter } from "tajushin/storage";
 import { clearMedia } from "./media";
 
-// デモの「初期の内容に戻す」。どのページ（Vue・React の LP も）も、内容は同じ localStorage の保存先に、画像は 1 つの IndexedDB に入れる。
-// 画像だけを消すとほかのページの画像が壊れるので、すべてのページの内容と画像を一緒に消す
+// デモの「初期の内容に戻す」。どのページ（Vue・React の LP も）も、内容は localStorage の同じ頭のキー（DEMO_STORAGE_PREFIX）に、
+// 画像は 1 つの IndexedDB に入れる。画像だけを消すとほかのページの画像が壊れるので、すべてのページの内容と画像を一緒に消す。
+// ページの一覧を持たず、頭が合うキーをすべて消す（ページを足しても、ここを直さずに済むように）
 
-/** デモのページの Root。トップ・基本ブロック・テンプレート（demo/site/main.ts の PAGES）と、Vue・React の LP（demo/vue-lp/・demo/react-lp/） */
-const DEMO_ROOTS = ["home", "blocks", "layouts", "vue-lp", "react-lp"];
+/** デモのページが内容を保存する localStorage のキーの頭（createLocalStorageAdapter の prefix） */
+export const DEMO_STORAGE_PREFIX = "tajushin-demo:";
 
-/** すべてのページの保存した内容と、画像を消す。画像を消せなくても（IndexedDB を使えないなど）、内容は消す */
-export async function resetDemo(storage: LocalStorageAdapter): Promise<void> {
-  const results = await Promise.allSettled([...DEMO_ROOTS.map((id) => storage.remove(id)), clearMedia()]);
-  for (const result of results) if (result.status === "rejected") console.error(result.reason);
+/**
+ * 確かめてから、すべてのページの保存した内容と画像を消す。消したら true。片方を消せなくても（localStorage・IndexedDB を使えないなど）、
+ * もう片方は消す。
+ * 確認は tajushin の確認のダイアログで行う（window.confirm() の代わり）
+ */
+export async function resetDemo(): Promise<boolean> {
+  const { confirmDialog } = await import("tajushin/editor");
+  const ok = await confirmDialog({
+    title: "初期の内容に戻しますか？",
+    message: "すべてのページ（Vue・React の LP も）について、保存した内容と画像を消して、デモの初期の内容に戻します。この操作は取り消せません。",
+    confirmLabel: "初期の内容に戻す",
+    danger: true,
+  });
+  if (!ok) return false;
+  // 内容を消せなくても（localStorage を使えないなど）、画像は消す
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith(DEMO_STORAGE_PREFIX)) localStorage.removeItem(key);
+  } catch (err) {
+    console.error(err);
+  }
+  try {
+    await clearMedia();
+  } catch (err) {
+    console.error(err);
+  }
+  return true;
 }

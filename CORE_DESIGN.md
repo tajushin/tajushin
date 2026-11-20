@@ -501,7 +501,9 @@ React・Svelte の Adapter でも使う部分は、フレームワークに依�
 | 属性の補助 | `editablePropAttrs`・`nodeFrameAttrs`（表の形）、`blockAttributes`（余白。`tajushin/blocks/html`）、`markerText`（マーカーのコメントの中身） |
 | 描く前の材料 | `prepareFrameworkTree`。木を歩いて、フレームワークで描く型の props を検査し、HTML の描き方の部分を描き、公開モードでは評価しなかった表示条件のブロックを除く |
 | 基本ブロックとの混在 | `HtmlRenderer.renderPart`。フレームワークで描く子孫の位置に穴（コメント。描くたびに変わる印付き）を開けて HTML を描く。クライアントでは `parseHtmlPart` で解析して `inert` を通し、フレームワークの要素に組み直して穴に部品を描く。SSR では穴で区切った文字列の間に部品を描く |
-| 型 | `PropsOf<Definition>`（`tajushin/core`） |
+| 型 | `PropsOf<Definition>`（`tajushin/core`）、部品が読む Node の情報 `FrameworkNodeInfo` |
+| `mount` の寿命 | `createRenderHandle`。最初の反映で container を置き換えて mount し、以降は update する。片付けた後の反映は何もしない |
+| props の名前 | `slots`・`key`・`ref`・`class`・`style` と、Vue が自分で扱う `ref_for`・`ref_key`・`onVnode` で始まる名前は使えない（`defineType` が弾く。Adapter が部品に渡すときにほかの意味で使う） |
 
 フレームワークごとに違うのは、マーカーの出し方（Vue はコメントの VNode。React は Fragment ref と `locate`。9.3.1）と、
 解析した HTML を組み直す先（Vue は VNode で、属性は `^` を付けて属性のまま。React は要素で、属性は ref で `setAttribute`。
@@ -541,7 +543,7 @@ React はコメントを出せないため、`locate` で対応する（`tajushi
 実装では、`locate()` が呼ばれたら container の中の要素の `reactFragments` を 1 回たどり、Fragment ごとの最上位の要素を集める。
 枠は `getClientRects()`、ヒットテストは最上位の要素が含むか（要素の無い、文字だけの Node は Fragment の `compareDocumentPosition`）で決める。
 基本ブロック（HTML の描き方の部分）は、解析して React の要素に組み直すときに、マーカーの対を Fragment ref に置き換える。
-SSR はマーカーを出せないので、仮の要素（`tj-mark`）を描き、描いた後にコメントへ置き換える。
+SSR はコメントも生の HTML も出せないので、その位置に番号だけを持つ仮の要素（`tj-raw`）を描き、描いた後に、番号で控えておいたマーカーのコメントと HTML の部分へ置き換える。
 
 試作で、複数の要素を返す部品・入れ子（入れ物の部品がスロットの中身だけを返すとき、外側と内側の Fragment が同じ要素を持つ）・
 `null`・文字だけ・Portal・並べ替え（Fragment の要素は作り直さずに移る）で、範囲が取れることを確かめた。Suspense は確かめていない。

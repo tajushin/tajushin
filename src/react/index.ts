@@ -1,6 +1,7 @@
 import {
   Fragment,
   createContext,
+  memo,
   createElement as h,
   useContext,
   useEffect,
@@ -14,15 +15,19 @@ import {
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { blockAttributes } from "../blocks/html";
-import type { Definition, Json, PropsOf, ResolvedNode, TypeName } from "../core/index";
+import type { Definition, PropsOf, ResolvedNode, TypeName } from "../core/index";
 import {
   createHtmlRenderer,
+  createRenderHandle,
   editablePropAttrs,
+  markerOf,
   markerText,
   nodeFrameAttrs,
   parseHtmlPart,
   prepareFrameworkTree,
   viewState,
+  type FrameworkNode,
+  type FrameworkNodeInfo,
   type FrameworkTree,
   type HtmlComponent,
   type HtmlPart,
@@ -39,7 +44,8 @@ import {
 // - React の部品で描かない型（基本ブロックセットなど）は HTML の描き方で描き、解析して React の要素に組み直す。HTML の部分の中の
 //   マーカーの対は <Fragment ref> にし、穴の位置には React の部品を描く。属性は React の props にせず、ref で setAttribute する
 //   （class・style の文字列・on*・SVG の xlink などを、名前を直さずにそのまま付けるため）
-// - SSR（renderToString）では、マーカーと HTML の部分の位置に仮の要素（tj-mark・tj-raw）を描き、描いた後に文字列で置き換える
+// - SSR（renderToString）では、マーカーのコメントと HTML の部分の位置に、描くたびに変わる印と番号だけを持つ仮の要素（tj-raw）を描き、
+//   描いた後に、番号で控えておいた HTML に置き換える（React の SSR はコメントも生の HTML も出せないため）
 
 /** React の部品が受け取る props。Definition の props（検査済み）と、Slot ごとの子（slots） */
 export type ReactBlockProps<D extends Definition> = PropsOf<D> & { slots: SlotsOf<D> };
@@ -79,27 +85,13 @@ export interface ReactRenderer extends Renderer {
   Content: ComponentType<{ tree: ResolvedNode; mode?: RenderContext["mode"] }>;
 }
 
-/** 描いている Node の情報。React の部品の中で useTajushin() で読む */
-export interface TajushinNode {
-  readonly mode: RenderContext["mode"];
-  readonly node: ResolvedNode;
-  /** 親の Node。ルートでは無い */
-  readonly parent: ResolvedNode | undefined;
-  /** 親の Slot の中の位置（0 から）。ルートでは無い */
-  readonly index: number | undefined;
-  /** Definition で検査した props */
-  readonly props: Readonly<Record<string, Json>>;
+/** 描いている Node の情報。React の部品の中で useTajushin() で読む（属性は {...tj.editable("title")} のように付ける） */
+export interface TajushinNode extends FrameworkNodeInfo {
   /**
    * 一番外の要素に付ける余白（Definition に余白の props があるとき。tajushin-block と --tajushin-margin-*）。
    * React には属性を一番外の要素へ引き継ぐ仕組みが無いので、部品が付ける（{...tj.block}）。className を足すときは並べて書く
    */
   readonly block: { className?: string; style?: CSSProperties };
-  /** その場で編集できる要素に付ける属性（{...tj.editable("title")}）。placeholder は、空のときに出す目印の文言 */
-  editable(prop: string, placeholder?: string): Record<string, string>;
-  /** Node の枠にする要素に付ける属性（描いたものが離れた箱に分かれるとき） */
-  frame(): Record<string, string>;
-  /** 編集中だけの見え方（子を 1 つだけ見せる部品が、見せる子のキーを読む）。initial は、まだ選んでいないときに見せる子のキー */
-  view(initial?: string): string | undefined;
 }
 
 /** 描いている Node の情報を読む。React の部品で描く型の部品（とその子孫）の中で呼ぶ */
@@ -112,9 +104,12 @@ export function useTajushin(): TajushinNode {
 /** 1 回の描画の材料（prepareFrameworkTree がそろえる） */
 interface State extends FrameworkTree {
   ctx: RenderContext;
-  /** SSR か（仮の要素を描き、描いた後に置き換える） */
-  ssr: boolean;
-  /** 編集モードで、Node の Fragment を覚える（RenderHandle.locate が使う）。SSR と公開モードでは無い */
+  /**
+   * SSR のときだけある。仮の要素（tj-raw）の番号 → そこに入れる HTML（マーカーのコメントと、HTML の部分）。
+   * React の SSR はコメントも生の HTML も出せないので、描いた後に置き換える
+   */
+  ssr?: { nonce: string; pieces: string[] };
+  /** 編集モードで、Node の Fragment を覚える（RenderHandle.locate が使う）。mount で描くときだけある */
   fragments?: Map<string, FragmentInstance>;
 }
 
@@ -125,7 +120,7 @@ export function createReactRenderer(options: ReactRendererOptions): ReactRendere
   const blocks = new Map<TypeName, ReactBlock<Definition>>(options.blocks.map((block) => [block.definition.type, block]));
   const html = createHtmlRenderer(options.html ?? {});
   const framework = (type: TypeName): boolean => blocks.has(type);
-  const wrap = (children: ReactNode): ReactNode => (options.wrap ? options.wrap(children) : children);
+  const wrap = options.wrap ?? ((children: ReactNode) => children);
 
   async function prepare(tree: ResolvedNode, ctx: RenderContext, ssr: boolean): Promise<State> {
     const prepared = await prepareFrameworkTree(tree, ctx, {
@@ -133,32 +128,49 @@ export function createReactRenderer(options: ReactRendererOptions): ReactRendere
       html,
       formats: options.formats,
     });
-    return { ...prepared, ctx, ssr };
+    return { ...prepared, ctx, ssr: ssr ? { nonce: placeholderNonce(), pieces: [] } : undefined };
   }
 
-  const child = (key: string): ReactNode => h(NodeView, { key, nodeKey: key });
-  const rootOf = (state: State): ReactNode => (state.tree ? child(state.tree.key) : null);
+  /** key の Node を描く（今の木に無ければ何も描かない） */
+  const child = (state: State, key: string): ReactNode => {
+    const entry = state.nodes.get(key);
+    return entry ? h(NodeView, { key, entry }) : null;
+  };
+  /** 木を描くもの（Content はサイトのアプリの中で描くので、これをそのまま使う） */
+  const treeOf = (state: State): ReactNode => h(StateContext.Provider, { value: state }, state.tree ? child(state, state.tree.key) : null);
+  /** mount・renderToString が描くもの（サイトの Provider で包む） */
+  const appOf = (state: State): ReactNode => wrap(treeOf(state));
 
-  /** 編集モードで、Node を Fragment ref で包む（SSR では、前後に仮の要素を描く） */
-  function framed(state: State, key: string, content: ReactNode): ReactNode {
-    if (state.ctx.mode !== "edit") return content;
-    if (state.ssr) return h(Fragment, null, h("tj-mark", { "data-k": key }), content, h("tj-mark", { "data-k": key, "data-end": "" }));
+  /** SSR で、描いた後に html に置き換える仮の要素 */
+  const raw = (ssr: NonNullable<State["ssr"]>, html: string, key?: string): ReactNode =>
+    h("tj-raw", { key, "data-n": ssr.nonce, "data-i": String(ssr.pieces.push(html) - 1) });
+
+  /**
+   * 編集モードで、Node を Fragment ref で包む（SSR では、前後にマーカーのコメントを置く仮の要素を描く）。
+   * Fragment の key には頭を付ける（HTML の部分を組み直すとき、兄弟の要素の key（e0 など）とぶつからないように）
+   */
+  function framed(state: State, nodeKey: string, content: ReactNode): ReactNode {
+    const key = `n:${nodeKey}`;
+    if (state.ctx.mode !== "edit") return h(Fragment, { key }, content);
+    if (state.ssr) {
+      return h(Fragment, { key }, raw(state.ssr, `<!--${markerText(nodeKey)}-->`), content, raw(state.ssr, `<!--${markerText(nodeKey, true)}-->`));
+    }
     const fragments = state.fragments;
+    if (!fragments) return h(Fragment, { key }, content); // Content で描くとき（位置を知らせる先が無い）
     const ref: Ref<FragmentInstance> = (instance) => {
-      if (!instance || !fragments) return;
-      fragments.set(key, instance);
+      if (!instance) return;
+      fragments.set(nodeKey, instance);
       return () => {
-        if (fragments.get(key) === instance) fragments.delete(key);
+        if (fragments.get(nodeKey) === instance) fragments.delete(nodeKey);
       };
     };
-    return h(Fragment, { ref }, content);
+    return h(Fragment, { key, ref }, content);
   }
 
   /** HTML の描き方で描いた部分。SSR では仮の要素、クライアントでは解析して組み直した React の要素 */
   function partElements(state: State, part: HtmlPart): ReactNode {
-    if (state.ssr) {
-      return part.split().map((piece, i) => (typeof piece === "string" ? h("tj-raw", { key: `r${i}`, "data-raw": piece }) : child(piece.key)));
-    }
+    const ssr = state.ssr;
+    if (ssr) return part.split().map((piece, i) => (typeof piece === "string" ? raw(ssr, piece, `r${i}`) : child(state, piece.key)));
     return toReact(parseHtmlPart(part, state.ctx).childNodes, state, part);
   }
 
@@ -177,31 +189,38 @@ export function createReactRenderer(options: ReactRendererOptions): ReactRendere
         const data = (node as Comment).data;
         const hole = part.holeOf(data);
         if (hole !== null) {
-          out.push(child(hole));
+          out.push(child(state, hole));
           continue;
         }
-        if (!data.startsWith("tj:")) continue; // React はコメントを描けない（マーカーでないコメントは落とす）
-        // マーカーの対の間（同じ親の兄弟）を、その Node の Fragment にする
-        const key = data.slice("tj:".length);
-        const end = list.findIndex((n, j) => j > i && n.nodeType === Node.COMMENT_NODE && (n as Comment).data === markerText(key, true));
-        if (end < 0) continue;
-        out.push(h(Fragment, { key: `n:${key}` }, framed(state, key, toReact(list.slice(i + 1, end), state, part))));
+        // React はコメントを描けない。マーカーの対の間（同じ親の兄弟）を、その Node の Fragment にし、ほかのコメントは落とす
+        const marker = markerOf(data);
+        if (!marker || marker.end) continue;
+        const endText = markerText(marker.key, true);
+        let end = i + 1;
+        while (end < list.length && !(list[end]!.nodeType === Node.COMMENT_NODE && (list[end] as Comment).data === endText)) end++;
+        if (end === list.length) continue;
+        out.push(framed(state, marker.key, toReact(list.slice(i + 1, end), state, part)));
         i = end;
       } else if (node instanceof Element) {
         const attrs = [...node.attributes].map((a) => ({ name: a.name, value: a.value, ns: a.namespaceURI }));
         const props: Record<string, unknown> = { key: `e${i}`, ref: attributesRef(attrs) };
-        if (node instanceof HTMLTemplateElement) props.dangerouslySetInnerHTML = { __html: node.innerHTML };
-        out.push(h(node.localName, props, ...(node instanceof HTMLTemplateElement ? [] : toReact(node.childNodes, state, part))));
+        // <template> の中身は子ではなく content に入る
+        const template = node instanceof HTMLTemplateElement;
+        if (template) props.dangerouslySetInnerHTML = { __html: node.innerHTML };
+        out.push(h(node.localName, props, ...(template ? [] : toReact(node.childNodes, state, part))));
       }
     }
     return out;
   }
 
-  /** Node 1 つ。React の部品で描く型なら部品を（編集モードでは Fragment ref で包んで）、ほかは HTML の部分を描く */
-  function NodeView({ nodeKey }: { nodeKey: string }): ReactNode {
+  /**
+   * Node 1 つ。React の部品で描く型なら部品を（編集モードでは Fragment ref で包んで）、ほかは HTML の部分を描く。
+   * Node は親から props で受け取り、同じ Node なら描き直さない（サイトのアプリが別の理由で描き直しても、解析し直さない）
+   */
+  const NodeView = memo(function NodeView({ entry: given }: { entry: FrameworkNode }): ReactNode {
     const state = useContext(StateContext)!;
-    const entry = state.nodes.get(nodeKey);
-    if (!entry) return null;
+    // 親が子を使い回した（useMemo など）ときも、今の木の Node で描く
+    const entry = state.nodes.get(given.node.key) ?? given;
     const { node, place } = entry;
     const block = blocks.get(node.type);
     if (!block) {
@@ -223,10 +242,10 @@ export function createReactRenderer(options: ReactRendererOptions): ReactRendere
       view: (initial) => viewState(ctx, node.key, initial),
     };
     const slots: Record<string, ReactNode> = {};
-    for (const [name, children] of Object.entries(node.slots)) slots[name] = children.map((c) => child(c.key));
+    for (const [name, children] of Object.entries(node.slots)) slots[name] = children.map((c) => child(state, c.key));
     const content = h(NodeContext.Provider, { value: info }, h(block.component as ComponentType<Record<string, unknown>>, { ...props, slots }));
     return framed(state, node.key, content);
-  }
+  });
 
   function Content({ tree, mode = "publish" }: { tree: ResolvedNode; mode?: RenderContext["mode"] }): ReactNode {
     const [state, setState] = useState<State | null>(null);
@@ -242,7 +261,7 @@ export function createReactRenderer(options: ReactRendererOptions): ReactRendere
         current = false;
       };
     }, [tree, mode]);
-    return state ? h(StateContext.Provider, { value: state }, rootOf(state)) : null;
+    return state ? treeOf(state) : null;
   }
 
   return {
@@ -250,37 +269,36 @@ export function createReactRenderer(options: ReactRendererOptions): ReactRendere
     async renderToString(tree, ctx) {
       const { renderToString } = await import("react-dom/server");
       const state = await prepare(tree, ctx, true);
-      const out = renderToString(h(Fragment, null, wrap(h(StateContext.Provider, { value: state }, rootOf(state)))));
-      // 仮の要素を、マーカーのコメントと HTML の部分に置き換える（置き換えた中身は、もう一度は探さない）
-      return out.replace(PLACEHOLDER, (_match, markKey: string | undefined, end: string | undefined, raw: string | undefined) =>
-        markKey !== undefined ? `<!--${markerText(unescapeHtml(markKey), end !== undefined)}-->` : unescapeHtml(raw ?? ""),
-      );
+      const out = renderToString(appOf(state));
+      // 仮の要素を、そこに入れる HTML に置き換える。描くたびに変わる印で見分けるので、描いた内容（任意の HTML など）が仮の要素に
+      // 見せかけても置き換わらない（置き換えた中身は、もう一度は探さない）
+      const { nonce, pieces } = state.ssr!;
+      return out.replace(new RegExp(`<tj-raw data-n="${nonce}" data-i="(\\d+)"></tj-raw>`, "g"), (_match, i: string) => pieces[Number(i)] ?? "");
     },
     mount(container) {
       let root: Root | null = null;
-      let destroyed = false;
       const fragments = new Map<string, FragmentInstance>();
-      return {
+      const render = (state: State): void => flushSync(() => root!.render(appOf(state)));
+      return createRenderHandle<State>(container, {
         framework,
-        async prepare(tree, ctx) {
-          const next: State = { ...(await prepare(tree, ctx, false)), fragments };
-          return () => {
-            // 準備の間に片付けたなら描かない（片付けた container に、描き直さないように）
-            if (destroyed) return;
-            if (!root) {
-              container.replaceChildren();
-              root = createRoot(container);
-            }
-            const app = root;
-            flushSync(() => app.render(wrap(h(StateContext.Provider, { value: next }, rootOf(next)))));
-          };
+        prepare: async (tree, ctx) => ({ ...(await prepare(tree, ctx, false)), fragments }),
+        mount(state) {
+          root = createRoot(container);
+          render(state);
+        },
+        update: render,
+        unmount() {
+          root?.unmount();
+          root = null;
         },
         locate() {
           // Fragment の最上位の要素は、要素の reactFragments に Fragment が入っている（React 19.3）
           const tops = new Map<FragmentInstance, Element[]>();
           for (const el of container.querySelectorAll("*")) {
             for (const fragment of (el as Element & { reactFragments?: Set<FragmentInstance> }).reactFragments ?? []) {
-              tops.set(fragment, [...(tops.get(fragment) ?? []), el]);
+              const elements = tops.get(fragment);
+              if (elements) elements.push(el);
+              else tops.set(fragment, [el]);
             }
           }
           const located = new Map<string, NodeLocation>();
@@ -298,29 +316,19 @@ export function createReactRenderer(options: ReactRendererOptions): ReactRendere
           }
           return located;
         },
-        destroy() {
-          destroyed = true;
-          if (!root) return; // まだ描いていない（container には触れていない）
-          root.unmount();
-          root = null;
-          container.replaceChildren();
-        },
-      };
+      });
     },
   };
+}
+
+/** SSR の仮の要素に入れる、描くたびに変わる印 */
+function placeholderNonce(): string {
+  return [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** FragmentInstance の compareDocumentPosition（react-dom 19.3 にあるが、型にはまだ無い） */
 function comparable(fragment: FragmentInstance): FragmentInstance & { compareDocumentPosition(node: globalThis.Node): number } {
   return fragment as FragmentInstance & { compareDocumentPosition(node: globalThis.Node): number };
-}
-
-/** SSR の仮の要素（React が書き出す形）。マーカーは data-k（と data-end）、HTML の部分は data-raw */
-const PLACEHOLDER = /<tj-mark data-k="([^"]*)"( data-end="")?><\/tj-mark>|<tj-raw data-raw="([^"]*)"><\/tj-raw>/g;
-
-/** React が属性の値に書き出したエスケープを戻す */
-function unescapeHtml(value: string): string {
-  return value.replace(/&(quot|#x27|#39|lt|gt|amp);/g, (_m, name: string) => ({ quot: '"', "#x27": "'", "#39": "'", lt: "<", gt: ">", amp: "&" })[name]!);
 }
 
 /**
@@ -341,12 +349,13 @@ function attributesRef(attrs: readonly { name: string; value: string; ns: string
 
 /** style の文字列（"--a: 1rem; color: red"）を、React の style の表にする（commonMarginStyle の値を style に渡すときなど） */
 export function styleObject(css: string): CSSProperties {
+  // readStyle は名前を小文字にするので使わない（CSS の変数の名前は大文字と小文字を区別する）
   const out: Record<string, string> = {};
   for (const declaration of css.split(";")) {
     const at = declaration.indexOf(":");
-    if (at < 0) continue;
-    const name = declaration.slice(0, at).trim();
-    if (name) out[name.startsWith("--") ? name : name.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase())] = declaration.slice(at + 1).trim();
+    const name = at < 0 ? "" : declaration.slice(0, at).trim();
+    if (!name) continue;
+    out[name.startsWith("--") ? name : name.toLowerCase().replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase())] = declaration.slice(at + 1).trim();
   }
   return out as CSSProperties;
 }

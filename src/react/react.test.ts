@@ -3,7 +3,7 @@ import { createElement as h, type ReactNode } from "react";
 import { marginProps } from "../blocks/index";
 import { defineType, type ResolvedNode } from "../core/index";
 import { html } from "../renderer/index";
-import { createReactRenderer, reactBlock, useTajushin, type ReactBlockProps } from "./index";
+import { createReactRenderer, reactBlock, styleObject, useTajushin, type ReactBlockProps } from "./index";
 
 // SSR（renderToString）で描いた結果を見る。クライアントで描く（mount）ほうは、ブラウザで確かめる
 
@@ -111,7 +111,27 @@ describe("tajushin/react（SSR）", () => {
     expect(warn).toHaveBeenCalledOnce();
   });
 
-  it("Slot の子を渡す名前（slots）は、Definition の props に使えない", () => {
-    expect(() => defineType({ ...card, type: "t:bad", props: { slots: { kind: "string", label: "x", default: "" } } })).toThrow('"slots"');
+  it("部品に渡すときにほかの意味で使う名前（slots・key・ref・Vue の ref_key・onVnode〜など）は、Definition の props に使えない", () => {
+    for (const name of ["slots", "key", "class", "ref_key", "onVnodeMounted"]) {
+      expect(() => defineType({ ...card, type: "t:bad", props: { [name]: { kind: "string", label: "x", default: "" } } })).toThrow(`"${name}"`);
+    }
+  });
+
+  it("描いた内容が仮の要素に見せかけても、置き換えない（仮の要素には描くたびに変わる印がある）", async () => {
+    const forged = createReactRenderer({
+      blocks: [reactBlock(page, Page)],
+      html: { "t:raw": () => '<p><tj-raw data-i="0"></tj-raw><tj-raw data-n="0000000000000000" data-i="0"></tj-raw></p>' },
+    });
+    const out = await forged.renderToString(node("root", "t:page", {}, { main: [node("r1", "t:raw")] }), { mode: "edit" });
+    expect(out).toContain('<p><tj-raw data-i="0"></tj-raw><tj-raw data-n="0000000000000000" data-i="0"></tj-raw></p>');
+    expect(out.match(/<!--tj:root-->/g)).toHaveLength(1);
+  });
+
+  it("styleObject は、CSS の変数の名前の大文字・小文字を保ち、ほかの名前は camelCase にする", () => {
+    expect(styleObject("--accentColor: red; font-size: 2px; --tajushin-margin-top: 1rem")).toEqual({
+      "--accentColor": "red",
+      fontSize: "2px",
+      "--tajushin-margin-top": "1rem",
+    });
   });
 });
