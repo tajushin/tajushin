@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { isEmpty } from "tajushin/blocks/html";
 import { useTajushin, vueProps } from "tajushin/vue";
 import { pricingCard } from "../definitions";
 
@@ -7,7 +8,7 @@ import { pricingCard } from "../definitions";
 const props = defineProps(vueProps(pricingCard));
 const tj = useTajushin();
 const PERIODS = { month: "/ 月", year: "/ 年", once: "（買い切り）" } as const;
-const showFeatures = computed(() => tj.mode === "edit" || props.features.trim() !== "");
+const showFeatures = computed(() => tj.mode === "edit" || !isEmpty(props.features));
 </script>
 
 <template>

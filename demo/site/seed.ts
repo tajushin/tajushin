@@ -166,7 +166,7 @@ export function createBlocksSeed(registry: Registry): Node {
 }
 
 /** text（HTML）のテキストのブロックを作る */
-function textOf(registry: Registry, text: string): Node {
+export function textOf(registry: Registry, text: string): Node {
   return registry.createNode("tajushin:text", { text });
 }
 
@@ -175,9 +175,9 @@ function withConditions(node: Node, when: Condition[]): Node {
   return { ...node, when };
 }
 
-/** columns 列 1 行のグリッドを作り、マスに左から blocks を入れる */
-function gridOf(registry: Registry, columns: number, blocks: Node[]): Node {
-  const grid = registry.createNode("tajushin:grid", { columns, rows: 1 });
+/** columns 列 1 行のグリッドを作り、マスに左から blocks を入れる。props でほかの設定も変える */
+export function gridOf(registry: Registry, columns: number, blocks: Node[], props: Record<string, Json> = {}): Node {
+  const grid = registry.createNode("tajushin:grid", { ...props, columns, rows: 1 });
   grid.slots!.cells!.forEach((cell, i) => {
     const block = blocks[i];
     if (block) cell.slots!.content = [block];
@@ -193,7 +193,7 @@ function frameOf(registry: Registry, type: TypeName, title: string, blocks: Node
 }
 
 /** 見出しが title で、中身が content のディスクロージャーを作る */
-function disclosureOf(registry: Registry, title: string, content: Node): Node {
+export function disclosureOf(registry: Registry, title: string, content: Node): Node {
   const disclosure = registry.createNode("tajushin:disclosure", { title });
   disclosure.slots!.content = [content];
   return disclosure;

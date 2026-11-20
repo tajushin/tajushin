@@ -493,9 +493,9 @@ React・Svelte の Adapter でも使う部分は、フレームワークに依�
 | 部分 | 中身 |
 |---|---|
 | props の受け渡し | `componentProps`。Definition で検査して既定で埋め、リッチテキストは許可リストに、URL・画像は `safeUrl`・`safeImageUrl` に通す |
-| 属性の補助 | `editablePropAttrs`・`nodeFrameAttrs`（表の形）、`blockAttributes`（余白。`tajushin/blocks/html`） |
-| 基本ブロックとの混在 | `HtmlRenderer.renderPart`。フレームワークで描く子孫の位置に穴（コメント。描くたびに変わる印付き）を開けて HTML を描く。クライアントでは解析して `inert` を通し、フレームワークの要素に組み直して穴に部品を描く。SSR では穴で区切った文字列の間に部品を描く |
-| 公開時の表示条件 | `withoutPendingConditions`。クライアントで描くときは Resolve で条件を評価しておき、評価しなかった条件のブロックは描かない |
+| 属性の補助 | `editablePropAttrs`・`nodeFrameAttrs`（表の形）、`blockAttributes`（余白。`tajushin/blocks/html`）、`markerText`（マーカーのコメントの中身） |
+| 描く前の材料 | `prepareFrameworkTree`。木を歩いて、フレームワークで描く型の props を検査し、HTML の描き方の部分を描き、公開モードでは評価しなかった表示条件のブロックを除く |
+| 基本ブロックとの混在 | `HtmlRenderer.renderPart`。フレームワークで描く子孫の位置に穴（コメント。描くたびに変わる印付き）を開けて HTML を描く。クライアントでは `parseHtmlPart` で解析して `inert` を通し、フレームワークの要素に組み直して穴に部品を描く。SSR では穴で区切った文字列の間に部品を描く |
 | 型 | `PropsOf<Definition>`（`tajushin/core`） |
 
 フレームワークごとに違うのは、マーカーの出し方（Vue はコメントの VNode。React は 9.3.1）と、解析した HTML を組み直す先

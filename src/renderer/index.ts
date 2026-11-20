@@ -160,8 +160,6 @@ export interface HtmlPartOptions {
  */
 export interface HtmlPart {
   html: string;
-  /** 穴の位置に描く Node のキー（HTML に現れる順） */
-  holes: readonly string[];
   /** コメントの中身（<!-- と --> の間）が穴なら、そこに描く Node のキー */
   holeOf(comment: string): string | null;
   /** 穴で区切った HTML。文字列の間に、穴の Node を描く（DOM を使わずに描くとき。SSR など） */
@@ -187,11 +185,16 @@ export type HtmlComponent = (args: HtmlComponentArgs) => string | SafeHtml | Pro
 const MARKER_KEY = /^[A-Za-z0-9_.:]+(?:-[A-Za-z0-9_.:]+)*$/;
 
 export function markerStart(key: string): string {
-  return `<!--tj:${checkKey(key)}-->`;
+  return `<!--${markerText(key)}-->`;
 }
 
 export function markerEnd(key: string): string {
-  return `<!--/tj:${checkKey(key)}-->`;
+  return `<!--${markerText(key, true)}-->`;
+}
+
+/** マーカーのコメントの中身（<!-- と --> の間）。コメントを DOM やフレームワークの部品で作る Adapter が使う */
+export function markerText(key: string, end = false): string {
+  return `${end ? "/" : ""}tj:${checkKey(key)}`;
 }
 
 function checkKey(key: string): string {
@@ -232,25 +235,14 @@ export function createHtmlRenderer(components: Readonly<Record<TypeName, HtmlCom
     renderToString: (tree, ctx) => render(tree, ctx),
     async renderPart(node, ctx, { framework, place }) {
       const prefix = `${HOLE_PREFIX}${holeNonce()}:`;
-      const keys = new Set<string>();
-      const html = await render(node, ctx, place, {
-        framework,
-        comment: (key) => (keys.add(checkKey(key)), prefix + key),
-      });
-      // 子は並んで（非同期に）描くので、穴を入れた順は HTML の中の順と限らない。HTML から順に拾う
-      const found = [...html.matchAll(new RegExp(`<!--${prefix}([^>]*?)-->`, "g"))].filter((m) => keys.has(m[1]!));
-      const holeOf = (comment: string): string | null => {
-        const key = comment.startsWith(prefix) ? comment.slice(prefix.length) : null;
-        return key !== null && keys.has(key) ? key : null;
-      };
+      const html = await render(node, ctx, place, { framework, comment: (key) => prefix + checkKey(key) });
       return {
         html,
-        holes: found.map((m) => m[1]!),
-        holeOf,
+        holeOf: (comment) => (comment.startsWith(prefix) ? comment.slice(prefix.length) : null),
         split() {
           const out: (string | { key: string })[] = [];
           let from = 0;
-          for (const m of found) {
+          for (const m of html.matchAll(new RegExp(`<!--${prefix}([^>]*?)-->`, "g"))) {
             out.push(html.slice(from, m.index), { key: m[1]! });
             from = m.index + m[0].length;
           }
@@ -308,7 +300,7 @@ export const EDITABLE_ATTRIBUTE = "data-tj-prop";
  *   `<div class="text"${editableProp(ctx, "text")}>${sanitizeText(値, 形式, ctx.mode)}</div>`
  */
 export function editableProp(ctx: RenderContext, key: string): string {
-  return ctx.mode === "edit" ? ` ${EDITABLE_ATTRIBUTE}="${escapeHtml(key)}"` : "";
+  return attributesHtml(editablePropAttrs(ctx, key));
 }
 
 /** 編集時、Node の枠（選択・ホバーの枠と、画面内に出す位置）にする要素に付ける属性 */
@@ -321,7 +313,7 @@ export const FRAME_ATTRIBUTE = "data-tj-frame";
  *   `<div class="panel"${nodeFrame(ctx)}>…</div>`
  */
 export function nodeFrame(ctx: RenderContext): string {
-  return ctx.mode === "edit" ? ` ${FRAME_ATTRIBUTE}` : "";
+  return attributesHtml(nodeFrameAttrs(ctx));
 }
 
 /** 編集時、空の要素に出す目印の文言を入れる属性（blocks.css が ::before で出す） */
@@ -341,6 +333,13 @@ export function editablePropAttrs(ctx: RenderContext, key: string, placeholder?:
 /** Node の枠にする要素に付ける属性（nodeFrame の表の形）。公開モードでは空 */
 export function nodeFrameAttrs(ctx: RenderContext): Record<string, string> {
   return ctx.mode === "edit" ? { [FRAME_ATTRIBUTE]: "" } : {};
+}
+
+/** 属性の表を、開始タグに差し込む文字列（先頭に空白）にする。値はエスケープし、空の値は名前だけにする */
+export function attributesHtml(attrs: Readonly<Record<string, string>>): string {
+  return Object.entries(attrs)
+    .map(([name, value]) => (value === "" ? ` ${name}` : ` ${name}="${escapeHtml(value)}"`))
+    .join("");
 }
 
 /**
@@ -378,17 +377,90 @@ export function componentProps<D extends Definition>(
   const out: Record<string, Json> = {};
   for (const [key, spec] of Object.entries(def.props)) {
     const value = validValue(spec, props[key]);
-    if (spec.kind === "url") out[key] = safeUrl(String(value));
-    else if (spec.kind === "image") out[key] = safeImageUrl(String(value));
-    if (spec.kind !== "richText") {
-      out[key] ??= value;
-      continue;
+    switch (spec.kind) {
+      case "url":
+        out[key] = safeUrl(String(value));
+        break;
+      case "image":
+        out[key] = safeImageUrl(String(value));
+        break;
+      case "richText": {
+        const format = formats.find((f) => f.name === spec.format);
+        if (!format) throw new Error(`${def.type}: props "${key}" の形式 "${spec.format}" がありません（formats に渡してください）`);
+        out[key] = sanitizeText(String(value), format, ctx.mode);
+        break;
+      }
+      default:
+        out[key] = value;
     }
-    const format = formats.find((f) => f.name === spec.format);
-    if (!format) throw new Error(`${def.type}: props "${key}" の形式 "${spec.format}" がありません（formats に渡してください）`);
-    out[key] = sanitizeText(String(value), format, ctx.mode);
   }
   return out as PropsOf<D>;
+}
+
+/** フレームワークの Adapter が描く Node 1 つ（prepareFrameworkTree が集める） */
+export interface FrameworkNode {
+  node: ResolvedNode;
+  /** 親と、親の Slot の中の位置。ルートでは無い */
+  place?: { parent: ResolvedNode; index: number };
+  /** フレームワークで描く型なら、部品に渡す props（componentProps で検査したもの） */
+  props?: Readonly<Record<string, Json>>;
+}
+
+/** フレームワークの Adapter が、1 回の描画の前にそろえる材料 */
+export interface FrameworkTree {
+  /** 描く木。公開モードでは、評価しなかった表示条件のブロックを除く。ルートを除いたら null */
+  tree: ResolvedNode | null;
+  /** キー → Node と、その場所・props */
+  nodes: ReadonlyMap<string, FrameworkNode>;
+  /** HTML の描き方で描いた部分。ルートか、フレームワークで描く型の子の、HTML の描き方の型の Node のキー → 描いたもの */
+  parts: ReadonlyMap<string, HtmlPart>;
+}
+
+export interface FrameworkTreeOptions {
+  /** フレームワークで描く型の Definition。無い型は HTML の描き方（html）で描く */
+  definitionOf(type: TypeName): Definition | undefined;
+  html: HtmlRenderer;
+  /** リッチテキストの形式（componentProps）。既定は標準の形式 */
+  formats?: readonly TextFormat[];
+}
+
+/**
+ * フレームワークの Adapter が描く前に、木から材料をそろえる（フレームワークに依らない部分）。
+ * フレームワークで描く型の props を検査し、HTML の描き方の部分を穴を開けて描く（非同期。描き方が Promise を返しうる）。
+ * 公開モードでは、評価しなかった表示条件のブロックを除き、除いた型をコンソールに知らせる
+ */
+export async function prepareFrameworkTree(tree: ResolvedNode, ctx: RenderContext, options: FrameworkTreeOptions): Promise<FrameworkTree> {
+  const dropped = new Set<TypeName>();
+  const root = ctx.mode === "publish" ? withoutPendingConditions(tree, (node) => dropped.add(node.type)) : tree;
+  if (dropped.size > 0) {
+    console.warn(`[tajushin] 評価しなかった表示条件のブロック（${[...dropped].join("・")}）を描きませんでした。Resolve に context を渡してください`);
+  }
+  const framework = (type: TypeName): boolean => options.definitionOf(type) !== undefined;
+  const nodes = new Map<string, FrameworkNode>();
+  const parts = new Map<string, HtmlPart>();
+  const tasks: Promise<void>[] = [];
+  const walk = (node: ResolvedNode, place?: { parent: ResolvedNode; index: number }): void => {
+    const def = options.definitionOf(node.type);
+    nodes.set(node.key, { node, place, props: def && componentProps(def, node.props, ctx, options.formats) });
+    if (!def && (place === undefined || framework(place.parent.type))) {
+      tasks.push(options.html.renderPart(node, ctx, { framework, place }).then((part) => void parts.set(node.key, part)));
+    }
+    for (const children of Object.values(node.slots)) children.forEach((child, index) => walk(child, { parent: node, index }));
+  };
+  if (root) walk(root);
+  await Promise.all(tasks);
+  return { tree: root, nodes, parts };
+}
+
+/**
+ * HTML の部分を <template> で解析し（中身は動かず、画像も読み込まない）、RenderContext.inert（編集時の Agent の無害化）を通す。
+ * フレームワークの Adapter が、クライアントで描くとき、フレームワークの要素に組み直す前に呼ぶ。ブラウザでだけ使える
+ */
+export function parseHtmlPart(part: HtmlPart, ctx: RenderContext): DocumentFragment {
+  const template = document.createElement("template");
+  template.innerHTML = part.html;
+  ctx.inert?.(template.content);
+  return template.content;
 }
 
 /** 描き方を知らない型。公開時は何も出さず、編集時だけ目印を出す */

@@ -100,6 +100,11 @@ function applyMode(el: HTMLElement, narrow: boolean): void {
   openSection(parts, active);
 }
 
+/** タブにしてあるか（tajushin-tabs--ready） */
+function isReady(el: Element): boolean {
+  return el.classList.contains("tajushin-tabs--ready");
+}
+
 /** within の中（within 自身も）のタブの入れ物 */
 function tabsIn(within: Element): HTMLElement[] {
   return [...(within.matches(TABS) ? [within] : []), ...within.querySelectorAll(TABS)].filter((el) => el instanceof HTMLElement);
@@ -142,7 +147,7 @@ export function enableTabs(root: HTMLElement): () => void {
   const onClick = (e: MouseEvent): void => {
     const button = e.target instanceof Element ? e.target.closest<HTMLButtonElement>(".tajushin-tabs__tab, .tajushin-tabs__toggle") : null;
     const el = button?.closest<HTMLElement>(TABS);
-    if (!button || !el || !root.contains(el) || !el.classList.contains("tajushin-tabs--ready")) return;
+    if (!button || !el || !root.contains(el) || !isReady(el)) return;
     const parts = partsOf(el);
     const tab = parts.tabs.indexOf(button);
     if (tab >= 0) {
@@ -175,8 +180,6 @@ export function enableTabs(root: HTMLElement): () => void {
     selectTab(parts, next, true);
   };
 
-  const onNarrowChange = applyAll;
-
   /*
    * 描き直しに合わせて、タブにし直す（変わったところだけを見る）。
    * - 足された要素の中の、まだタブにしていないタブ（innerHTML の差し替えなど）
@@ -188,27 +191,25 @@ export function enableTabs(root: HTMLElement): () => void {
     // 外されたタブの、開いていたパネル（id で覚える）。足したタブに同じパネルがあれば、それを開く
     // （innerHTML で描き直したときも、開いているタブを保つ。パネルの id は Node のキーから作るので、同じ内容なら変わらない）
     const opened = new Set<string>();
+    const found = new Set<HTMLElement>();
     for (const record of records) {
+      const target = record.target;
+      if (record.type === "attributes") {
+        if (target instanceof HTMLElement && target.matches(TABS) && !isReady(target)) found.add(target);
+        continue;
+      }
       for (const removed of record.removedNodes) {
         if (!(removed instanceof Element)) continue;
         for (const el of tabsIn(removed)) {
-          if (!el.classList.contains("tajushin-tabs--ready")) continue;
+          if (!isReady(el)) continue;
           const parts = partsOf(el);
           const id = parts.panels[activeOf(parts)]?.id;
           if (id) opened.add(id);
         }
       }
-    }
-    const found = new Set<HTMLElement>();
-    for (const record of records) {
-      const target = record.target;
-      if (record.type === "attributes") {
-        if (target instanceof HTMLElement && target.matches(TABS) && !target.classList.contains("tajushin-tabs--ready")) found.add(target);
-        continue;
-      }
       for (const added of record.addedNodes) {
         if (!(added instanceof Element)) continue;
-        for (const el of tabsIn(added)) if (!el.classList.contains("tajushin-tabs--ready")) found.add(el);
+        for (const el of tabsIn(added)) if (!isReady(el)) found.add(el);
         const parent = added.parentElement;
         if (parent?.matches(TABS) && added.matches(".tajushin-tabs__section, .tajushin-tabs__list")) found.add(parent);
       }
@@ -227,12 +228,12 @@ export function enableTabs(root: HTMLElement): () => void {
   applyAll();
   root.addEventListener("click", onClick);
   root.addEventListener("keydown", onKeyDown);
-  narrow.addEventListener("change", onNarrowChange);
+  narrow.addEventListener("change", applyAll);
   return () => {
     observer.disconnect();
     root.removeEventListener("click", onClick);
     root.removeEventListener("keydown", onKeyDown);
-    narrow.removeEventListener("change", onNarrowChange);
-    for (const el of tabsIn(root)) if (el.classList.contains("tajushin-tabs--ready")) resetMode(el);
+    narrow.removeEventListener("change", applyAll);
+    for (const el of tabsIn(root)) if (isReady(el)) resetMode(el);
   };
 }

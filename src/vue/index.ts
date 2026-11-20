@@ -21,14 +21,15 @@ import {
 import { blockAttributes } from "../blocks/html";
 import type { Definition, Json, PropValue, ResolvedNode, TypeName } from "../core/index";
 import {
-  componentProps,
   createHtmlRenderer,
   editablePropAttrs,
-  markerEnd,
-  markerStart,
+  markerText,
   nodeFrameAttrs,
+  parseHtmlPart,
+  prepareFrameworkTree,
   viewState,
-  withoutPendingConditions,
+  type FrameworkNode,
+  type FrameworkTree,
   type HtmlComponent,
   type HtmlPart,
   type RenderContext,
@@ -114,20 +115,9 @@ export function useTajushin(): TajushinNode {
   return node;
 }
 
-/** Node の場所（親と、親の Slot の中の位置） */
-interface Place {
-  node: ResolvedNode;
-  parent?: ResolvedNode;
-  index?: number;
-}
-
-/** 1 回の描画の材料。描く前に（非同期に）そろえ、Vue の描画は同期で行う */
-interface State {
-  tree: ResolvedNode | null;
+/** 1 回の描画の材料（prepareFrameworkTree がそろえる）。描く前に（非同期に）そろえ、Vue の描画は同期で行う */
+interface State extends FrameworkTree {
   ctx: RenderContext;
-  places: ReadonlyMap<string, Place>;
-  /** HTML の描き方で描いた部分（Vue の部品で描く Node の子か、ルートの、HTML の描き方の型の Node のキー → 描いたもの） */
-  parts: ReadonlyMap<string, HtmlPart>;
   /** SSR か（HTML の部分を、解析せずに文字列のまま差し込む） */
   ssr: boolean;
 }
@@ -141,33 +131,14 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
   );
   const html = createHtmlRenderer(options.html ?? {});
   const framework = (type: TypeName): boolean => blocks.has(type);
-  /** 解析した HTML の部分（同じ描画の中で、描き直すたびに解析し直さない） */
-  const parsed = new WeakMap<HtmlPart, DocumentFragment>();
-  const warned = new Set<string>();
 
   async function prepare(tree: ResolvedNode, ctx: RenderContext, ssr: boolean): Promise<State> {
-    const root =
-      ctx.mode === "publish"
-        ? withoutPendingConditions(tree, (node) => {
-            if (warned.has(node.type)) return;
-            warned.add(node.type);
-            console.warn(`[tajushin] 評価しなかった表示条件のブロック（${node.type}）を描きませんでした。Resolve に context を渡してください`);
-          })
-        : tree;
-    const places = new Map<string, Place>();
-    const parts = new Map<string, HtmlPart>();
-    const tasks: Promise<void>[] = [];
-    const walk = (node: ResolvedNode, parent?: ResolvedNode, index?: number): void => {
-      places.set(node.key, { node, parent, index });
-      if (!framework(node.type) && (parent === undefined || framework(parent.type))) {
-        const place = parent && index !== undefined ? { parent, index } : undefined;
-        tasks.push(html.renderPart(node, ctx, { framework, place }).then((part) => void parts.set(node.key, part)));
-      }
-      for (const children of Object.values(node.slots)) children.forEach((child, i) => walk(child, node, i));
-    };
-    if (root) walk(root);
-    await Promise.all(tasks);
-    return { tree: root, ctx, places, parts, ssr };
+    const prepared = await prepareFrameworkTree(tree, ctx, {
+      definitionOf: (type) => blocks.get(type)?.definition,
+      html,
+      formats: options.formats,
+    });
+    return { ...prepared, ctx, ssr };
   }
 
   const child = (key: string): VNodeChild => h(NodeView, { key, nodeKey: key });
@@ -176,16 +147,7 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
   /** HTML の描き方で描いた部分を、Vue の VNode にする。穴の位置には、その Node を描く */
   function partVNodes(state: State, part: HtmlPart): VNodeChild[] {
     if (state.ssr) return part.split().flatMap((piece) => (typeof piece !== "string" ? [child(piece.key)] : piece ? [createStaticVNode(piece, 0)] : []));
-    let content = parsed.get(part);
-    if (!content) {
-      // <template> の中身は動かず、画像も読み込まない。Vue の要素にする前に、Agent の無害化を通す
-      const template = document.createElement("template");
-      template.innerHTML = part.html;
-      content = template.content;
-      state.ctx.inert?.(content);
-      parsed.set(part, content);
-    }
-    return toVNodes(content.childNodes, part, child);
+    return toVNodes(parseHtmlPart(part, state.ctx).childNodes, part, child);
   }
 
   /** Node 1 つ。Vue の部品で描く型なら部品を（編集モードではマーカーで囲んで）、ほかは HTML の部分を描く */
@@ -194,49 +156,46 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
     props: { nodeKey: { type: String, required: true } },
     setup(props) {
       const state = inject(STATE)!;
-      const place = (): Place => state.value!.places.get(props.nodeKey)!;
+      const at = (): FrameworkNode => state.value!.nodes.get(props.nodeKey)!;
       const ctx = (): RenderContext => state.value!.ctx;
       provide(NODE, {
         get mode() {
           return ctx().mode;
         },
         get node() {
-          return place().node;
+          return at().node;
         },
         get parent() {
-          return place().parent;
+          return at().place?.parent;
         },
         get index() {
-          return place().index;
+          return at().place?.index;
         },
         get props() {
-          const { node } = place();
-          const block = blocks.get(node.type);
-          return block ? componentProps(block.definition, node.props, ctx(), options.formats) : node.props;
+          return at().props ?? at().node.props;
         },
         editable: (prop, placeholder) => editablePropAttrs(ctx(), prop, placeholder),
         frame: () => nodeFrameAttrs(ctx()),
-        view: (initial) => viewState(ctx(), place().node.key, initial),
+        view: (initial) => viewState(ctx(), at().node.key, initial),
       } satisfies TajushinNode);
 
       return () => {
         const current = state.value;
-        const at = current?.places.get(props.nodeKey);
-        if (!current || !at) return null;
-        const { node } = at;
+        const entry = current?.nodes.get(props.nodeKey);
+        if (!current || !entry) return null;
+        const { node } = entry;
         const block = blocks.get(node.type);
         if (!block) {
           const part = current.parts.get(node.key);
           return part ? partVNodes(current, part) : null;
         }
-        const all = componentProps(block.definition, node.props, current.ctx, options.formats);
         const passed: Record<string, unknown> = { ...blockAttributes(block.definition, node.props) };
-        for (const [key, value] of Object.entries(all)) if (block.declared.has(key)) passed[key] = value;
+        for (const [key, value] of Object.entries(entry.props ?? {})) if (block.declared.has(key)) passed[key] = value;
         const slots: Record<string, () => VNodeChild[]> = {};
         for (const [name, children] of Object.entries(node.slots)) slots[name] = () => children.map((c) => child(c.key));
         const vnode = h(block.component, passed, slots);
         if (current.ctx.mode !== "edit") return vnode;
-        return [h(Comment, commentText(markerStart(node.key))), vnode, h(Comment, commentText(markerEnd(node.key)))];
+        return [h(Comment, markerText(node.key)), vnode, h(Comment, markerText(node.key, true))];
       };
     },
   });
@@ -310,11 +269,6 @@ function declaredProps(component: Component): ReadonlySet<string> {
   const props = (component as { props?: unknown }).props;
   const names = Array.isArray(props) ? (props as string[]) : props && typeof props === "object" ? Object.keys(props) : [];
   return new Set(names.map(camelize));
-}
-
-/** マーカーの文字列（<!--…-->）の中身 */
-function commentText(marker: string): string {
-  return marker.slice("<!--".length, -"-->".length);
 }
 
 /**

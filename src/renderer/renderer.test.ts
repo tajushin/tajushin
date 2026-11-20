@@ -199,7 +199,6 @@ describe("renderPart（フレームワークの木に、HTML の描き方の部�
 
   it("フレームワークの型の子孫は描かずに穴を入れ、穴は HTML の中の順に並べる。ルートには親と位置を渡す", async () => {
     const part = await html.renderPart(grid, { mode: "publish" }, { framework, place: { parent: leaf("root", "vue:page"), index: 2 } });
-    expect(part.holes).toEqual(["v1", "v2"]);
     expect(shown(part.split())).toBe(
       '<div class="grid" data-at="root#2"><div class="two"><p>&lt;!--x--&gt;</p>[v1]</div><div class="cell">[v2]</div></div>',
     );
@@ -220,7 +219,6 @@ describe("renderPart（フレームワークの木に、HTML の描き方の部�
     expect(a.holeOf(comment)).toBe("v1");
     expect(b.holeOf(comment)).toBeNull();
     expect(a.holeOf("tj-hole:v1")).toBeNull();
-    expect(a.holeOf(comment.replace("v1", "t1"))).toBeNull(); // 穴でない Node のキー
   });
 });
 

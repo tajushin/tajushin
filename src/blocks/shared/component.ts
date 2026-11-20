@@ -47,22 +47,15 @@ export function blockComponent(def: Definition, render: HtmlComponent, regions: 
   };
 }
 
-/** 型ごとの、余白の props（marginProps）の定義 */
-const marginSpecs = new WeakMap<Definition, readonly (readonly [MarginKey, NumberProp])[]>();
-
 /**
  * ブロックの一番外の要素に付ける、余白の属性（tajushin-block クラスと --tajushin-margin-*）。
  * def が余白の props（marginProps）を持たなければ空。フレームワークの部品（tajushin/vue など）にも、同じ余白をこれで付ける
  */
 export function blockAttributes(def: Definition, props: Readonly<Record<string, Json>>): { class?: string; style?: string } {
-  let margins = marginSpecs.get(def);
-  if (!margins) {
-    margins = MARGIN_KEYS.flatMap((key) => {
-      const spec = def.props[key];
-      return spec?.kind === "number" ? [[key, spec] as const] : [];
-    });
-    marginSpecs.set(def, margins);
-  }
+  const margins = MARGIN_KEYS.flatMap((key) => {
+    const spec = def.props[key];
+    return spec?.kind === "number" ? [[key, spec] as const] : [];
+  });
   if (margins.length === 0) return {};
   const style = marginVars(margins, props);
   return style ? { class: "tajushin-block", style } : { class: "tajushin-block" };

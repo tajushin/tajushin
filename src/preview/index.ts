@@ -168,6 +168,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   let animateNext = false;
   /** クライアントで描く Renderer（Renderer.mount）で描いているときの操作。文字列で描いているときは null */
   let handle: RenderHandle | null = null;
+  /** クライアントで描く Renderer が DOM に反映している間か */
+  let committing = false;
   let editing: Editing | null = null;
   /** ボタンを押している間は DOM を差し替えない（押した要素が消えるとクリックが失われる） */
   let pointerDown = false;
@@ -213,28 +215,38 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         // クライアントで描く Renderer が、HTML の描き方の部分を解析した直後に通す（文字列で描くときと同じ無害化）
         inert: (content) => void makeInert(content, keys),
       };
+      // DOM に反映する関数（反映した後のマーカーを返す）。クライアントで描く Renderer はそれ自身が、文字列で描くならここで作る
       const mount = mountHandle();
+      let commit: () => Promise<Map<string, MarkerRange>>;
       if (mount) {
-        const commit = await mount.prepare(tree, ctx);
-        if (seq !== renderSeq || editing) return; // 後から来た描画と、その場での編集を優先する
-        viewShown = shown;
-        const before = positionsToAnimate();
-        await commit();
-        ranges = scanMarkers(container);
-        rendered(before);
-        return;
+        const apply = await mount.prepare(tree, ctx);
+        commit = async () => {
+          // 反映による DOM の変化は、DOM を見る仕組み（domObserver）で拾い直さない（この後で集める）
+          committing = true;
+          try {
+            await apply();
+          } finally {
+            domObserver.takeRecords();
+            committing = false;
+          }
+          return scanMarkers(container);
+        };
+      } else {
+        const html = await renderer.renderToString(tree, ctx);
+        commit = async () => {
+          // いったん <template> で解析し（中身は動かず、画像も読み込まない）、無害化してから入れる
+          const template = document.createElement("template");
+          template.innerHTML = html;
+          const scanned = makeInert(template.content, keys);
+          container.replaceChildren(template.content);
+          // 無害化で集めたマーカーは、文書に移しても同じ Comment なので、そのまま使う
+          return scanned ?? scanMarkers(container);
+        };
       }
-      const html = await renderer.renderToString(tree, ctx);
       if (seq !== renderSeq || editing) return; // 後から来た描画と、その場での編集を優先する
       viewShown = shown;
       const before = positionsToAnimate();
-      // いったん <template> で解析し（中身は動かず、画像も読み込まない）、無害化してから入れる
-      const template = document.createElement("template");
-      template.innerHTML = html;
-      const scanned = makeInert(template.content, inertKeys);
-      container.replaceChildren(template.content);
-      // 無害化で集めたマーカーは、文書に移しても同じ Comment なので、そのまま使う
-      ranges = scanned ?? scanMarkers(container);
+      ranges = await commit();
       rendered(before);
     } catch (err) {
       reportError(err);
@@ -782,7 +794,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   resizeObserver.observe(container);
   // クライアントで描くとき、部品が自分で描き直したら（非同期に読んだデータなど）、マーカーと枠を集め直す
   const domObserver = new MutationObserver(() => {
-    if (!handle || editing) return;
+    if (!handle || editing || committing) return;
     ranges = scanMarkers(container);
     collectFrames();
     layoutChanged();

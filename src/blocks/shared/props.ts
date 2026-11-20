@@ -1,8 +1,7 @@
 import { validValue, type Definition, type Json, type PropSpec } from "../../core/index";
 import {
-  PLACEHOLDER_ATTRIBUTE,
-  editableProp,
-  html,
+  attributesHtml,
+  editablePropAttrs,
   propString,
   rawHtml,
   sanitizeText,
@@ -56,7 +55,5 @@ export function richText(value: Json | undefined, format: TextFormat, ctx: Rende
  * placeholder は、要素が空のときに出す目印の文言（blocks.css が data-tajushin-placeholder を ::before で出す）
  */
 export function editable(ctx: RenderContext, key: string, placeholder?: string): SafeHtml {
-  if (ctx.mode !== "edit") return rawHtml("");
-  const mark = placeholder === undefined ? "" : html` ${rawHtml(PLACEHOLDER_ATTRIBUTE)}="${placeholder}"`;
-  return html`${rawHtml(editableProp(ctx, key))}${mark}`;
+  return rawHtml(attributesHtml(editablePropAttrs(ctx, key, placeholder)));
 }

@@ -1,4 +1,5 @@
 import type { Json, Node, Registry } from "tajushin/core";
+import { disclosureOf, gridOf, textOf } from "../site/seed";
 
 // 保存された内容が無いときの、LP の初期内容。基本ブロック（見出し・本文・ボタン・グリッド・開閉）と、
 // Vue のカード（カードの並び・特長・料金・お客様の声）を混ぜて組む。料金のカードは基本ブロックのグリッドのマスに入れる
@@ -7,7 +8,7 @@ import type { Json, Node, Registry } from "tajushin/core";
 export function createLpSeed(registry: Registry): Node {
   const page = registry.createNode("lp:page");
   const node = (type: string, props: Record<string, Json> = {}): Node => registry.createNode(type, props);
-  const text = (html: string): Node => node("tajushin:text", { text: html });
+  const text = (html: string): Node => textOf(registry, html);
   const heading = (html: string, level = "h2"): Node => node("tajushin:heading", { text: html, level });
 
   page.slots!.main!.push(
@@ -39,30 +40,35 @@ export function createLpSeed(registry: Registry): Node {
 
     heading("料金プラン"),
     text("<p>料金のカードは、基本ブロックのグリッドのマスに置いた Vue の部品です。</p>"),
-    gridOf(registry, [
-      node("lp:pricing-card", {
-        plan: "フリー",
-        price: "¥0",
-        period: "month",
-        features: "<li>メンバー 3 人まで</li><li>タスク 100 件まで</li>",
-        ctaLabel: "無料で始める",
-      }),
-      node("lp:pricing-card", {
-        plan: "チーム",
-        price: "¥980",
-        period: "month",
-        features: "<li>メンバー 20 人まで</li><li>タスクは無制限</li><li>期限の通知</li>",
-        ctaLabel: "14 日間 試す",
-        featured: true,
-      }),
-      node("lp:pricing-card", {
-        plan: "ビジネス",
-        price: "¥9,800",
-        period: "year",
-        features: "<li>メンバーは無制限</li><li>権限の管理</li><li>電話での相談</li>",
-        ctaLabel: "相談する",
-      }),
-    ]),
+    gridOf(
+      registry,
+      3,
+      [
+        node("lp:pricing-card", {
+          plan: "フリー",
+          price: "¥0",
+          period: "month",
+          features: "<li>メンバー 3 人まで</li><li>タスク 100 件まで</li>",
+          ctaLabel: "無料で始める",
+        }),
+        node("lp:pricing-card", {
+          plan: "チーム",
+          price: "¥980",
+          period: "month",
+          features: "<li>メンバー 20 人まで</li><li>タスクは無制限</li><li>期限の通知</li>",
+          ctaLabel: "14 日間 試す",
+          featured: true,
+        }),
+        node("lp:pricing-card", {
+          plan: "ビジネス",
+          price: "¥9,800",
+          period: "year",
+          features: "<li>メンバーは無制限</li><li>権限の管理</li><li>電話での相談</li>",
+          ctaLabel: "相談する",
+        }),
+      ],
+      { narrow: "stack" },
+    ),
 
     heading("お客様の声"),
     cardsOf(registry, 2, [
@@ -93,20 +99,4 @@ function cardsOf(registry: Registry, columns: number, cards: Node[]): Node {
   const grid = registry.createNode("lp:card-grid", { columns });
   grid.slots!.cards = cards;
   return grid;
-}
-
-/** 基本ブロックのグリッド（1 行・blocks の数の列）のマスに、左から blocks を入れる */
-function gridOf(registry: Registry, blocks: Node[]): Node {
-  const grid = registry.createNode("tajushin:grid", { columns: blocks.length, rows: 1, narrow: "stack" });
-  grid.slots!.cells!.forEach((cell, i) => {
-    const block = blocks[i];
-    if (block) cell.slots!.content = [block];
-  });
-  return grid;
-}
-
-function disclosureOf(registry: Registry, title: string, content: Node): Node {
-  const disclosure = registry.createNode("tajushin:disclosure", { title });
-  disclosure.slots!.content = [content];
-  return disclosure;
 }
