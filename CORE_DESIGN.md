@@ -122,7 +122,8 @@ const faq = defineType({
   },
   capabilities: [],                        // "raw-html" "script" など（10.4）
   migrate: {
-    1: (node) => ({ ...node, props: { ...node.props, jsonLd: "auto" } }),   // v1 → v2
+    // v1 → v2: 真偽値の schema を、選択肢の jsonLd にした（props の形が変わるので版を上げる。4.5）
+    1: ({ props: { schema, ...props }, ...node }) => ({ ...node, props: { ...props, jsonLd: schema === false ? "none" : "auto" } }),
   },
   editor: { label: "FAQ", icon: "faq" },
   import: { match: (el, ctx) => null },    // Importer 用（12 章）。任意
@@ -163,7 +164,30 @@ end を 1 単位（分）後にする。パーツ（parts の Slot の子）の 
 - **未知の型の Node は捨てない。** そのまま保持・保存し、Editor では「不明な型」として表示し、編集はさせない。
   Definition の配布が遅れた環境や、版の違うクライアントが混在しても、データが失われない。
 
-### 4.5 Migration
+### 4.5 版と Migration
+
+Definition の `version` は **Migration の版**。古いデータを、変えた後の Definition でそのまま同じ意味に読めない変更をしたときだけ上げ、
+その変換を `migrate` に書く。古いデータをそのまま読める変更では上げない。
+
+| | 変更 |
+|---|---|
+| 上げない（Migration は要らない） | 既定値のある props を足す。enum の選択肢を足す。値や Slot の数の範囲（min・max）を広げる。空でよい Slot を足す。描き方（HTML・CSS）や `editor` のヒントだけを変える |
+| 上げる（Migration を書く） | props の名前や形を変える。props を消す。enum の選択肢を減らす。値や Slot の数の範囲を狭める。空では困る Slot（min が 1 以上、`fill` で子を作る）を足す。既定値を変える |
+
+- 基準は、古いデータを**読み込めるか**ではなく、**意味（描いた結果）が変わらないか**。
+  足す props の既定値は、その props が無かったころの描き方と同じにする（例: 後から足したボタンの配置 `align` の既定値は `left` で、それまでの見た目と同じ）。
+- 既定値を変えるのは、上げる変更。`createNode` は既定値を props に書き込むので、作った後の Node は変わらないが、
+  その props を足す前に作った Node（キーが無い）は描いた結果が変わる。値が無くてよい数値の props（`optional`。既定値を書き込まない）は、
+  値の無いすべての Node が変わる。
+- 版を 2 つの数（互換のある変更の minor と、Migration が要る major）には分けない。互換のある変更では Core がすることが無く、
+  Node に記録しても読む側がいない。保存時に新しい版で書き戻すので、Node の版はその Node が持つ props も表さない
+  （足した props があるかは、キーを見ればわかる）。
+- 上げない変更をした後のデータを、変える前の Definition のクライアントが開いても、データは失われない。
+  知らない props はそのまま残り（Session は props の変更で指定したキーにしか触らない）、基本ブロックの描き方は、選択肢や数値の合わない値を既定値として描く（`validValue`）。
+- **データの版が Definition の版より新しい Node**（新しいクライアントが保存したデータを、古いクライアントが開いた）は、
+  未知の型（4.4）と同じく、そのまま保持・保存し、編集はさせない。Migration は逆向きには戻せないため。
+
+Migration の関数:
 
 - `migrate[n]` は v n → v n+1 の変換。Core が順に適用する。
 - 純粋・決定的な関数とする。同じ入力からは常に同じ出力。ID は変えない。
