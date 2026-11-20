@@ -776,7 +776,7 @@ interface ColorChoice { label: string; color: string }               // パレ�
 interface AttributeRule {
   check: ValueCheck;
   label?: string;               // リンクの入力欄などに出す名前
-  required?: boolean;           // これが無い（検査に通らない）要素は、このマークにしない（リンクの href）
+  required?: boolean;           // これが無い（検査に通らない）要素は、このマークにしない（リンクの href）。許可リストもタグを外して中身を残す（ほかの属性を残さない）
   publishOnly?: boolean;        // 公開の描画でだけ出す（13.1.6）
   capabilities?: string[];      // この属性を編集できる人を絞る（13.1.6）
 }

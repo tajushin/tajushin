@@ -234,6 +234,39 @@ describe("checkTextCapabilities", () => {
     expect(check(root(link(null)), root(link("x()")))).toEqual([]);
   });
 
+  it("必ず要る属性（href）が無い・空のリンクは、公開の出力でタグを外し、権限の要る属性（onclick）を残さない", () => {
+    for (const a of ['<a onclick="alert(1)">x</a>', '<a href="" onclick="alert(1)">x</a>', '<a href="   " onclick="alert(1)">x</a>']) {
+      expect(sanitizeText(a, siteText, "publish")).toBe("x");
+      expect(sanitizeText(a, siteText, "edit")).toBe("x");
+    }
+    // 中のリンクだけを外しても、外のリンクの閉じタグは保つ
+    expect(sanitizeText('<a href="/a">1<a onclick="y()">2</a>3</a>', siteText, "publish")).toBe('<a href="/a">123</a>');
+    expect(check(root(link(null)), root('<a onclick="alert(1)">x</a>'), [])).toEqual([]);
+  });
+
+  it("マークと読めない要素に付いた、そのマークの権限の要る属性も返す（同じ要素を使うマークが、必ず要る属性を持たないとき）", () => {
+    const span = (name: string, extra: Partial<TextMark>): TextMark => ({ name, label: name, tag: "span", control: { kind: "toggle" }, ...extra });
+    const shared = defineTextFormat({
+      name: "site-text",
+      structure: "inline",
+      marks: [
+        span("tracked", {
+          control: { kind: "choice", attr: "data-ref", choices: [] },
+          attributes: {
+            "data-ref": { check: plainText, required: true },
+            onclick: { check: plainText, publishOnly: true, capabilities: ["script"] },
+          },
+        }),
+        span("badge", { classes: { badge: ["hot"] } }),
+      ],
+    });
+    // span はほかのマーク（badge）も使うので、data-ref が無くても span は残り、onclick も公開の出力に出る
+    expect(sanitizeText('<span onclick="alert(1)">x</span>', shared, "publish")).toBe('<span onclick="alert(1)">x</span>');
+    expect(
+      checkTextCapabilities(root("x"), root('<span onclick="alert(1)">x</span>'), { registry, formats: [shared], allowedCapabilities: [] }),
+    ).toEqual([{ node: "n0", prop: "text", format: "site-text", mark: "tracked", attribute: "onclick" }]);
+  });
+
   it("マークの権限は、マークごと（属性の値ごと）に比べる", () => {
     const restricted = defineTextFormat({
       name: "site-text",

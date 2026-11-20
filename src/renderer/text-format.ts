@@ -292,7 +292,17 @@ function allowListOf(format: Pick<TextFormat, "structure" | "marks" | "align">, 
       (classes[mark.tag] ??= []).push(...Object.values(mark.classes).flat());
     }
   }
-  return { tags, styles, classes, attributes };
+  // 必ず要る属性（この描き方で出すもの）が無い要素は、どのマークでもないので、タグを外す（readMarkAttrs と同じ見方）。
+  // 同じ要素を使うマークが複数あれば、どのマークにも必ず要る属性だけにする（ほかのマークの要素を外さないように）
+  const required: Record<string, string[]> = {};
+  for (const tag of new Set(format.marks.map((mark) => mark.tag))) {
+    const lists = format.marks
+      .filter((mark) => mark.tag === tag)
+      .map((mark) => Object.entries(mark.attributes ?? {}).flatMap(([name, rule]) => (rule.required && (publish || !rule.publishOnly) ? [name] : [])));
+    const common = lists.reduce((a, b) => a.filter((name) => b.includes(name)));
+    if (common.length > 0) required[tag] = common;
+  }
+  return { tags, styles, classes, attributes, required };
 }
 
 /** 形式の許可リストに値を通す。mode は描画の ctx.mode。"edit" なら公開でだけ出す属性も落とす */

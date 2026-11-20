@@ -162,7 +162,7 @@ const sup: TextMark = { name: "sup", label: "上付き", tag: "sup", control: { 
 | `name` | 形式の中で一意な名前 |
 | `label` | ツールバー・案内に出す名前 |
 | `tag` | 書き出す要素（小文字） |
-| `attributes` | 要素に付ける属性と、その検査（`check`）。`required`（無ければこの装飾ではない）・`label`（入力欄の名前）・`publishOnly`・`capabilities` も書ける |
+| `attributes` | 要素に付ける属性と、その検査（`check`）。`required`（無ければこの装飾ではない。この属性が無い・検査に通らない要素は、描くときにタグを外して中身だけ残す）・`label`（入力欄の名前）・`publishOnly`・`capabilities` も書ける |
 | `styles` | style に書く CSS のプロパティと、その検査 |
 | `classes` | class に書く名前の候補（装飾の属性ごと）。候補が 1 つなら常に付く |
 | `control` | ツールバーの部品。`toggle`（付け外し）・`choice`（属性 1 つを候補から選ぶ）・`color`・`highlight`・`link` |

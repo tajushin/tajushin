@@ -1,6 +1,6 @@
 import type { Node, NodeId, Registry, RootSnapshot } from "../core/index";
 import { isRestricted } from "../core/index";
-import { readTags } from "./html";
+import { checkAttribute, readTags } from "./html";
 import { identifiedByTag, readMarkAttrs, restrictedParts, sanitizeText, type MarkAttrs, type TextFormat, type TextMark } from "./text-format";
 
 // 保存の API が使う、リッチテキストの装飾・属性ごとの権限の検査（CORE_DESIGN.md 13.1.6）。DOM を使わない。
@@ -89,9 +89,29 @@ function* restrictedItems(value: string, format: TextFormat, allowed: readonly s
     for (const mark of marks) {
       if (mark.tag !== tag.name) continue;
       const attrs = readMarkAttrs(mark, (name) => tag.attributes.get(name) ?? null, identifiedByTag(format, mark));
-      if (!attrs) continue;
-      yield* itemsOf(format, mark, attrs, allowed);
+      if (attrs) yield* itemsOf(format, mark, attrs, allowed);
+      else yield* strayItems(format, mark, tag.attributes, allowed);
     }
+  }
+}
+
+/**
+ * このマークと読めない要素（必ず要る属性が無いなど）に付いた、このマークの属性のうち、利用者に許されていないもの。
+ * 要素と属性の組を持てるのはマーク 1 つだけ（validateFormat）なので、どのマークの属性かは決まる。
+ * 許可リストがその要素に属性を残しても、権限の要る属性（onclick など）を見落とさないように、マークと読めるかに関係なく見る
+ */
+function* strayItems(
+  format: TextFormat,
+  mark: TextMark,
+  attributes: ReadonlyMap<string, string>,
+  allowed: readonly string[],
+): Generator<RestrictedItem> {
+  const markRestricted = isRestricted(mark.capabilities, allowed);
+  for (const [name, rule] of Object.entries(mark.attributes ?? {})) {
+    const raw = attributes.get(name);
+    const value = raw === undefined ? null : checkAttribute(name, raw, rule.check);
+    if (value === null || !(markRestricted || isRestricted(rule.capabilities, allowed))) continue;
+    yield { key: JSON.stringify([format.name, mark.name, name, value]), mark: mark.name, attribute: name };
   }
 }
 

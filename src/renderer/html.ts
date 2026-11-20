@@ -58,6 +58,11 @@ export interface HtmlAllowList {
    * ここに無い属性は、名前だけを見る。href・src は、検査の前に safeUrl を通す
    */
   attributes?: Readonly<Record<string, Readonly<Record<string, ValueCheck>>>>;
+  /**
+   * タグごとの、必ず要る属性。どれかが無い（検査に通らない）要素は、タグを外して中身を残す（ほかの属性も出さない）。
+   * 必ず要る属性で見分ける装飾（リンクの href）でない要素に、その装飾の属性（権限の要る onclick など）を残さないため
+   */
+  required?: Readonly<Record<string, readonly string[]>>;
 }
 
 // ── リッチテキストの装飾（色・背景色・行の揃え）。tajushin/richtext と、形式の宣言（text-format.ts）で使う ──
@@ -142,7 +147,8 @@ export function readAttributes(source: string): IterableIterator<RegExpMatchArra
  */
 export function sanitizeHtml(html: string, allow: HtmlAllowList): string {
   let out = "";
-  const open: string[] = [];
+  /** 開いている要素。shown が false のものは、必ず要る属性が無くてタグを外した要素（閉じタグも出さない） */
+  const open: OpenTag[] = [];
   let last = 0;
   TOKEN.lastIndex = 0;
   for (let m = TOKEN.exec(html); m; m = TOKEN.exec(html)) {
@@ -163,31 +169,39 @@ export function sanitizeHtml(html: string, allow: HtmlAllowList): string {
       }
       // 段落の中に段落（項目の中に項目）は入れられないので、開いているものを先に閉じる（ブラウザの解釈と揃える）
       const closes = AUTO_CLOSE_TAGS[name];
-      const closing = closes && open.findLast((tag) => closes.includes(tag));
-      if (closing !== undefined) out += closeUntil(open, closing);
-      out += `<${name}${sanitizeAttributes(attrs ?? "", allowed, {
+      const closing = closes && open.findLast((tag) => closes.includes(tag.name));
+      if (closing !== undefined) out += closeUntil(open, closing.name);
+      const kept = sanitizeAttributes(attrs ?? "", allowed, {
         styles: allow.styles?.[name] ?? {},
         classes: allow.classes?.[name],
         values: allow.attributes?.[name] ?? {},
-      })}>`;
-      if (!VOID_TAGS.has(name)) open.push(name);
+      });
+      const shown = (allow.required?.[name] ?? []).every((attr) => kept.names.has(attr));
+      if (shown) out += `<${name}${kept.html}>`;
+      if (!VOID_TAGS.has(name)) open.push({ name, shown });
     } else if (closeName !== undefined) {
       const name = closeName.toLowerCase();
-      if (open.includes(name)) out += closeUntil(open, name);
+      if (open.some((tag) => tag.name === name)) out += closeUntil(open, name);
     }
     // コメント・<!DOCTYPE>・<?…> は捨てる
   }
   out += escapeText(html.slice(last));
-  while (open.length > 0) out += `</${open.pop()}>`;
+  out += closeUntil(open, null);
   return out;
 }
 
-/** 開いているタグを、name まで内側から順に閉じる */
-function closeUntil(open: string[], name: string): string {
+interface OpenTag {
+  name: string;
+  /** タグを出したか（必ず要る属性が無くて外した要素は false。閉じタグも出さない） */
+  shown: boolean;
+}
+
+/** 開いているタグを、name まで内側から順に閉じる（null なら全部） */
+function closeUntil(open: OpenTag[], name: string | null): string {
   let out = "";
   for (let tag = open.pop(); tag !== undefined; tag = open.pop()) {
-    out += `</${tag}>`;
-    if (tag === name) break;
+    if (tag.shown) out += `</${tag.name}>`;
+    if (tag.name === name) break;
   }
   return out;
 }
@@ -202,8 +216,10 @@ interface AttributeChecks {
   values: Checks;
 }
 
-function sanitizeAttributes(source: string, allowed: readonly string[], checks: AttributeChecks): string {
+/** 許した属性を検査に通して出す。html は出す属性の並び、names は出した属性の名前 */
+function sanitizeAttributes(source: string, allowed: readonly string[], checks: AttributeChecks): { html: string; names: Set<string> } {
   let out = "";
+  const names = new Set<string>();
   for (const [name, raw] of attributePairs(source)) {
     if (!allowed.includes(name)) continue;
     const value =
@@ -214,8 +230,9 @@ function sanitizeAttributes(source: string, allowed: readonly string[], checks: 
           : checkAttribute(name, raw, Object.hasOwn(checks.values, name) ? checks.values[name] : undefined);
     if (value === null || (value === "" && (name === "style" || name === "class"))) continue;
     out += ` ${name}="${escapeHtml(value)}"`;
+    names.add(name);
   }
-  return out;
+  return { html: out, names };
 }
 
 /**
