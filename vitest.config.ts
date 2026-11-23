@@ -1,10 +1,9 @@
-import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vitest/config";
-import { tajushinAliases } from "./vite.config.ts";
+import { sveltePlugin, tajushinAliases } from "./vite.config.ts";
 
 export default defineConfig({
   // tajushin/svelte（src/svelte/）とそのテストの .svelte を読む（node で走らせるので、サーバ用にコンパイルされる）
-  plugins: [svelte({ configFile: false })],
+  plugins: [sveltePlugin()],
   resolve: { alias: tajushinAliases },
   test: {
     include: ["src/**/*.test.ts"],

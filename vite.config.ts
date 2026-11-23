@@ -21,6 +21,12 @@ export const tajushinAliases = [
 ];
 
 /**
+ * .svelte をコンパイルするプラグイン（tajushin/svelte の部品と、Svelte の LP・テストの部品）。開発サーバ・テスト・LP のビルドで同じ設定にする。
+ * svelte.config.js は使わない（探さない）。プラグインはビルドごとに作る
+ */
+export const sveltePlugin = (): Plugin[] => svelte({ configFile: false });
+
+/**
  * 使い方のドキュメント（VitePress でビルドして demo/public/docs/ に置いたもの）の、
  * "/" で終わる URL を index.html に向ける。そうしないと開発サーバはデモの index.html を返してしまう
  */
@@ -52,7 +58,7 @@ export default defineConfig({
   // デモの「既存サイト」を開発サーバのルートにする
   root: "demo",
   // Vue の LP（demo/vue-lp/）の .vue と、Svelte の LP（demo/svelte-lp/）と tajushin/svelte（src/svelte/）の .svelte を読む
-  plugins: [docsIndex, vue(), svelte({ configFile: false })],
+  plugins: [docsIndex, vue(), sveltePlugin()],
   resolve: { alias: tajushinAliases },
   server: { port: 5173 },
   // デモは Vite ではビルドしない。npm run build が dist/ に出す、バンドラ無しで動くデモと配布物を、

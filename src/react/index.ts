@@ -17,6 +17,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { blockAttributes } from "../blocks/html";
 import type { Definition, PropsOf, ResolvedNode, TypeName } from "../core/index";
 import {
+  attributesOf,
   createHtmlRenderer,
   createRenderHandle,
   editablePropAttrs,
@@ -25,6 +26,7 @@ import {
   nodeFrameAttrs,
   parseHtmlPart,
   prepareFrameworkTree,
+  syncAttributes,
   viewState,
   type FrameworkNode,
   type FrameworkNodeInfo,
@@ -202,8 +204,12 @@ export function createReactRenderer(options: ReactRendererOptions): ReactRendere
         out.push(framed(state, marker.key, toReact(list.slice(i + 1, end), state, part)));
         i = end;
       } else if (node instanceof Element) {
-        const attrs = [...node.attributes].map((a) => ({ name: a.name, value: a.value, ns: a.namespaceURI }));
-        const props: Record<string, unknown> = { key: `e${i}`, ref: attributesRef(attrs) };
+        const attrs = attributesOf(node);
+        // 属性は React の props の名前に直さず、ref で付ける
+        const ref = (el: Element | null): void => {
+          if (el) syncAttributes(el, attrs);
+        };
+        const props: Record<string, unknown> = { key: `e${i}`, ref };
         // <template> の中身は子ではなく content に入る
         const template = node instanceof HTMLTemplateElement;
         if (template) props.dangerouslySetInnerHTML = { __html: node.innerHTML };
@@ -329,22 +335,6 @@ function placeholderNonce(): string {
 /** FragmentInstance の compareDocumentPosition（react-dom 19.3 にあるが、型にはまだ無い） */
 function comparable(fragment: FragmentInstance): FragmentInstance & { compareDocumentPosition(node: globalThis.Node): number } {
   return fragment as FragmentInstance & { compareDocumentPosition(node: globalThis.Node): number };
-}
-
-/**
- * 解析した要素の属性を、ref で付ける（React の props の名前に直さない）。描き直すたびに、外れた属性を外し、変わった属性を付け直す。
- * 名前空間のある属性（xlink:href など）は setAttributeNS で付ける
- */
-function attributesRef(attrs: readonly { name: string; value: string; ns: string | null }[]): (el: Element | null) => void {
-  return (el) => {
-    if (!el) return;
-    for (const name of el.getAttributeNames()) if (!attrs.some((a) => a.name === name)) el.removeAttribute(name);
-    for (const { name, value, ns } of attrs) {
-      if (el.getAttribute(name) === value) continue;
-      if (ns) el.setAttributeNS(ns, name, value);
-      else el.setAttribute(name, value);
-    }
-  };
 }
 
 /** style の文字列（"--a: 1rem; color: red"）を、React の style の表にする（commonMarginStyle の値を style に渡すときなど） */

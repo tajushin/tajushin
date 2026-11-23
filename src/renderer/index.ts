@@ -554,6 +554,31 @@ export function parseHtmlPart(part: HtmlPart, ctx: RenderContext): DocumentFragm
   return template.content;
 }
 
+/** 要素の属性 1 つ。名前空間のある属性（xlink:href など）は ns を持つ */
+export interface ElementAttribute {
+  name: string;
+  value: string;
+  ns: string | null;
+}
+
+/** 解析した要素の属性を控える（フレームワークの要素に組み直すとき、解析した DOM を持ち続けないように） */
+export function attributesOf(el: Element): ElementAttribute[] {
+  return [...el.attributes].map((a) => ({ name: a.name, value: a.value, ns: a.namespaceURI }));
+}
+
+/**
+ * 要素の属性を attrs に合わせる。フレームワークの属性に直さず、名前のまま付ける（class・style の文字列・on*・SVG の xlink など）。
+ * 外れた属性を外し、変わった属性を付け直す。名前空間のある属性は setAttributeNS で付ける（React の ref・Svelte の attachment が使う）
+ */
+export function syncAttributes(el: Element, attrs: readonly ElementAttribute[]): void {
+  for (const name of el.getAttributeNames()) if (!attrs.some((a) => a.name === name)) el.removeAttribute(name);
+  for (const { name, value, ns } of attrs) {
+    if (el.getAttribute(name) === value) continue;
+    if (ns) el.setAttributeNS(ns, name, value);
+    else el.setAttribute(name, value);
+  }
+}
+
 /** 描き方を知らない型。公開時は何も出さず、編集時だけ目印を出す */
 function unknownNode(node: ResolvedNode, ctx: RenderContext): string {
   if (ctx.mode === "publish") return "";

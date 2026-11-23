@@ -1,3 +1,4 @@
+import { BROWSER } from "esm-env";
 import { flushSync, mount as mountComponent, unmount, type Component } from "svelte";
 import { hasInertOutput, type Definition, type ResolvedNode, type TypeName } from "../core/index";
 import {
@@ -54,7 +55,7 @@ const Root = RootComponent as unknown as Component<{ state: State }>;
 
 export function createSvelteRenderer(options: SvelteRendererOptions): SvelteRenderer {
   const blocks = new Map<TypeName, SvelteBlock>();
-  for (const block of options.blocks as readonly SvelteBlock[]) {
+  for (const block of options.blocks) {
     // Preview Agent は、危ない出力の型をフレームワークで描くなら文字列で描くが、ブラウザ用にコンパイルした Svelte の部品は文字列に描けない
     if (hasInertOutput(block.definition)) {
       throw new Error(
@@ -67,7 +68,7 @@ export function createSvelteRenderer(options: SvelteRendererOptions): SvelteRend
   const framework = (type: TypeName): boolean => blocks.has(type);
   const context = (): Map<unknown, unknown> => new Map(options.context);
 
-  async function prepare(tree: ResolvedNode, ctx: RenderContext, ssr: boolean): Promise<State> {
+  async function prepare(tree: ResolvedNode, ctx: RenderContext, ssr = false): Promise<State> {
     const prepared = await prepareFrameworkTree(tree, ctx, {
       definitionOf: (type) => blocks.get(type)?.definition,
       html,
@@ -78,7 +79,10 @@ export function createSvelteRenderer(options: SvelteRendererOptions): SvelteRend
 
   const renderer: SvelteRenderer = {
     async renderToString(tree, ctx) {
-      if (typeof window !== "undefined") {
+      // ブラウザ用にコンパイルした部品は、文字列に描けない。BROWSER は Svelte と同じく、バンドラの条件（browser）で決まる
+      // （部品をどちら用にコンパイルしたかと一致する）。ブラウザ向けのバンドルでも下の svelte/server は消えないので、
+      // ブラウザ向けのビルドでは svelte/server を external にする（docs/guide/svelte.md）
+      if (BROWSER) {
         throw new Error("tajushin/svelte の renderToString は、サーバでだけ使えます（ブラウザでは、Svelte の部品がブラウザ用にコンパイルされるため）");
       }
       const { render } = await import("svelte/server");
@@ -89,7 +93,7 @@ export function createSvelteRenderer(options: SvelteRendererOptions): SvelteRend
       let instance: { update(next: State): void } | null = null;
       return createRenderHandle<State>(container, {
         framework,
-        prepare: (tree, ctx) => prepare(tree, ctx, false),
+        prepare,
         mount(state) {
           instance = mountComponent(Mount, { target: container, props: { initial: state }, context: context() });
           // 部品の effect（attachment など）は mount では走らないので、ここで走らせる（Agent が反映の直後に DOM を測るため）
@@ -106,6 +110,6 @@ export function createSvelteRenderer(options: SvelteRendererOptions): SvelteRend
       });
     },
   };
-  preparers.set(renderer, (tree, ctx) => prepare(tree, ctx, false));
+  preparers.set(renderer, prepare);
   return renderer;
 }

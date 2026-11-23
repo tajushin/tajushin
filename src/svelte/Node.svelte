@@ -1,8 +1,9 @@
 <script lang="ts">
   import { getContext, setContext, type Component } from "svelte";
   import { blockAttributes } from "../blocks/html";
-  import { editablePropAttrs, markerText, nodeFrameAttrs, parseHtmlPart, viewState, type FrameworkNode } from "../renderer/index";
+  import { editablePropAttrs, markerEnd, markerStart, nodeFrameAttrs, parseHtmlPart, viewState, type FrameworkNode } from "../renderer/index";
   import Html from "./Html.svelte";
+  import { htmlItems } from "./html-items";
   import Self from "./Node.svelte";
   import { NODE_KEY, STATE_KEY, type StateRef, type TajushinNode } from "./internal";
 
@@ -18,8 +19,8 @@
   const Block = $derived(block?.component as Component<Record<string, unknown>> | undefined);
   const attrs = $derived(block ? blockAttributes(block.definition, entry.node.props) : {});
   const part = $derived(block ? undefined : state.current.parts.get(entry.node.key));
-  // HTML の部分。クライアントでは解析して無害化した DOM を組み直し、SSR では穴で区切った HTML の間に Node を描く
-  const parsed = $derived(part && !state.current.ssr ? [...parseHtmlPart(part, ctx).childNodes] : undefined);
+  // HTML の部分。クライアントでは解析して無害化した DOM を木にして組み直し、SSR では穴で区切った HTML の間に Node を描く
+  const items = $derived(part && !state.current.ssr ? htmlItems(parseHtmlPart(part, ctx).childNodes, part, state.current.nodes) : undefined);
 
   setContext<TajushinNode>(NODE_KEY, {
     get mode() {
@@ -58,9 +59,9 @@
 
 {#if Block}
   <!-- マーカーと部品の間に空白を入れないよう、1 行に書く -->
-  {#if ctx.mode === "edit"}{@html `<!--${markerText(entry.node.key)}-->`}{/if}<Block {...entry.props} {slots} />{#if ctx.mode === "edit"}{@html `<!--${markerText(entry.node.key, true)}-->`}{/if}
-{:else if parsed && part}
-  <Html nodes={parsed} {part} />
+  {#if ctx.mode === "edit"}{@html markerStart(entry.node.key)}{/if}<Block {...entry.props} {slots} />{#if ctx.mode === "edit"}{@html markerEnd(entry.node.key)}{/if}
+{:else if items}
+  <Html {items} />
 {:else if part}
   {#each part.split() as piece}
     {#if typeof piece === "string"}

@@ -1,8 +1,7 @@
 import { join } from "node:path";
-import { svelte } from "@sveltejs/vite-plugin-svelte";
 import vue from "@vitejs/plugin-vue";
 import { build, type PluginOption } from "vite";
-import { tajushinAliases } from "../vite.config.ts";
+import { sveltePlugin, tajushinAliases } from "../vite.config.ts";
 import { ROOT } from "./package-layout.ts";
 
 // npm run build の最後（build-demo.ts の後。build-demo.ts は dist/ の中を作り直すため）。フレームワークで作った LP
@@ -16,7 +15,7 @@ const LPS: readonly { name: string; plugins: PluginOption[]; external?: string[]
   {
     name: "svelte-lp",
     // tajushin/svelte の部品（src/svelte/*.svelte）も、このプラグインでコンパイルする
-    plugins: [svelte({ configFile: false })],
+    plugins: [sveltePlugin()],
     // renderToString が読む svelte/server は、ブラウザでは使わない（ブラウザ用にコンパイルした部品は文字列に描けない）。
     // バンドルに入れると、使わないサーバ用のランタイムが入り、それが読む node:async_hooks の警告も出る
     external: ["svelte/server"],

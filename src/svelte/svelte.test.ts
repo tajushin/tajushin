@@ -40,7 +40,7 @@ const plain = (out: string): string => out.replace(/<!--(?:\[[-!]?\d*|\]|[a-z0-9
 describe("tajushin/svelte（SSR）", () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    vi.unstubAllGlobals();
+    vi.doUnmock("esm-env");
   });
 
   it("公開モードでは、検査した props と Slot の子を部品に渡し、HTML の描き方の中にも部品を描く。HTML の部分はそのまま入る", async () => {
@@ -81,8 +81,11 @@ describe("tajushin/svelte（SSR）", () => {
     expect(() => createSvelteRenderer({ blocks: [svelteBlock(raw, Card)] })).toThrow("t:card: 危ない出力");
   });
 
-  it("renderToString は、ブラウザでは使えない（部品がブラウザ用にコンパイルされるため）", async () => {
-    vi.stubGlobal("window", {});
-    await expect(renderer.renderToString(tree, { mode: "edit" })).rejects.toThrow("サーバでだけ");
+  it("renderToString は、ブラウザ向けのバンドルでは使えない（部品がブラウザ用にコンパイルされるため）", async () => {
+    // esm-env の BROWSER は、バンドラの条件（browser）で決まる。ここでは読み込み直して、ブラウザ向けのときを作る
+    vi.resetModules();
+    vi.doMock("esm-env", () => ({ BROWSER: true, DEV: false, NODE: false }));
+    const { createSvelteRenderer: create } = await import("./index");
+    await expect(create({ blocks: [] }).renderToString(tree, { mode: "edit" })).rejects.toThrow("サーバでだけ");
   });
 });
