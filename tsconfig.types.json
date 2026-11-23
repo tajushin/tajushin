@@ -12,5 +12,6 @@
     "types": ["vite/client"]
   },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts"]
+  // テストと、テストだけが使う部品・型（src/svelte/test/ など）は配布物に入れない
+  "exclude": ["src/**/*.test.ts", "src/**/test/**"]
 }

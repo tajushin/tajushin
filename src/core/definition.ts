@@ -249,6 +249,17 @@ export function isRestricted(capabilities: readonly string[] | undefined, allowe
   return allowed !== undefined && (capabilities ?? []).some((c) => !allowed.includes(c));
 }
 
+/** プレビューで無害化する capabilities（CORE_DESIGN.md 10.4） */
+const INERT_CAPABILITIES: readonly string[] = ["raw-html", "script"];
+
+/**
+ * 危ない出力（任意の HTML・スクリプト）を宣言した型か。Editor は、この型を描いたプレビューを無害化する。
+ * フレームワークの部品で描くと、Preview Agent は文字列で描く（フレームワークが入れる要素は、文書に入れる前に無害化できないため）
+ */
+export function hasInertOutput(def: Pick<Definition, "capabilities">): boolean {
+  return def.capabilities?.some((c) => INERT_CAPABILITIES.includes(c)) ?? false;
+}
+
 /**
  * ブロックセット。Editor のパレットで、ブロックをまとめて見出しを付けて出す単位（mountEditor の blockSets）。
  * Registry には、blocks を別に登録する

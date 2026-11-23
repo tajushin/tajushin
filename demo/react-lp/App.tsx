@@ -23,6 +23,9 @@ export function App({ tree, preview, onEdit, onReset }: { tree: ResolvedNode | n
             <a className="lp-nav__link" href="/vue-lp/">
               Vue の LP
             </a>
+            <a className="lp-nav__link" href="/svelte-lp/">
+              Svelte の LP
+            </a>
             <a className="lp-nav__link" href="/docs/">
               ドキュメント
             </a>

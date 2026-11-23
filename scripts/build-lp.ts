@@ -1,20 +1,29 @@
 import { join } from "node:path";
+import { svelte } from "@sveltejs/vite-plugin-svelte";
 import vue from "@vitejs/plugin-vue";
 import { build, type PluginOption } from "vite";
 import { tajushinAliases } from "../vite.config.ts";
 import { ROOT } from "./package-layout.ts";
 
 // npm run build の最後（build-demo.ts の後。build-demo.ts は dist/ の中を作り直すため）。フレームワークで作った LP
-// （demo/vue-lp/・demo/react-lp/）を Vite でビルドして dist/vue-lp/・dist/react-lp/ に出す。ほかのデモと違い .vue・.tsx の
-// 変換が要るので、バンドルする（tajushin も配布物の import map ではなく、src/ から一緒に入れる）。
+// （demo/vue-lp/・demo/react-lp/・demo/svelte-lp/）を Vite でビルドして dist/vue-lp/・dist/react-lp/・dist/svelte-lp/ に出す。
+// ほかのデモと違い .vue・.tsx・.svelte の変換が要るので、バンドルする（tajushin も配布物の import map ではなく、src/ から一緒に入れる）。
 // .tsx は Vite が tsconfig.json の jsx（react-jsx）で変換するので、React のプラグインは使わない
 
-const LPS: readonly { name: string; plugins: PluginOption[] }[] = [
+const LPS: readonly { name: string; plugins: PluginOption[]; external?: string[] }[] = [
   { name: "vue-lp", plugins: [vue()] },
   { name: "react-lp", plugins: [] },
+  {
+    name: "svelte-lp",
+    // tajushin/svelte の部品（src/svelte/*.svelte）も、このプラグインでコンパイルする
+    plugins: [svelte({ configFile: false })],
+    // renderToString が読む svelte/server は、ブラウザでは使わない（ブラウザ用にコンパイルした部品は文字列に描けない）。
+    // バンドルに入れると、使わないサーバ用のランタイムが入り、それが読む node:async_hooks の警告も出る
+    external: ["svelte/server"],
+  },
 ];
 
-for (const { name, plugins } of LPS) {
+for (const { name, plugins, external } of LPS) {
   await build({
     configFile: false,
     root: join(ROOT, "demo", name),
@@ -23,7 +32,7 @@ for (const { name, plugins } of LPS) {
     logLevel: "warn",
     resolve: { alias: tajushinAliases },
     plugins,
-    build: { outDir: join(ROOT, "dist", name), emptyOutDir: true },
+    build: { outDir: join(ROOT, "dist", name), emptyOutDir: true, rolldownOptions: { external } },
   });
   console.log(`${name} を dist/${name}/ に出した（Vite でバンドルした）`);
 }

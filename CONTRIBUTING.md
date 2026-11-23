@@ -10,6 +10,7 @@ README の「開発」のとおり。
 ```sh
 npm install
 npm --prefix tools/vue-tsc install   # Vue の部品（.vue）の型検査に使う vue-tsc（npm run check が使う）
+npm --prefix tools/svelte-check install   # Svelte の部品（.svelte）の型検査に使う svelte-check（npm run check が使う）
 npm run dev      # http://localhost:5173/
 ```
 

@@ -507,7 +507,7 @@ React・Svelte の Adapter でも使う部分は、フレームワークに依�
 
 フレームワークごとに違うのは、マーカーの出し方（Vue はコメントの VNode。React は Fragment ref と `locate`。9.3.1）と、
 解析した HTML を組み直す先（Vue は VNode で、属性は `^` を付けて属性のまま。React は要素で、属性は ref で `setAttribute`。
-Svelte は穴の位置に `mount(部品, { anchor })` の見込み）。
+Svelte は Adapter の部品が `<svelte:element>` に組み直し、属性は attachment で `setAttribute`。9.3.2）。
 
 ### 9.3 編集モードのマーカー
 
@@ -527,6 +527,7 @@ Overlay は「どの DOM 範囲がどの Node か」を知る必要がある。
   Agent は、`locate` があればそれを、無ければマーカーを使う。Agent の枠・ヒットテスト・ブロックの間・並べ替えは、
   どちらから作っても同じ「Node の範囲」だけを見る。入れ子の深さは木から求める（外側と内側の Node が同じ要素を持ちうるため）。
 - Vue の Adapter は、コメントの VNode でマーカーを出す（クライアントでも SSR でもコメントになり、並べ替えでは部品と一緒に動く）。
+  Svelte の Adapter は、`{@html}` でマーカーのコメントを出す（9.3.2）。
 
 #### 9.3.1 React Adapter
 
@@ -573,6 +574,25 @@ Fragment ref は React 19.3.0（2026-09-09）で安定版に入った
 |---|---|---|---|
 | Fiber の走査 | 境界コンポーネントの Fiber から子孫をたどり、最上位の DOM ノードを集める（React DevTools・its-fine と同じ手法） | なし | React の内部構造に依存する。版を固定して試験する |
 | `<template>` の境界 | Node の前後に空の `<template>` を置く | **あり** | 要素なので `:first-child`・`nth-child`・`+`・`~`・`> * + *`・`:empty` や、子の数を数える Script が狂う。描画の一致を崩すので最後の手段 |
+
+#### 9.3.2 Svelte Adapter
+
+Svelte 5 の部品で描く（`tajushin/svelte`）。マーカーは Vue と同じくコメントで出す。
+
+- 木は Adapter の部品（`Node.svelte`）が Node ごとに描く。編集モードでは、Svelte の部品で描く Node の前後に、
+  `{@html}` でマーカーのコメントを出す（クライアントでも SSR でもコメントになる）。
+- 部品の Slot は、Slot の名前を引数に取る snippet 1 つ（`slots`）で渡す（`{@render slots("cards")}`）。
+  Slot ごとに引数の無い snippet を作る公開の API が無く、`createRawSnippet` は要素 1 つしか描けない（包む要素が入る）ため。
+- HTML の部分は、クライアントでは Adapter の部品（`Html.svelte`）が `<svelte:element>` に組み直す（名前空間は `xmlns` で渡す）。
+  属性は attachment で `setAttribute` する（React と同じく、名前を直さずにそのまま付けるため）。
+  SSR では、穴で区切った文字列を `{@html}` で入れ、間に部品を描く。
+- Svelte は部品を、サーバ用とブラウザ用で別々にコンパイルする。`renderToString` はサーバでだけ、`mount` と `Content` はブラウザでだけ動く。
+  Preview Agent は、危ない出力（`raw-html`・`script`）の型をフレームワークで描くなら文字列で描く（9.2）が、ブラウザ用の部品は
+  文字列に描けない。そのため、その型を Svelte の部品に割り当てると `createSvelteRenderer` が例外を投げる（HTML の描き方で描く）。
+- 公開ページの `Content` は、Renderer ごとに部品を作れない（部品に props を束ねる公開の API が無い）ので、
+  `<Content {renderer} {tree} />` と Renderer を渡す。
+- Svelte の `{#each}`・`{#if}`・`<svelte:element>` は、DOM に目印の空のコメントを入れる（HTML の部分の要素 1 つにつき数個）。
+  コメントなので、セレクタと `:empty` には影響しない。
 
 ### 9.4 Remote HTML Renderer（PHP 等）
 

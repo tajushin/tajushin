@@ -1,5 +1,5 @@
 /*
- * LP（タスク帳）の CSS。Vue と React の LP で共通（どちらの部品も同じマークアップとクラス名で描く）。編集画面のプレビューにもそのまま効く。
+ * LP（タスク帳）の CSS。Vue・React・Svelte の LP で共通（どの部品も同じマークアップとクラス名で描く）。編集画面のプレビューにもそのまま効く。
  * 基本ブロックセットの CSS（blocks.css）を先に読み、色をこの LP の色にする
  */
 @import "tajushin/blocks/blocks.css";

@@ -9,10 +9,10 @@ import { DEMO_STORAGE_PREFIX, resetDemo } from "../site/reset";
 import { lpBlockSet, registry } from "./definitions";
 import { createLpSeed } from "./seed";
 
-// LP（Vue・React）に tajushin を後付けする部分のうち、フレームワークに依らないもの。同じページが 2 通りに動く:
+// LP（Vue・React・Svelte）に tajushin を後付けする部分のうち、フレームワークに依らないもの。同じページが 2 通りに動く:
 //   通常              … 保存した内容を、サイトのアプリの中で描き（renderer.Content）、「このページを編集」で Editor を開く
 //   ?tajushin=preview … Editor のプレビュー iframe として、Preview Agent を起動する（renderer.mount で、部品のまま描く）
-// LP のアプリ（外枠）を作るのは、それぞれの main（demo/vue-lp/main.ts・demo/react-lp/main.tsx）
+// LP のアプリ（外枠）を作るのは、それぞれの main（demo/vue-lp/main.ts・demo/react-lp/main.tsx・demo/svelte-lp/main.ts）
 
 export interface LpHost {
   /** プレビュー iframe として開いたか（?tajushin=preview） */

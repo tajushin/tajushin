@@ -1,7 +1,7 @@
 import type { Json, Node, Registry } from "tajushin/core";
 import { disclosureOf, gridOf, textOf } from "../site/seed";
 
-// 保存された内容が無いときの、LP の初期内容（Vue と React の LP で共通）。基本ブロック（見出し・本文・ボタン・グリッド・開閉）と、
+// 保存された内容が無いときの、LP の初期内容（Vue・React・Svelte の LP で共通）。基本ブロック（見出し・本文・ボタン・グリッド・開閉）と、
 // フレームワークの部品のカード（カードの並び・特長・料金・お客様の声）を混ぜて組む。料金のカードは基本ブロックのグリッドのマスに入れる
 // （HTML の描き方の中にフレームワークの部品を置ける例）。「タスク帳」はデモのための架空のサービス
 

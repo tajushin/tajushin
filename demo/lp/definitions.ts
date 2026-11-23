@@ -1,7 +1,7 @@
 import { Registry, defineType, type BlockSet } from "tajushin/core";
 import { basicBlocks, commonMarginProps, marginProps } from "tajushin/blocks";
 
-// LP（タスク帳）の Definition。Vue の LP（demo/vue-lp/）と React の LP（demo/react-lp/）が共通に使う。
+// LP（タスク帳）の Definition。Vue の LP（demo/vue-lp/）・React の LP（demo/react-lp/）・Svelte の LP（demo/svelte-lp/）が共通に使う。
 // Definition には描き方の都合を入れない。描き方は、それぞれの components/ の部品と renderer.ts
 
 /** LP のページ（ルート）。全ブロック共通の余白を持ち、本文に "block" グループの型を置ける */

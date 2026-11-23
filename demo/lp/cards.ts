@@ -1,4 +1,4 @@
-// LP のカードの、フレームワークに依らない部分（Vue と React の部品で共通）
+// LP のカードの、フレームワークに依らない部分（Vue・React・Svelte の部品で共通）
 
 /** 料金の期間の表示 */
 export const PERIODS = { month: "/ 月", year: "/ 年", once: "（買い切り）" } as const;

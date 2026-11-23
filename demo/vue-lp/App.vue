@@ -16,6 +16,7 @@ const Content = renderer.Content;
     <nav v-if="!preview" class="lp-nav">
       <a class="lp-nav__link" href="/">デモのトップ</a>
       <a class="lp-nav__link" href="/react-lp/">React の LP</a>
+      <a class="lp-nav__link" href="/svelte-lp/">Svelte の LP</a>
       <a class="lp-nav__link" href="/docs/">ドキュメント</a>
       <button type="button" class="lp-button lp-button--quiet" @click="$emit('reset')">初期の内容に戻す</button>
       <button type="button" class="lp-button" @click="$emit('edit')">このページを編集</button>

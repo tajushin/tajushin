@@ -9,7 +9,7 @@
     "build": "npm run docs:build && npm run build:lib && node scripts/build-demo.ts && node scripts/build-lp.ts && node scripts/build-quick-start.ts",
     "build:lib": "node scripts/build-lib.ts",
     "preview": "vite preview",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.core.json && node tools/vue-tsc/check.mjs",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.core.json && node tools/vue-tsc/check.mjs && node tools/svelte-check/check.mjs",
     "test": "vitest run",
     "check": "npm run typecheck && npm run test",
     "docs:dev": "vitepress dev docs",
@@ -17,6 +17,7 @@
     "docs:preview": "vitepress preview docs"
   },
   "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -24,6 +25,7 @@
     "lightningcss": "^1.33.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "svelte": "^5.59.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
     "vitepress": "^1.6.4",

@@ -1,0 +1,6 @@
+{
+  // svelte-check（tools/svelte-check/check.mjs）が使う。.svelte の中身まで型検査する（tajushin/svelte の部品と、そのテストの部品も）。
+  // 設定はルートの tsconfig.json のまま
+  "extends": "../../tsconfig.json",
+  "include": ["./**/*.ts", "./**/*.svelte", "../../src/svelte/**/*.ts", "../../src/svelte/**/*.svelte"]
+}

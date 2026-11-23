@@ -1,6 +1,6 @@
 import { clearMedia } from "./media";
 
-// デモの「初期の内容に戻す」。どのページ（Vue・React の LP も）も、内容は localStorage の同じ頭のキー（DEMO_STORAGE_PREFIX）に、
+// デモの「初期の内容に戻す」。どのページ（Vue・React・Svelte の LP も）も、内容は localStorage の同じ頭のキー（DEMO_STORAGE_PREFIX）に、
 // 画像は 1 つの IndexedDB に入れる。画像だけを消すとほかのページの画像が壊れるので、すべてのページの内容と画像を一緒に消す。
 // ページの一覧を持たず、頭が合うキーをすべて消す（ページを足しても、ここを直さずに済むように）
 
@@ -16,7 +16,7 @@ export async function resetDemo(): Promise<boolean> {
   const { confirmDialog } = await import("tajushin/editor");
   const ok = await confirmDialog({
     title: "初期の内容に戻しますか？",
-    message: "すべてのページ（Vue・React の LP も）について、保存した内容と画像を消して、デモの初期の内容に戻します。この操作は取り消せません。",
+    message: "すべてのページ（Vue・React・Svelte の LP も）について、保存した内容と画像を消して、デモの初期の内容に戻します。この操作は取り消せません。",
     confirmLabel: "初期の内容に戻す",
     danger: true,
   });

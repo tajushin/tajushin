@@ -1,0 +1,9 @@
+{
+  "name": "tajushin-svelte-check",
+  "private": true,
+  "description": "Svelte の部品（.svelte）の型検査。svelte-check は TypeScript 7 では動かないので、TypeScript 6 と一緒にここに分けて入れる（ルートの tsc は 7 のまま）",
+  "devDependencies": {
+    "svelte-check": "4.7.8",
+    "typescript": "6.0.3"
+  }
+}

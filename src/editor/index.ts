@@ -4,6 +4,7 @@ import {
   Session,
   conditionError,
   conditionsOf,
+  hasInertOutput,
   isCondition,
   isFixedTemplateBlock,
   isPropVisible,
@@ -146,7 +147,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   /** テンプレート固有ブロックの型。プレビューで見分けられるように描く */
   const templateTypes = registry.list().flatMap((d) => (isFixedTemplateBlock(d) ? [d.type] : []));
   /** 危ない出力を宣言した型。プレビューは、これらを描いた HTML を無害化してから入れる */
-  const inertTypes = registry.list().flatMap((d) => (d.capabilities?.some((c) => INERT_CAPABILITIES.includes(c)) ? [d.type] : []));
+  const inertTypes = registry.list().flatMap((d) => (hasInertOutput(d) ? [d.type] : []));
   /** この編集画面で許していない capabilities を宣言した型か。追加・編集させない（移動・削除はできる） */
   const notAllowed = (def: Definition): boolean => isRestricted(def.capabilities, options.allowedCapabilities);
 
@@ -1568,9 +1569,6 @@ function iconSpan(svg: string, className: string): HTMLElement {
   icon.innerHTML = svg;
   return icon;
 }
-
-/** プレビューで無害化する capabilities（CORE_DESIGN.md 10.4） */
-const INERT_CAPABILITIES: readonly string[] = ["raw-html", "script"];
 
 /** 期間の入力欄で選べる最後の日時（core:period の日時は、年が 4 桁） */
 const MAX_DATE_TIME = "9999-12-31T23:59";
