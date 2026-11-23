@@ -2,7 +2,6 @@
 
 `DESIGN_PLAN.md` の 3〜5 章（アーキテクチャ・Compositionモデル・コンテンツ階層）を、
 実装できる粒度に具体化する文書。
-`core.d.ts` は Definition の一例であり、この文書の対象ではない。
 
 ## 0. 決定事項
 
@@ -38,7 +37,7 @@
 
 ```
 利用者が用意するもの
-  Definitions ……… 型の定義（core.d.ts の内容はここ）
+  Definitions ……… 型の定義
   Renderer ……… Resolved Tree → HTML / DOM（Adapter 経由）
   Storage Adapter … Root の読み書き
 
@@ -132,7 +131,7 @@ const faq = defineType({
 
 - 宣言部分（props・slots・groups・capabilities・editor）はデータとして読める形にする。
   Editor はここから入力 UI を組み立て、Core は検証に使う。
-- TS の Node 型は Definition から推論する。`core.d.ts` のような型は、手書きせず生成・推論で得る方向にする。
+- TS の Node 型は Definition から推論する。Node の型を Definition とは別に手書きせず、生成・推論で得る方向にする。
 - 宣言で書けない検証は `validate(node) => Diagnostic[]` で足せる。
 
 ### 4.2 props の値の型
@@ -151,9 +150,10 @@ nodeRef と rootRef は**リンク**であり、描画の中身を取り込ま�
 ### 4.3 Trait
 
 複数の Definition に共通する props や条件をまとめた部品。
-`core.d.ts` の `CommonSettings` のうち elementId・addClasses・attrs は、Core に組み込まず Trait として提供する。
-displayPeriod・device は props にせず、Node の表示条件（7 章）で表す。Core が評価するもので、Core は props の意味を知らないため。
-移すときは意味の違いに気を付ける。displayPeriod の end は含む（以下）が、`core:period` の end は含まない（より前）ので、
+どのブロック・パーツにも付けられる設定のうち、elementId（ID）・addClasses（追加の class）・attrs（追加の属性）は、
+Core に組み込まず Trait として提供する。
+時限表示（displayPeriod）・端末別の表示（device）は props にせず、Node の表示条件（7 章）で表す。Core が評価するもので、Core は props の意味を知らないため。
+props の displayPeriod から移すときは意味の違いに気を付ける。displayPeriod の end は含む（以下）が、`core:period` の end は含まない（より前）ので、
 end を 1 単位（分）後にする。パーツ（parts の Slot の子）の device・displayPeriod は表示条件にできない（7.1）ので、
 親のブロックの条件にするか、props として持ってパーツの描き方で出し分ける。
 
