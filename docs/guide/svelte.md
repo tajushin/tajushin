@@ -85,7 +85,11 @@ Vue・React の `renderer.Content` と違い、Renderer を props で渡す）�
 
 Svelte は部品を、サーバ用とブラウザ用で別々にコンパイルする（Vite のプラグインが、SSR かどうかで描き分ける）。
 
-- `renderer.renderToString` はサーバでだけ使える（`svelte/server`）。ブラウザで呼ぶと例外を投げる。
+- `renderer.renderToString` はサーバでだけ使える（`svelte/server`）。ブラウザで呼ぶと、描けずに失敗したところで、
+  サーバでだけ使えると知らせる例外を投げる（もとの例外は `cause`）。どちら用にコンパイルしたかは、実行の条件（`browser`・`worker` など）
+  からは確かに分からないので、先には判定しない。
+- `renderToString` が返すのは body だけ。部品が `<svelte:head>` に入れたもの（`mount` と `Content` では `document.head` に入る）は
+  返せないので、出力に入らない（入れようとしたら、同じ Renderer では一度だけコンソールに知らせる）。必要なものはページの head に書く。
   ブラウザ向けのビルドでは、`svelte/server` を external にしておくと、使わないサーバ用のランタイムがバンドルに入らない
   （入れると、それが読む `node:async_hooks` の警告も出る。デモは `scripts/build-lp.ts` で `build.rolldownOptions.external` に入れている）。
 - `renderer.mount` と `Content` は、ブラウザでだけ使える。
@@ -101,6 +105,7 @@ Svelte は部品を、サーバ用とブラウザ用で別々にコンパイル�
 ## まだ無いもの
 
 - SSR の出力のハイドレーション。
+- `renderToString` で、部品が `<svelte:head>` に入れたものを返すこと。
 - 配布物（`dist/tajushin/`）の `tajushin/svelte`。今はリポジトリの `src/svelte/` から読む（配布物に入れるときは、Adapter の部品
   `*.svelte` をコンパイルするか、`.svelte` のまま配るかを決める）。
 - 基本ブロックの中のフォームの部品（`checked` など）は、属性を付けた後で付けるので、画面の状態に効かないことがある（React と同じ。

@@ -12,6 +12,7 @@ import {
   renderPublished,
   safeUrl,
   sanitizeText,
+  syncAttributes,
   viewState,
 } from "./index";
 
@@ -274,5 +275,34 @@ describe("フレームワークの部品が使う補助", () => {
     expect(editablePropAttrs({ mode: "publish" }, "title", "見出し")).toEqual({});
     expect(nodeFrameAttrs({ mode: "edit" })).toEqual({ "data-tj-frame": "" });
     expect(nodeFrameAttrs({ mode: "publish" })).toEqual({});
+  });
+});
+
+describe("syncAttributes", () => {
+  /** 属性の読み書きだけを持つ要素（テストは DOM の無い node で走る） */
+  const element = () => {
+    const attrs = new Map<string, string>();
+    return {
+      attrs,
+      getAttribute: (name: string) => attrs.get(name) ?? null,
+      setAttribute: (name: string, value: string) => void attrs.set(name, value),
+      setAttributeNS: (_ns: string, name: string, value: string) => void attrs.set(name, value),
+      removeAttribute: (name: string) => void attrs.delete(name),
+    };
+  };
+  const attr = (name: string, value: string) => ({ name, value, ns: null });
+
+  it("前に付けた属性と比べて、外れた属性を外し、変わった属性だけを付け直す", () => {
+    const el = element();
+    const target = el as unknown as Element;
+    syncAttributes(target, [attr("class", "disc"), attr("aria-expanded", "false"), attr("title", "a")]);
+    // 描いた後で、動き（開閉）が属性を変えた
+    el.attrs.set("aria-expanded", "true");
+    el.attrs.set("class", "disc disc--open");
+    // 描いたものが同じなら、描き直しても動きが変えた属性は戻さない。描いたものが変わった属性は付け直し、外れた属性は外す
+    syncAttributes(target, [attr("class", "disc"), attr("aria-expanded", "false"), attr("title", "b")]);
+    expect(Object.fromEntries(el.attrs)).toEqual({ class: "disc disc--open", "aria-expanded": "true", title: "b" });
+    syncAttributes(target, [attr("class", "disc"), attr("aria-expanded", "false")]);
+    expect(el.attrs.has("title")).toBe(false);
   });
 });

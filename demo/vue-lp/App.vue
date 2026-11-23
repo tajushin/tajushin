@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import type { ResolvedNode } from "tajushin/core";
-import { renderer } from "./renderer";
+import type { VueRenderer } from "tajushin/vue";
 
 // LP の外枠（ヘッダー・フッター）。tajushin が描くのは本文の場所（.lp-root）だけ。
 // 公開ページでは renderer.Content が保存した内容を描き、プレビューでは Preview Agent がその要素に描く
-// （プレビューでは中身を Vue に描かせない。Agent が別の Vue のアプリを置く）
-defineProps<{ tree: ResolvedNode | null; preview: boolean }>();
+// （プレビューでは中身を Vue に描かせない。Agent が別の Vue のアプリを置く）。
+// renderer は main.ts から受け取る（ここで import すると、renderer.ts を保存したときにこの部品も差し替えられ、
+// Agent が描いている .lp-root が作り直される）
+defineProps<{ renderer: VueRenderer; tree: ResolvedNode | null; preview: boolean }>();
 defineEmits<{ edit: []; reset: [] }>();
-const Content = renderer.Content;
 </script>
 
 <template>
@@ -24,7 +25,7 @@ const Content = renderer.Content;
   </header>
   <main class="lp-content">
     <div v-if="preview" class="lp-root"></div>
-    <div v-else class="lp-root"><Content v-if="tree" :tree="tree" /></div>
+    <div v-else class="lp-root"><component :is="renderer.Content" v-if="tree" :tree="tree" /></div>
   </main>
   <footer class="lp-footer">
     <p>タスク帳（tajushin のデモのための架空のサービス）。この LP は Vue 3 の部品と、tajushin の基本ブロックで描いています。</p>

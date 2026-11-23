@@ -3,6 +3,7 @@ import { defineType, type ResolvedNode } from "../core/index";
 import { html } from "../renderer/index";
 import { createSvelteRenderer, svelteBlock } from "./index";
 import Card from "./test/Card.svelte";
+import Head from "./test/Head.svelte";
 import List from "./test/List.svelte";
 import Page from "./test/Page.svelte";
 import { card, list, page } from "./test/definitions";
@@ -40,7 +41,8 @@ const plain = (out: string): string => out.replace(/<!--(?:\[[-!]?\d*|\]|[a-z0-9
 describe("tajushin/svelte（SSR）", () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    vi.doUnmock("esm-env");
+    vi.unstubAllGlobals();
+    vi.doUnmock("svelte/server");
   });
 
   it("公開モードでは、検査した props と Slot の子を部品に渡し、HTML の描き方の中にも部品を描く。HTML の部分はそのまま入る", async () => {
@@ -81,11 +83,33 @@ describe("tajushin/svelte（SSR）", () => {
     expect(() => createSvelteRenderer({ blocks: [svelteBlock(raw, Card)] })).toThrow("t:card: 危ない出力");
   });
 
-  it("renderToString は、ブラウザ向けのバンドルでは使えない（部品がブラウザ用にコンパイルされるため）", async () => {
-    // esm-env の BROWSER は、バンドラの条件（browser）で決まる。ここでは読み込み直して、ブラウザ向けのときを作る
+  it("部品が <svelte:head> に入れたものは出力に入らず、同じ Renderer では一度だけ知らせる", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const withHead = createSvelteRenderer({ blocks: [svelteBlock(page, Page), svelteBlock(card, Head)] });
+    const one = node("root", "t:page", {}, { main: [node("c1", "t:card", { title: "頭" })] });
+    for (let i = 0; i < 2; i++) {
+      const out = await withHead.renderToString(one, { mode: "publish" });
+      expect(out).toContain("<p>頭</p>");
+      expect(out).not.toContain("tj-test");
+    }
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("renderToString がブラウザで失敗したら（部品がブラウザ用にコンパイルされている）、分かる言葉で知らせる。サーバでは元の例外のまま", async () => {
+    // ブラウザ用にコンパイルした部品を svelte/server で描いたときの失敗を作る。モジュールを読み込み直す
+    // （svelte/server だけが別のインスタンスになり、後のテストの部品と食い違う）ので、このファイルの最後に置く
+    const failure = new TypeError("anchor.before is not a function");
     vi.resetModules();
-    vi.doMock("esm-env", () => ({ BROWSER: true, DEV: false, NODE: false }));
+    vi.doMock("svelte/server", () => ({
+      render: () => {
+        throw failure;
+      },
+    }));
     const { createSvelteRenderer: create } = await import("./index");
-    await expect(create({ blocks: [] }).renderToString(tree, { mode: "edit" })).rejects.toThrow("サーバでだけ");
+    await expect(create({ blocks: [] }).renderToString(tree, { mode: "edit" })).rejects.toBe(failure);
+    vi.stubGlobal("document", {});
+    await expect(create({ blocks: [] }).renderToString(tree, { mode: "edit" })).rejects.toThrow(
+      expect.objectContaining({ message: expect.stringContaining("サーバでだけ"), cause: failure }),
+    );
   });
 });

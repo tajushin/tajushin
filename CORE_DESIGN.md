@@ -589,6 +589,8 @@ Svelte 5 の部品で描く（`tajushin/svelte`）。マーカーは Vue と同�
 - Svelte は部品を、サーバ用とブラウザ用で別々にコンパイルする。`renderToString` はサーバでだけ、`mount` と `Content` はブラウザでだけ動く。
   Preview Agent は、危ない出力（`raw-html`・`script`）の型をフレームワークで描くなら文字列で描く（9.2）が、ブラウザ用の部品は
   文字列に描けない。そのため、その型を Svelte の部品に割り当てると `createSvelteRenderer` が例外を投げる（HTML の描き方で描く）。
+- `renderToString` は body だけを返す。部品が `<svelte:head>` に入れたものは、Renderer の契約（HTML を 1 つ返す）では返せないので、
+  出力に入らない（一度だけ知らせる）。
 - 公開ページの `Content` は、Renderer ごとに部品を作れない（部品に props を束ねる公開の API が無い）ので、
   `<Content {renderer} {tree} />` と Renderer を渡す。
 - Svelte の `{#each}`・`{#if}`・`<svelte:element>` は、DOM に目印の空のコメントを入れる（HTML の部分の要素 1 つにつき数個）。

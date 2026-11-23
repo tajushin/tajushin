@@ -1,4 +1,3 @@
-import { BROWSER } from "esm-env";
 import { flushSync, mount as mountComponent, unmount, type Component } from "svelte";
 import { hasInertOutput, type Definition, type ResolvedNode, type TypeName } from "../core/index";
 import {
@@ -67,6 +66,8 @@ export function createSvelteRenderer(options: SvelteRendererOptions): SvelteRend
   const html = createHtmlRenderer(options.html ?? {});
   const framework = (type: TypeName): boolean => blocks.has(type);
   const context = (): Map<unknown, unknown> => new Map(options.context);
+  /** <svelte:head> の中身を捨てたと知らせたか（同じ Renderer では一度だけ知らせる） */
+  let warnedHead = false;
 
   async function prepare(tree: ResolvedNode, ctx: RenderContext, ssr = false): Promise<State> {
     const prepared = await prepareFrameworkTree(tree, ctx, {
@@ -79,15 +80,26 @@ export function createSvelteRenderer(options: SvelteRendererOptions): SvelteRend
 
   const renderer: SvelteRenderer = {
     async renderToString(tree, ctx) {
-      // ブラウザ用にコンパイルした部品は、文字列に描けない。BROWSER は Svelte と同じく、バンドラの条件（browser）で決まる
-      // （部品をどちら用にコンパイルしたかと一致する）。ブラウザ向けのバンドルでも下の svelte/server は消えないので、
-      // ブラウザ向けのビルドでは svelte/server を external にする（docs/guide/svelte.md）
-      if (BROWSER) {
-        throw new Error("tajushin/svelte の renderToString は、サーバでだけ使えます（ブラウザでは、Svelte の部品がブラウザ用にコンパイルされるため）");
-      }
-      const { render } = await import("svelte/server");
       const state = await prepare(tree, ctx, true);
-      return (await render(Root, { props: { state }, context: context() })).body;
+      // 部品がどちら用にコンパイルされたかは、実行の条件（browser・worker など）からは確かに分からないので、先に判定せずに描く。
+      // ブラウザ用にコンパイルした部品は文字列に描けず、ここで失敗する。ブラウザ向けのビルドでは、svelte/server を external にする
+      // （読み込みも失敗する。docs/guide/svelte.md）。どちらもブラウザで起きたときは、分かる言葉で知らせる
+      let out: { head: string; body: string };
+      try {
+        const { render } = await import("svelte/server");
+        out = await render(Root, { props: { state }, context: context() });
+      } catch (err) {
+        if (typeof document === "undefined") throw err;
+        throw new Error("tajushin/svelte の renderToString は、サーバでだけ使えます（ブラウザでは、Svelte の部品がブラウザ用にコンパイルされるため）", {
+          cause: err,
+        });
+      }
+      // Renderer の契約は HTML を 1 つ返すだけなので、部品が <svelte:head> に入れたもの（mount と Content では document.head に入る）は返せない
+      if (out.head && !warnedHead) {
+        warnedHead = true;
+        console.warn("[tajushin] Svelte の部品が <svelte:head> に入れたものは、renderToString の出力に入りません。必要なものはページの head に書いてください");
+      }
+      return out.body;
     },
     mount(container) {
       let instance: { update(next: State): void } | null = null;

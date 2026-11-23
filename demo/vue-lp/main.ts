@@ -13,7 +13,7 @@ const host = createLpHost("vue-lp", "Vue 3");
 /** 公開ページで描く内容（表示条件は今の端末と日時で評価済み） */
 const tree = shallowRef<ResolvedNode | null>(null);
 createApp({
-  render: () => h(App, { tree: tree.value, preview: host.isPreview, onEdit: host.openEditor, onReset: host.reset }),
+  render: () => h(App, { renderer, tree: tree.value, preview: host.isPreview, onEdit: host.openEditor, onReset: host.reset }),
 }).mount("#app");
 const root = document.querySelector<HTMLElement>(".lp-root")!;
 

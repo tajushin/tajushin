@@ -566,17 +566,24 @@ export function attributesOf(el: Element): ElementAttribute[] {
   return [...el.attributes].map((a) => ({ name: a.name, value: a.value, ns: a.namespaceURI }));
 }
 
+/** syncAttributes が要素に前に付けた属性 */
+const syncedAttributes = new WeakMap<Element, readonly ElementAttribute[]>();
+
 /**
  * 要素の属性を attrs に合わせる。フレームワークの属性に直さず、名前のまま付ける（class・style の文字列・on*・SVG の xlink など）。
- * 外れた属性を外し、変わった属性を付け直す。名前空間のある属性は setAttributeNS で付ける（React の ref・Svelte の attachment が使う）
+ * 前に付けた属性と比べ、描いたものから外れた属性を外し、変わった属性を付け直す。今の DOM とは比べない
+ * （描いた後で動き（enableBlocks の開閉・タブ）が変えた属性を、描いたものが変わらない限り、描き直しで戻さないため）。
+ * 名前空間のある属性は setAttributeNS で付ける（React の ref・Svelte の attachment が使う）
  */
 export function syncAttributes(el: Element, attrs: readonly ElementAttribute[]): void {
-  for (const name of el.getAttributeNames()) if (!attrs.some((a) => a.name === name)) el.removeAttribute(name);
+  const before = syncedAttributes.get(el) ?? [];
+  for (const { name } of before) if (!attrs.some((a) => a.name === name)) el.removeAttribute(name);
   for (const { name, value, ns } of attrs) {
-    if (el.getAttribute(name) === value) continue;
+    if (before.some((a) => a.name === name && a.value === value)) continue;
     if (ns) el.setAttributeNS(ns, name, value);
     else el.setAttribute(name, value);
   }
+  syncedAttributes.set(el, attrs);
 }
 
 /** 描き方を知らない型。公開時は何も出さず、編集時だけ目印を出す */

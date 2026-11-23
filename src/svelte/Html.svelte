@@ -23,17 +23,18 @@
     };
   }
 
-  const keyOf = (item: HtmlItem, index: number): string | number => (item.kind === "hole" ? `hole:${item.key}` : index);
+  const keyOf = (item: HtmlItem, index: number): string | number => (item.kind === "hole" ? item.id : index);
 </script>
 
 {#snippet tree(items: readonly HtmlItem[])}
   {#each items as item, i (keyOf(item, i))}
-    {#if item.kind === "element" && item.children.length > 0}
+    <!-- 子の位置は、子の数ではなく要素の種類で決める（子の数が 0 と 1 以上の間で変わっても、要素を作り直さないように） -->
+    {#if item.kind === "element" && !item.leaf}
       <svelte:element this={item.tag} xmlns={item.ns} {@attach attributes(item)}>{@render tree(item.children)}</svelte:element>
     {:else if item.kind === "text"}
       {item.text}
     {:else if item.kind === "element"}
-      <!-- 子の無い要素（<br> など）には、子の位置を作らない -->
+      <!-- 子を持てない要素（<br> など）と <template> には、子の位置を作らない -->
       <svelte:element this={item.tag} xmlns={item.ns} {@attach attributes(item)} />
     {:else if item.kind === "marker"}
       {@html item.html}
