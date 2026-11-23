@@ -107,7 +107,7 @@ scripts/package-layout.ts  配布物のファイル（ビルドする順）と�
 scripts/build-demo.ts  デモを、配布物を import map で読むバンドラ無しの静的サイトにして dist/ に出す
 scripts/build-lp.ts  Vue・React の LP（demo/vue-lp/・demo/react-lp/）を Vite でバンドルして dist/ に出す
 tools/vue-tsc/  .vue の型検査（vue-tsc は TypeScript 7 では動かないので、TypeScript 6 と一緒にここに分けて入れる）
-demo/           「既存サイト」役のデモ
+demo/           「既存サイト」役のデモ。Vite の開発サーバの root で、npm run build で dist/ の静的なサイトになる
   index.html    サイトのトップ。どのページも ?tajushin=preview を付けるとプレビュー iframe として動く
   blocks.html   基本ブロックをひととおり並べたページ
   layouts.html  同じ内容をテンプレートで編集するページ（特集のテンプレートの HTML も持つ）
@@ -123,7 +123,13 @@ demo/           「既存サイト」役のデモ
   react-lp/     同じ LP を React で作ったもの。tajushin/react で描く
   public/media-sw.js  IndexedDB の画像を /media/ の URL で返す Service Worker（サーバの代わり）
   public/docs/  docs/ をビルドした HTML。git の管理外で、npm run dev・build・docs:build が作る
+examples/       写して使う例。開発サーバの外で、配布物を読んで動く
+  quick-start/  バンドラ無しの 2 ファイル（ドキュメントのクイックスタート）。npm run build で dist/quick-start/ にも出す
 ```
+
+`demo/` と `examples/` の分け方: 開発サーバで動かし、ビルドしてそのまま置くデモのサイトは `demo/` に置く。
+使う人が写して使う例で、開発サーバの外で動くものは `examples/` に置く
+（PHP のサーバで静的な HTML に書き出す例は `examples/edit-php/`、SSR の例は `examples/ssr/` にする予定）。
 
 ### プレビューに読み込むもの
 
