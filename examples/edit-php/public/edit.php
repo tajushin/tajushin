@@ -46,10 +46,11 @@ const MAX_SAVE_BYTES = 8 * 1024 * 1024;
 /** 無い ID でログインしようとしたときにも、パスワードの照合に同じだけ時間をかけるためのハッシュ（中身に意味は無い） */
 const DUMMY_HASH = '$2y$12$VXqO0ywUHZYnDyCulcj3geZCGWaADnOIxVOdZdg9cxjaF1K.73uI.';
 
-/** 要求を断るときの例外。API では JSON の { message } に、画面ではエラーの画面にする */
+/** 要求を断るときの例外。API では JSON の { message, code } に、画面ではエラーの画面にする */
 final class HttpError extends Exception
 {
-    public function __construct(public readonly int $status, string $message)
+    /** reason は、API の応答の code に入れる見分け用の名前（"csrf" なら、編集画面がトークンを読み直してやり直す） */
+    public function __construct(public readonly int $status, string $message, public readonly ?string $reason = null)
     {
         parent::__construct($message);
     }
@@ -71,7 +72,7 @@ try {
     handle_page($config);
 } catch (HttpError $e) {
     if (is_string($api)) {
-        respond_json($e->status, ['message' => $e->getMessage()]);
+        respond_json($e->status, ['message' => $e->getMessage()] + ($e->reason === null ? [] : ['code' => $e->reason]));
     }
     http_response_code($e->status);
     render_page('エラー', '<p class="error">' . h($e->getMessage()) . '</p><p><a href="' . h(self_url()) . '">戻る</a></p>');
@@ -176,7 +177,7 @@ function check_request_origin(?string $token): void
         throw new HttpError(403, 'ほかのサイトからの要求は受け付けません。');
     }
     if ($token === null || !hash_equals($_SESSION['csrf'], $token)) {
-        throw new HttpError(403, 'csrf: 画面が古くなっています。開き直してから、もう一度してください。');
+        throw new HttpError(403, '画面が古くなっています。開き直してから、もう一度してください。', 'csrf');
     }
 }
 
@@ -190,6 +191,13 @@ function require_method(string $method): void
     if ($_SERVER['REQUEST_METHOD'] !== $method) {
         throw new HttpError(405, "{$method} で送ってください。");
     }
+}
+
+/** 画面のフォームからの POST だけを受け付ける（POST であることと、CSRF のトークン・送り元を確かめる） */
+function require_form_post(): void
+{
+    require_method('POST');
+    check_request_origin($_POST['csrf'] ?? null);
 }
 
 /** ?page= のページの設定。設定に無いページは断る */
@@ -277,7 +285,7 @@ function api_save(array $config): never
         if ($current !== null && $baseRevision !== $currentRevision) {
             return [409, $saved];
         }
-        $revision = max($currentRevision, $baseRevision) + 1;
+        $revision = $baseRevision + 1;
         $snapshot->revision = $revision;
         $user = current_user();
         $now = date(DATE_ATOM);
@@ -289,7 +297,7 @@ function api_save(array $config): never
             0644,
         );
         write_atomic($path, encode_json($snapshot), 0600);
-        write_atomic("{$dir}/{$page['id']}.saved.json", encode_json(['user' => $user, 'time' => $now, 'revision' => $revision]), 0600);
+        write_atomic(saved_info_path($config, $page['id']), encode_json(['user' => $user, 'time' => $now, 'revision' => $revision]), 0600);
         file_put_contents(
             "{$config['data_dir']}/save-log.jsonl",
             encode_json(['time' => $now, 'user' => $user, 'page' => $page['id'], 'revision' => $revision]) . "\n",
@@ -396,6 +404,12 @@ function snapshot_path(array $config, string $id): string
     return pages_dir($config) . "/{$id}.json";
 }
 
+/** 最後に保存した人・時刻・版（ページの一覧に出す） */
+function saved_info_path(array $config, string $id): string
+{
+    return pages_dir($config) . "/{$id}.saved.json";
+}
+
 // ───────────── 画面 ─────────────
 
 function handle_page(array $config): never
@@ -408,8 +422,7 @@ function handle_page(array $config): never
         login($config);
     }
     if ($action === 'logout') {
-        require_method('POST');
-        check_request_origin($_POST['csrf'] ?? null);
+        require_form_post();
         $_SESSION = [];
         session_regenerate_id(true);
         redirect(self_url());
@@ -425,8 +438,7 @@ function handle_page(array $config): never
 
 function login(array $config): never
 {
-    require_method('POST');
-    check_request_origin($_POST['csrf'] ?? null);
+    require_form_post();
     $ip = $_SERVER['REMOTE_ADDR'] ?? '';
     $locked = with_login_failures($config, fn (array &$all): bool => count($all[$ip] ?? []) >= $config['login_max_failures']);
     if ($locked) {
@@ -458,13 +470,11 @@ function login(array $config): never
  */
 function with_login_failures(array $config, Closure $update): mixed
 {
-    ensure_dir($config['data_dir'], 0700);
-    $fp = fopen("{$config['data_dir']}/login-failures.json", 'c+');
-    if ($fp === false || !flock($fp, LOCK_EX)) {
-        throw new HttpError(500, 'ログインの記録を読めませんでした（data のフォルダに書き込めるか確かめてください）。');
-    }
-    try {
-        $all = json_decode((string)stream_get_contents($fp), true) ?: [];
+    $dir = $config['data_dir'];
+    ensure_dir($dir, 0700);
+    return locked("{$dir}/login-failures.lock", function () use ($config, $dir, $update): mixed {
+        $file = "{$dir}/login-failures.json";
+        $all = json_decode((string)@file_get_contents($file), true) ?: [];
         $since = time() - $config['login_lock_seconds'];
         foreach ($all as $ip => $times) {
             $all[$ip] = array_values(array_filter($times, fn (int $t): bool => $t > $since));
@@ -473,14 +483,9 @@ function with_login_failures(array $config, Closure $update): mixed
             }
         }
         $result = $update($all);
-        ftruncate($fp, 0);
-        rewind($fp);
-        fwrite($fp, encode_json((object)$all));
+        write_atomic($file, encode_json((object)$all), 0600);
         return $result;
-    } finally {
-        flock($fp, LOCK_UN);
-        fclose($fp);
-    }
+    });
 }
 
 /** 編集する人がまだいないときの画面。ID とパスワードから、config.php の users に書く行を作る（保存はしない） */
@@ -489,8 +494,7 @@ function setup_page(bool $submitted): never
     $result = '';
     $error = '';
     if ($submitted) {
-        require_method('POST');
-        check_request_origin($_POST['csrf'] ?? null);
+        require_form_post();
         $user = (string)($_POST['user'] ?? '');
         $password = (string)($_POST['password'] ?? '');
         if (!preg_match(USER_ID, $user)) {
@@ -533,7 +537,7 @@ function pages_page(array $config): never
 {
     $items = '';
     foreach ($config['pages'] as $id => $page) {
-        $saved = json_decode((string)@file_get_contents(pages_dir($config) . "/{$id}.saved.json"), true);
+        $saved = json_decode((string)@file_get_contents(saved_info_path($config, $id)), true);
         $note = is_array($saved)
             ? '最後に保存: ' . h((string)$saved['user']) . '（' . h((new DateTimeImmutable((string)$saved['time']))->format('Y-m-d H:i')) . '・版 ' . (int)$saved['revision'] . '）'
             : 'まだ保存していません';

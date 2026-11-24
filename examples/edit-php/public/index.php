@@ -21,6 +21,7 @@
     </header>
     <main id="content" class="site-main">
 <?php
+// config.php の pages の home の fragment と同じファイル（場所を変えたら、ここも変える）
 $fragment = __DIR__ . '/content/home.html';
 if (is_file($fragment)) {
     readfile($fragment);

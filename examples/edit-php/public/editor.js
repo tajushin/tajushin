@@ -16,25 +16,26 @@ async function api(name, params, init = {}) {
   const url = `${boot.api}?${new URLSearchParams({ api: name, ...params })}`;
   const send = () => fetch(url, { ...init, headers: { ...init.headers, "X-CSRF-Token": csrf } });
   const res = await send();
-  if (res.status !== 403 || !(await messageOf(res.clone())).startsWith("csrf:")) return res;
+  if (res.status !== 403 || (await errorOf(res.clone())).code !== "csrf") return res;
   const token = await fetch(`${boot.api}?api=token`);
   if (!token.ok) return res;
   csrf = (await token.json()).csrf;
   return send();
 }
 
-/** edit.php が断った理由（{ message }） */
-async function messageOf(res) {
+/** edit.php が断った理由（{ message, code }。code は見分け用の名前で、無いこともある） */
+async function errorOf(res) {
   try {
-    return (await res.json()).message ?? "";
+    const body = await res.json();
+    return { message: body.message ?? "", code: body.code };
   } catch {
-    return "";
+    return { message: "" };
   }
 }
 
 /** 断られたら、その理由で例外を投げる。編集画面は、これを知らせに出す */
 async function fail(res) {
-  throw new Error((await messageOf(res)) || `edit.php が ${res.status} を返しました`);
+  throw new Error((await errorOf(res)).message || `edit.php が ${res.status} を返しました`);
 }
 
 /** 保存先（StorageAdapter）。保存するときに公開ページの HTML も描いて送り、edit.php が断片のファイルに書き出す */
