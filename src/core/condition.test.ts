@@ -322,3 +322,84 @@ describe("nextConditionChange", () => {
     expect(() => next("now")).toThrow();
   });
 });
+
+describe("型の表示条件（Definition の when）", () => {
+  /** SP のページにしか無いテンプレート固有ブロック */
+  const spHeader = defineType({
+    type: "test:sp-header",
+    version: 1,
+    groups: ["block"],
+    props: {},
+    slots: {},
+    editor: { label: "SP の見出し" },
+    template: "list",
+    when: [SP],
+  });
+  /** テンプレートが提供する、利用者が足せるブロック。型の条件と Node の条件の両方を持てる */
+  const decBanner = defineType({
+    type: "test:dec-banner",
+    version: 1,
+    groups: ["block"],
+    props: {},
+    slots: {},
+    editor: { label: "12 月の帯" },
+    template: "list",
+    addable: true,
+    when: [DECEMBER],
+  });
+  const typed = new Registry([page, text, spHeader, decBanner]);
+  const root = (): Node => ({
+    ...typed.createNode("test:page"),
+    id: "root",
+    slots: {
+      main: [
+        { ...typed.createNode("test:sp-header"), id: "header" },
+        { ...typed.createNode("test:dec-banner"), id: "banner", when: [SP] },
+        { ...typed.createNode("test:text"), id: "body" },
+      ],
+    },
+  });
+  const ids = (tree: { slots: { main?: { id: string }[] } }) => tree.slots.main!.map((n) => n.id);
+
+  it("テンプレートのブロックにだけ書け、表示条件を 1 つ以上並べた配列にする", () => {
+    const base = { version: 1, groups: [], props: {}, slots: {}, editor: { label: "x" } };
+    expect(() => defineType({ ...base, type: "test:a", when: [SP] })).toThrow("テンプレートのブロック");
+    expect(() => defineType({ ...base, type: "test:b", template: "list", when: [] })).toThrow("1 つ以上");
+    expect(() => defineType({ ...base, type: "test:c", template: "list", when: [{ in: ["sp"] }] as unknown as Condition[] })).toThrow("1 つ以上");
+  });
+
+  it("値の正しくない条件は、型と種類のどちらを先に登録しても、Registry が断る", () => {
+    const bad = defineType({ ...spHeader, type: "test:bad", when: [{ kind: "core:device", in: [] }] });
+    expect(() => new Registry([bad])).toThrow("test:bad: when の表示条件（core:device）");
+    const member: ConditionKind = { kind: "site:member", label: "会員", check: (c) => (typeof c.yes === "boolean" ? null : "yes は真偽値"), evaluate: () => undefined };
+    const later = new Registry([defineType({ ...spHeader, type: "test:member", when: [{ kind: "site:member", yes: "no" }] })]);
+    expect(() => later.registerConditions(member)).toThrow("test:member: when の表示条件（site:member）: yes は真偽値");
+    expect(later.condition("site:member")).toBeUndefined(); // 断ったら登録しない
+  });
+
+  it("Resolve は、型の条件を Node の条件の前に足して評価する（テンプレートで外すのも、今までどおり）", () => {
+    expect(ids(resolve(root(), { registry: typed, template: "list", context: { device: "pc" } }))).toEqual(["body"]);
+    const sp = resolve(root(), { registry: typed, template: "list", context: { device: "sp" } });
+    expect(ids(sp)).toEqual(["header", "banner", "body"]);
+    expect(sp.slots.main![1]!.when).toEqual([DECEMBER]); // 評価しなかった期間は残る
+    // 文脈を渡さなければ評価せず、型の条件を先に並べて残す（公開ページの applyConditions・編集画面で畳むのに使う）
+    const edit = resolve(root(), { registry: typed, template: "list" });
+    expect(edit.slots.main!.map((n) => n.when)).toEqual([[SP], [DECEMBER, SP], undefined]);
+    // ほかのテンプレートでは、条件にかかわらず外す
+    expect(ids(resolve(root(), { registry: typed, template: "other", context: { device: "sp" } }))).toEqual(["body"]);
+  });
+
+  it("isShown と nextConditionChange も、型の条件を見る", () => {
+    const header = root().slots!.main![0]!;
+    expect(isShown(header, { registry: typed, template: "list", context: { device: "pc" } })).toBe(false);
+    expect(isShown(header, { registry: typed, template: "list", context: { device: "sp" } })).toBe(true);
+    expect(nextConditionChange(root(), { registry: typed, after: "2026-11-01T00:00Z" })).toBe("2026-11-30T15:00:00.000Z");
+  });
+
+  it("Node の when は、今までどおりテンプレート固有ブロックには付けられない", () => {
+    const snapshot: RootSnapshot = { format: "tajushin/1", id: "p", kind: "page", revision: 1, node: root() };
+    const session = new Session(typed, snapshot);
+    expect(session.apply({ ops: [{ op: "setWhen", id: "header", when: [DECEMBER] }] }).ok).toBe(false);
+    expect(session.apply({ ops: [{ op: "setWhen", id: "banner", when: null }] }).ok).toBe(true);
+  });
+});

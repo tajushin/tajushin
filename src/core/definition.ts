@@ -1,5 +1,5 @@
-import { checkName } from "./condition";
-import type { Json, TypeName } from "./types";
+import { checkName, isCondition } from "./condition";
+import type { Condition, Json, TypeName } from "./types";
 
 // CORE_DESIGN.md 4.1 の叩き台のうち、極小構成で使う部分だけを実装している
 
@@ -233,6 +233,13 @@ export interface Definition {
    */
   movable?: boolean;
   /**
+   * 型で決まる表示条件（CORE_DESIGN.md 10.6.5）。この型の Node は、Node の when の前にこれがあるものとして扱う
+   * （Resolve・公開ページ・編集画面で畳むのも同じ）。テンプレートのブロック（template を書いた型）にだけ書ける。
+   * 端末で骨格の違うテンプレートの、片方の端末にしか無い固有ブロックに使う（{ kind: "core:device", in: ["sp"] } など）。
+   * 利用者は変えられない。条件の値は Registry が検査する
+   */
+  when?: readonly Condition[];
+  /**
    * この型が出しうる危ない出力（CORE_DESIGN.md 10.4）。"raw-html"（任意の HTML）・"script"（スクリプト）など。
    * Core は強制せず、宣言を公開するだけ。Editor は、"raw-html"・"script" の型を描いたプレビューを無害化し
    * （on* 属性・javascript: の URL・埋め込みなどを外す）、mountEditor の allowedCapabilities に無いものを宣言した型は、
@@ -322,6 +329,12 @@ export function defineType<const D extends Definition>(def: D): D {
   }
   if (def.movable !== undefined && !isFixedTemplateBlock(def)) {
     throw new Error(`${def.type}: movable はテンプレート固有ブロック（template を付け、addable を付けない型）に書いてください`);
+  }
+  if (def.when !== undefined) {
+    if (def.template === undefined) throw new Error(`${def.type}: when はテンプレートのブロック（template を書いた型）に書いてください`);
+    if (!Array.isArray(def.when) || def.when.length === 0 || !def.when.every(isCondition)) {
+      throw new Error(`${def.type}: when は表示条件（kind を持つオブジェクト）を 1 つ以上並べた配列にしてください`);
+    }
   }
   if (!Number.isInteger(def.version) || def.version < 1) {
     throw new Error(`${def.type}: version は 1 以上の整数にしてください`);

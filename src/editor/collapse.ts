@@ -48,13 +48,20 @@ export function unmetNote(when: readonly Condition[], context: ConditionContext,
   for (const condition of when) {
     // 1 つずつ、畳むかを決めたのと同じ規則（evaluateConditions）で評価する。満たさなかったものだけを書く
     if (evaluateConditions([condition], options.kindOf, context) !== false) continue;
-    // 形の崩れた条件・値の正しくない条件は、満たさないものとして扱われる
-    if (conditionError(condition, options.kindOf) !== null) notes.push("表示条件の値が正しくありません");
-    else if (condition.kind === DEVICE_CONDITION.kind) notes.push(onlyIn((condition.in as string[]).map(options.deviceLabel)));
-    else if (condition.kind === PERIOD_CONDITION.kind) notes.push(periodNote(condition, options.timeZone));
-    else notes.push(options.kindOf(condition.kind)?.label ?? condition.kind);
+    notes.push(conditionNote(condition, options));
   }
   return [...new Set(notes)].join("・");
+}
+
+/**
+ * 表示条件 1 つの短い文言（「SP のみ」「12/1 から」、サイト独自の種類は label）。畳んだ行の印と、インスペクタの型の条件に使う。
+ * 形の崩れた条件・値の正しくない条件は「表示条件の値が正しくありません」（満たさないものとして扱われる）
+ */
+export function conditionNote(condition: Condition, options: CollapseOptions): string {
+  if (conditionError(condition, options.kindOf) !== null) return "表示条件の値が正しくありません";
+  if (condition.kind === DEVICE_CONDITION.kind) return onlyIn((condition.in as string[]).map(options.deviceLabel));
+  if (condition.kind === PERIOD_CONDITION.kind) return periodNote(condition, options.timeZone);
+  return options.kindOf(condition.kind)?.label ?? condition.kind;
 }
 
 /** 「SP のみ」「PC・タブレットのみ」。英数字で終わる名前の後ろには空白を入れる */

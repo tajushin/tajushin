@@ -1,4 +1,4 @@
-import { addConditionKinds, type ConditionKind } from "./condition";
+import { addConditionKinds, conditionError, type ConditionKind } from "./condition";
 import { fillCount, type Definition, type SlotSpec } from "./definition";
 import { newId } from "./id";
 import type { Json, Node, TypeName } from "./types";
@@ -31,6 +31,7 @@ export class Registry {
         }
       }
     }
+    for (const def of defs) checkTypeConditions(def, this.#conditions);
     for (const def of defs) this.#defs.set(def.type, def);
   }
 
@@ -39,7 +40,10 @@ export class Registry {
    * 名前が正しくないか、二重に登録したら、どれも登録せずに例外を投げる
    */
   registerConditions(...kinds: ConditionKind[]): void {
-    this.#conditions = addConditionKinds(kinds, this.#conditions);
+    const conditions = addConditionKinds(kinds, this.#conditions);
+    // 先に登録した型の表示条件（Definition の when）も、足した種類で検査する（型と種類のどちらを先に登録してもよいように）
+    for (const def of this.#defs.values()) checkTypeConditions(def, conditions);
+    this.#conditions = conditions;
   }
 
   /** 表示条件の種類を引く。登録されていなければ undefined（その条件は評価しない） */
@@ -81,5 +85,16 @@ export class Registry {
       slots[name] = spec.fill ? Array.from({ length: fillCount(spec, merged) }, () => this.createNode(spec.fill!.type)) : [];
     }
     return { id: newId(), type, version: def.version, props: merged, slots };
+  }
+}
+
+/**
+ * 型の表示条件（Definition の when）の値を検査する。正しくなければ例外を投げる。
+ * 登録していない種類の条件は、形だけを見る（Node の条件と同じく、評価しない）
+ */
+function checkTypeConditions(def: Definition, conditions: ReadonlyMap<string, ConditionKind>): void {
+  for (const condition of def.when ?? []) {
+    const error = conditionError(condition, (kind) => conditions.get(kind));
+    if (error !== null) throw new Error(`${def.type}: when の${error}`);
   }
 }

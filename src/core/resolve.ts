@@ -70,9 +70,19 @@ function pendingConditions(node: Node, options: ResolveOptions | undefined): fal
     const def = options.registry.get(node.type);
     if (def !== undefined && !isShownInTemplate(def, options.template)) return false;
   }
-  const when = conditionsOf(node.when);
+  const when = conditionsWithType(node, options?.registry);
   if (when.length === 0 || options?.context === undefined) return when;
   return evaluateConditions(when, (kind) => options.registry.condition(kind), options.context);
+}
+
+/**
+ * Node の表示条件。型の表示条件（Definition の when。CORE_DESIGN.md 10.6.5）を、Node の when の前に足す。
+ * Registry が無ければ（型が分からなければ）、Node の when だけ
+ */
+function conditionsWithType(node: Node, registry: Registry | undefined): Condition[] {
+  const own = conditionsOf(node.when);
+  const typed = registry?.get(node.type)?.when;
+  return typed?.length ? [...typed, ...own] : own;
 }
 
 /** その Node を描くか（Resolve が木から外さないか） */
@@ -90,7 +100,7 @@ export function nextConditionChange(node: Node, options: { registry: Registry; a
   if (!Number.isFinite(after)) throw new Error(`日時の形が正しくありません: ${options.after}`);
   let next = Infinity;
   const walk = (n: Node): void => {
-    for (const condition of conditionsOf(n.when)) {
+    for (const condition of conditionsWithType(n, options.registry)) {
       if (!isCondition(condition)) continue;
       const kind = options.registry.condition(condition.kind);
       if (!kind?.changesAt || kind.check(condition) !== null) continue;

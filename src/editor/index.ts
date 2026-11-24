@@ -52,7 +52,7 @@ import { VERSION } from "../version";
 import { DEFAULT_IMAGE_ACCEPT, PendingAssets } from "./assets";
 import { confirmDialog, type ConfirmDialogOptions } from "./dialog";
 import editorCss from "./editor.css?inline";
-import { collapsedNotes, type CollapseOptions } from "./collapse";
+import { collapsedNotes, conditionNote, type CollapseOptions } from "./collapse";
 import { previewEntries, type PreviewEntry, type PreviewOption } from "./previews";
 import { inheritedFromPage, resolvePreviewSource, type PreviewSource } from "./template";
 
@@ -1045,8 +1045,10 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       const where = spec.label ?? "中";
       inspector.append(h("p", { class: "hint note" }, `${where}は空です。左の「ブロックを追加」で選ぶと、ここに入ります。`));
     }
-    // 表示条件を付けられるかは Session が決める（ブロックを置く場所の Node だけ。テンプレート固有ブロックには付けない）
+    // 表示条件を付けられるかは Session が決める（ブロックを置く場所の Node だけ。テンプレート固有ブロックには付けない）。
+    // 付けられなくても、型の表示条件（Definition の when）があれば、変えられないものとして見せる
     if (session.canSetWhen(node.id) === null && !restricted) inspector.append(conditionsSection(node));
+    else if (def?.when?.length) inspector.append(disclosure("conditions", "表示条件", "prop-group conditions", typeConditionsHint(def)));
     if (focusKey !== undefined) controls.get(focusKey)?.focus();
     const moves = movesOf(node.id);
     if (moves) {
@@ -1143,8 +1145,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    * インスペクタの、開け閉めできる欄。見出しの title を押すと開け閉めする。初めは閉じていて、
    * 開け閉めは key ごとに openSections に覚える（別のブロックを選んで作り直しても、同じ key の欄は同じ状態で出る）
    */
-  function disclosure(key: string, title: string, className: string): HTMLDetailsElement {
-    const section = h("details", { class: className }, h("summary", {}, h("h2", {}, title)));
+  function disclosure(key: string, title: string, className: string, ...children: HTMLElement[]): HTMLDetailsElement {
+    const section = h("details", { class: className }, h("summary", {}, h("h2", {}, title)), ...children);
     section.open = openSections.has(key);
     section.addEventListener("toggle", () => {
       if (section.open) openSections.add(key);
@@ -1170,7 +1172,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const standard = (kind: ConditionKind): Condition | undefined =>
       when.find((c): c is Condition => isValidCondition(c) && c.kind === kind.kind);
     const device = standard(DEVICE_CONDITION);
-    const section = disclosure("conditions", "表示条件", "prop-group conditions");
+    const def = registry.get(node.type);
+    const section = disclosure("conditions", "表示条件", "prop-group conditions", ...(def?.when?.length ? [typeConditionsHint(def)] : []));
     if (devices.length > 0 || device) section.append(deviceField(node.id, device));
     section.append(periodField(node.id, standard(PERIOD_CONDITION)));
     const others = when.filter(
@@ -1190,6 +1193,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       : "条件にかかわらず表示します。";
     section.append(h("p", { class: "hint" }, `公開ページでは、条件をすべて満たすときだけ表示します。編集画面では、${inEditor}`));
     return section;
+  }
+
+  /** 型で決まる表示条件（Definition の when）の説明。利用者は変えられない（テンプレートで決まっている） */
+  function typeConditionsHint(def: Definition): HTMLElement {
+    const notes = (def.when ?? []).map((c) => conditionNote(c, collapseOptions)).join("・");
+    return h("p", { class: "hint note" }, `この型の表示条件: ${notes}（テンプレートで決まっていて、ここでは変えられません）`);
   }
 
   /**
