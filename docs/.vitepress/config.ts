@@ -46,6 +46,7 @@ export default defineConfig({
           { text: "デモの使い方", link: "/guide/demo" },
           { text: "インストール", link: "/guide/installation" },
           { text: "クイックスタート", link: "/guide/quick-start" },
+          { text: "PHP のサーバで使う（edit.php）", link: "/guide/edit-php" },
         ],
       },
       {
