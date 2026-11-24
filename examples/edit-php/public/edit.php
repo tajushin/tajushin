@@ -66,6 +66,10 @@ send_security_headers();
 $config = load_config();
 start_session($config);
 $api = $_GET['api'] ?? null;
+// 受け止めるのは HttpError だけ。ほかの例外（思わぬ失敗）は PHP の致命的エラーになり、API でも JSON ではなく
+// PHP のエラーの画面が返る（editor.js は理由を読めず「edit.php が 500 を返しました」と出す）。
+// いつか、ここで Throwable も受け止めて、API には JSON の 500（{ message }）を、画面にはエラーの画面を返すようにするかもしれない
+// （そのときは、例外の中身をそのまま返さず、error_log に書く。パスなどを外に見せないように）
 try {
     if (is_string($api)) {
         handle_api($config, $api);
@@ -255,12 +259,7 @@ function api_save(array $config): never
     if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > MAX_SAVE_BYTES) {
         throw new HttpError(413, 'ページが大きすぎて保存できません。');
     }
-    // 連想配列ではなくオブジェクトで読む（連想配列にすると、空のオブジェクト {} が [] になり、保存した内容が変わる）
-    try {
-        $body = json_decode((string)file_get_contents('php://input'), false, 512, JSON_THROW_ON_ERROR);
-    } catch (JsonException) {
-        throw new HttpError(400, '保存する内容が JSON ではありません。');
-    }
+    $body = decode_json((string)file_get_contents('php://input'), new HttpError(400, '保存する内容が JSON ではありません。'));
     $snapshot = $body->snapshot ?? null;
     $baseRevision = $body->baseRevision ?? null;
     $html = $body->html ?? null;
@@ -278,14 +277,12 @@ function api_save(array $config): never
 
     $dir = pages_dir($config);
     ensure_dir($dir, 0700);
-    [$status, $json] = locked("{$dir}/{$page['id']}.lock", function () use ($config, $dir, $page, $snapshot, $baseRevision, $html): array {
+    [$status, $json] = locked("{$dir}/{$page['id']}.lock", function () use ($config, $page, $snapshot, $baseRevision, $html): array {
         $path = snapshot_path($config, $page['id']);
         $saved = @file_get_contents($path);
-        try {
-            $current = $saved === false ? null : json_decode($saved, false, 512, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            throw new HttpError(500, "保存してある内容（data/pages/{$page['id']}.json）が壊れているため、保存できません。");
-        }
+        $current = $saved === false
+            ? null
+            : decode_json($saved, new HttpError(500, "保存してある内容（data/pages/{$page['id']}.json）が壊れているため、保存できません。"));
         $currentRevision = $current->revision ?? 0;
         if ($current !== null && $baseRevision !== $currentRevision) {
             return [409, $saved];
@@ -353,11 +350,9 @@ function api_asset(array $config): never
     ensure_dir($config['media_dir'], 0755);
     $status = locked("{$config['data_dir']}/media.lock", function () use ($config, $path, $url, $hash, $data): int {
         $target = $config['media_dir'] . '/' . $path;
-        // フォルダのシンボリックリンクなどで、画像のフォルダの外に出ていないか。外のファイルを読んだり、外にフォルダを
+        // シンボリックリンク（フォルダ・ファイル）で、画像のフォルダの外に出ていないか。外のファイルを読んだり、外にフォルダを
         // 作ったりする前に確かめる。作った後にも、もう一度確かめる
-        if (!inside_dir($config['media_dir'], dirname($target))) {
-            throw new HttpError(400, '画像のフォルダの外には置けません。');
-        }
+        require_inside_dir($config['media_dir'], $target);
         if (is_file($target)) {
             if (hash_file('sha256', $target) !== $hash) {
                 throw new HttpError(409, "{$url} には、すでに別の画像があります。別の公開パスにしてください。");
@@ -365,9 +360,7 @@ function api_asset(array $config): never
             return 200;
         }
         ensure_dir(dirname($target), 0755);
-        if (!inside_dir($config['media_dir'], dirname($target))) {
-            throw new HttpError(400, '画像のフォルダの外には置けません。');
-        }
+        require_inside_dir($config['media_dir'], $target);
         write_atomic($target, $data, 0644);
         return 201;
     });
@@ -375,17 +368,19 @@ function api_asset(array $config): never
 }
 
 /**
- * dir が root の中にあるか（シンボリックリンクをたどった先で比べる）。dir がまだ無ければ、いちばん近いある祖先で比べる
- * （まだ無いフォルダは、これから root の中に作るもの）
+ * path が root の中にあることを確かめる（シンボリックリンクをたどった先で比べる）。外なら 400 で断る。
+ * path がまだ無ければ、いちばん近いある祖先で比べる（まだ無いファイル・フォルダは、これから root の中に作るもの）
  */
-function inside_dir(string $root, string $dir): bool
+function require_inside_dir(string $root, string $path): void
 {
-    while (!file_exists($dir) && dirname($dir) !== $dir) {
-        $dir = dirname($dir);
+    while (!file_exists($path) && dirname($path) !== $path) {
+        $path = dirname($path);
     }
     $realRoot = realpath($root);
-    $real = realpath($dir);
-    return $realRoot !== false && $real !== false && ($real === $realRoot || str_starts_with($real, $realRoot . DIRECTORY_SEPARATOR));
+    $real = realpath($path);
+    if ($realRoot === false || $real === false || ($real !== $realRoot && !str_starts_with($real, $realRoot . DIRECTORY_SEPARATOR))) {
+        throw new HttpError(400, '画像のフォルダの外には置けません。');
+    }
 }
 
 /** lockFile をロックしている間だけ fn を動かす（同じページの保存や、画像を置くのが重ならないように） */
@@ -666,6 +661,19 @@ function redirect(string $url): never
 {
     header('Location: ' . $url, true, 303);
     exit;
+}
+
+/**
+ * JSON を読む。読めなければ error を投げる。連想配列ではなくオブジェクトで読む
+ * （連想配列にすると、空のオブジェクト {} が [] になり、保存し直したときに内容が変わる）
+ */
+function decode_json(string $json, HttpError $error): mixed
+{
+    try {
+        return json_decode($json, false, 512, JSON_THROW_ON_ERROR);
+    } catch (JsonException) {
+        throw $error;
+    }
 }
 
 function encode_json(mixed $value): string
