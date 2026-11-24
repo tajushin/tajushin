@@ -1,10 +1,11 @@
 <?php
-// edit.php の設定。公開ディレクトリ（public/）の外に置く（ブラウザから読めないように）。
-// edit.php は、自分のフォルダの 1 つ上にあるこのファイルを読む（置き場所を変えたら、edit.php の EDIT_CONFIG を直す）
+// tajushin.php の設定。公開ディレクトリ（public/）の外に置く（ブラウザから読めないように）。
+// tajushin.php は、自分のフォルダの 1 つ上にあるこのファイルを読む（置き場所を変えたら、tajushin.php の EDIT_CONFIG を直す）。
+// tajushin.php の名前を変えても、この設定は直さなくてよい
 
 return [
     // 編集できる人。ID => パスワードのハッシュ（password_hash() で作ったもの）。
-    // 1 人もいないうちは、edit.php を開くと、ID とパスワードからこの行を作る画面が出る
+    // 1 人もいないうちは、tajushin.php を開くと、ID とパスワードからこの行を作る画面が出る
     'users' => [
         // 'hanako' => '$2y$12$……',
     ],

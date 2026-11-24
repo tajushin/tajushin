@@ -3,9 +3,13 @@ declare(strict_types=1);
 
 // tajushin の編集画面と、保存の API。PHP のサーバで、保存するときに静的な HTML（断片）を書き出す例。
 //
-//   edit.php                    ログイン → 編集できるページの一覧
-//   edit.php?page=<ID>          そのページの編集画面（tajushin の mountEditor。editor.js）
-//   edit.php?api=load|save|asset|token   編集画面が呼ぶ API（ログインと CSRF のトークンが要る）
+//   tajushin.php                    ログイン → 編集できるページの一覧
+//   tajushin.php?page=<ID>          そのページの編集画面（tajushin の mountEditor。editor.js）
+//   tajushin.php?api=load|save|asset|token   編集画面が呼ぶ API（ログインと CSRF のトークンが要る）
+//
+// 置いた後に、このファイルの名前を変えてよい（入口を見つけにくくするなど）。自分の URL はファイル名を書かずに要求
+// （SCRIPT_NAME）から求め、フォームの送り先・API の URL・Cookie のパスに使う。名前を変えたら、公開ページの「編集」の
+// リンク（index.php）だけを直す（docs/guide/tajushin-php.md の「名前を変える」）
 //
 // 守っていること:
 // - 編集できる人は、設定（config.php）の ID とパスワードのハッシュで決める。ログインの失敗が続いたら、しばらく受け付けない
@@ -14,7 +18,7 @@ declare(strict_types=1);
 // - 保存した内容（JSON）と設定は、公開ディレクトリの外に置く
 //
 // 守っていないこと: 送られてきた HTML（断片）は検査せずに書き出す。HTML の安全は、ブラウザの tajushin の Renderer
-// （リッチテキストのサニタイズなど）に任せている。編集できる人を信頼できるときだけ使う（docs/guide/edit-php.md）
+// （リッチテキストのサニタイズなど）に任せている。編集できる人を信頼できるときだけ使う（docs/guide/tajushin-php.md）
 
 /** 設定ファイル。公開ディレクトリの外に置く */
 const EDIT_CONFIG = __DIR__ . '/../config.php';
@@ -59,7 +63,7 @@ final class HttpError extends Exception
 
 if (PHP_VERSION_ID < 80300) {
     http_response_code(500);
-    exit('edit.php には PHP 8.3 以上が要ります（今は ' . PHP_VERSION . '）。');
+    exit(basename(__FILE__) . ' には PHP 8.3 以上が要ります（今は ' . PHP_VERSION . '）。');
 }
 
 send_security_headers();
@@ -67,7 +71,7 @@ $config = load_config();
 start_session($config);
 $api = $_GET['api'] ?? null;
 // 受け止めるのは HttpError だけ。ほかの例外（思わぬ失敗）は PHP の致命的エラーになり、API でも JSON ではなく
-// PHP のエラーの画面が返る（editor.js は理由を読めず「edit.php が 500 を返しました」と出す）。
+// PHP のエラーの画面が返る（editor.js は理由を読めず「/tajushin.php が 500 を返しました」のように出す）。
 // いつか、ここで Throwable も受け止めて、API には JSON の 500（{ message }）を、画面にはエラーの画面を返すようにするかもしれない
 // （そのときは、例外の中身をそのまま返さず、error_log に書く。パスなどを外に見せないように）
 try {
@@ -89,7 +93,7 @@ function load_config(): array
 {
     if (!is_file(EDIT_CONFIG)) {
         http_response_code(500);
-        exit('設定ファイル（config.php）が見つかりません。edit.php の EDIT_CONFIG を、置いた場所に合わせてください。');
+        exit('設定ファイル（config.php）が見つかりません。' . basename(__FILE__) . ' の EDIT_CONFIG を、置いた場所に合わせてください。');
     }
     $config = require EDIT_CONFIG;
     foreach (array_keys($config['users']) as $user) {
@@ -149,13 +153,16 @@ function is_https(): bool
     return ($https !== '' && $https !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
 }
 
-/** この edit.php の URL のパス（"/edit.php" など） */
+/**
+ * この PHP の URL のパス（"/tajushin.php" など）。ファイル名は書かずに、要求から求める（置いた後に名前を変えても動くように）。
+ * 自分を指す URL（フォームの送り先・リダイレクト・API・Cookie のパス）は、どれもここから作る
+ */
 function self_url(): string
 {
     return $_SERVER['SCRIPT_NAME'];
 }
 
-/** セッションの Cookie を送るパス（edit.php のあるフォルダ） */
+/** セッションの Cookie を送るパス（この PHP のあるフォルダ。名前を変えても、ログインはそのまま続く） */
 function cookie_path(): string
 {
     $dir = rtrim(dirname(self_url()), '/\\');
@@ -220,7 +227,7 @@ function requested_page(array $config): array
 function handle_api(array $config, string $api): never
 {
     if (current_user() === null) {
-        throw new HttpError(401, 'ログインが切れました。別のタブで edit.php を開いてログインし直してから、もう一度保存してください。');
+        throw new HttpError(401, 'ログインが切れました。別のタブで ' . self_url() . ' を開いてログインし直してから、もう一度保存してください。');
     }
     if ($api === 'token') {
         // ログインし直すとトークンが変わるので、開いたままの編集画面が読み直す。ほかのサイトからは、応答を読めない
@@ -272,7 +279,7 @@ function api_save(array $config): never
         !is_int($baseRevision) || $baseRevision < 0 ||
         !is_string($html)
     ) {
-        throw new HttpError(400, '保存する内容の形が違います（tajushin の版が edit.php の想定と違うかもしれません）。');
+        throw new HttpError(400, '保存する内容の形が違います（tajushin の配布物の版が、' . basename(__FILE__) . ' の想定と違うかもしれません）。');
     }
 
     $dir = pages_dir($config);
@@ -296,7 +303,7 @@ function api_save(array $config): never
         ensure_dir(dirname($page['fragment']), 0755);
         write_atomic(
             $page['fragment'],
-            "<!-- tajushin: edit.php が書き出した（ページ {$page['id']}・版 {$revision}）。手で直さず、編集画面で直す -->\n{$html}\n",
+            "<!-- tajushin: 編集画面で保存して書き出した（ページ {$page['id']}・版 {$revision}）。手で直さず、編集画面で直す -->\n{$html}\n",
             0644,
         );
         write_atomic($path, encode_json($snapshot), 0600);
@@ -573,7 +580,7 @@ function pages_page(array $config): never
         . '<form method="post" action="' . h(self_url()) . '?action=logout">' . csrf_field() . '<button>ログアウト</button></form>');
 }
 
-/** 編集画面。tajushin の配布物と editor.js を読み、edit.php の API を保存先にして mountEditor を開く */
+/** 編集画面。tajushin の配布物と editor.js を読み、この PHP の API（boot の api）を保存先にして mountEditor を開く */
 function editor_page(array $config, array $page): never
 {
     $boot = [
@@ -629,7 +636,7 @@ function render_page(string $title, string $body): never
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>{$t} | edit.php</title>
+        <title>{$t} | tajushin</title>
         <style>
           body { font: 15px/1.7 system-ui, sans-serif; color: #1f2328; max-width: 36rem; margin: 3rem auto; padding: 0 1rem; }
           h1 { font-size: 1.3rem; }
@@ -674,7 +681,7 @@ function decode_json(string $json, HttpError $error, ?string $log = null): mixed
         return json_decode($json, false, 512, JSON_THROW_ON_ERROR);
     } catch (JsonException $e) {
         if ($log !== null) {
-            error_log("edit.php: {$log}（{$e->getMessage()}）");
+            error_log(basename(__FILE__) . ": {$log}（{$e->getMessage()}）");
         }
         throw $error;
     }

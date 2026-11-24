@@ -988,7 +988,7 @@ interface StorageAdapter {
   形を変えたら、古い形から今の形に変える処理をそこに足し、古い形を読む道は消さない。後の版の形は、開かずに例外を投げる。
 - 楽観ロック: `baseRevision` が現在の版と違えば保存を拒否し、相手の版を返す。
 - 保存できない（通信の失敗・ログインが切れたなど）ときは、`save` が reject する。Editor は理由を知らせ、内容は保存していないものとして
-  残す（もう一度保存できる）。PHP のサーバでの実装の例は `examples/edit-php/`（`docs/guide/edit-php.md`）。
+  残す（もう一度保存できる）。PHP のサーバでの実装の例は `examples/tajushin-php/`（`docs/guide/tajushin-php.md`）。
 - 下書き・公開版の区別は Storage と Catalog の側で持つ（15 章で詳細を決める）。
 
 ### 11.1 アセット（画像）

@@ -71,7 +71,7 @@ const registry = new Registry([news, ...blocks]);
 
 | サーバ | 保存先と描き方 | 公開ページ |
 | --- | --- | --- |
-| 保存の API を足せる（PHP など）が、Node は動かない | 保存するときに HTML も作って送り、サーバは JSON と HTML を保存する（[保存するときに描く](/guide/publish#保存するときに描く)）。PHP なら [edit.php の例](/guide/edit-php)をそのまま使える | 保存した HTML をページに差し込む（PHP なら `readfile`。`include` は HTML の中の `<?php` を動かしてしまう）。`tajushin-client.min.js`（約 3 kB）だけを読む |
+| 保存の API を足せる（PHP など）が、Node は動かない | 保存するときに HTML も作って送り、サーバは JSON と HTML を保存する（[保存するときに描く](/guide/publish#保存するときに描く)）。PHP なら [tajushin.php の例](/guide/tajushin-php)をそのまま使える | 保存した HTML をページに差し込む（PHP なら `readfile`。`include` は HTML の中の `<?php` を動かしてしまう）。`tajushin-client.min.js`（約 3 kB）だけを読む |
 | 保存の API を足せる（描くのはブラウザに任せる） | JSON だけを保存する（[Storage を用意する](/guide/storage#storage-を用意する)） | ブラウザで JSON を読んで描く（[ブラウザで描く](/guide/publish#ブラウザで描く)）。約 23 kB を読み、検索エンジンには本文が見えにくい |
 | Node が動く | JSON だけを保存する | リクエストごとにサーバで描く（[サーバで描く](/guide/publish#サーバで描く)） |
 

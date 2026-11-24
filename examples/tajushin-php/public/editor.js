@@ -1,16 +1,17 @@
-// editor.js — 編集画面（edit.php?page=<ID> が読む）。edit.php の API を保存先にして、tajushin の編集画面を開く
+// editor.js — 編集画面（tajushin.php?page=<ID> が読む）。tajushin.php の API を保存先にして、tajushin の編集画面を開く。
+// tajushin.php の URL は、tajushin.php が boot.api で渡す（tajushin.php の名前を変えても、ここは直さなくてよい）
 import { basicBlockSet } from "tajushin/blocks";
 import { mountEditor } from "tajushin/editor";
 import { renderPublished } from "tajushin/renderer";
 import { loadOrCreate } from "tajushin/storage";
 import { createFirstPage, registry, renderer } from "./site.js";
 
-/** edit.php が渡す設定（ページの ID・プレビューの URL・画像の公開 URL・API の URL・CSRF のトークン） */
+/** tajushin.php が渡す設定（ページの ID・プレビューの URL・画像の公開 URL・API の URL・CSRF のトークン） */
 const boot = JSON.parse(document.querySelector("#tajushin-edit").textContent);
 let csrf = boot.csrf;
 
 /**
- * edit.php の API を呼ぶ。CSRF のトークンが古ければ（別のタブでログインし直すと変わる）、読み直して 1 回だけやり直す
+ * tajushin.php の API を呼ぶ。CSRF のトークンが古ければ（別のタブでログインし直すと変わる）、読み直して 1 回だけやり直す
  */
 async function api(name, params, init = {}) {
   const url = `${boot.api}?${new URLSearchParams({ api: name, ...params })}`;
@@ -23,7 +24,7 @@ async function api(name, params, init = {}) {
   return send();
 }
 
-/** edit.php が断った理由（{ message, code }。code は見分け用の名前で、無いこともある） */
+/** tajushin.php が断った理由（{ message, code }。code は見分け用の名前で、無いこともある） */
 async function errorOf(res) {
   try {
     const body = await res.json();
@@ -35,10 +36,10 @@ async function errorOf(res) {
 
 /** 断られたら、その理由で例外を投げる。編集画面は、これを知らせに出す */
 async function fail(res) {
-  throw new Error((await errorOf(res)).message || `edit.php が ${res.status} を返しました`);
+  throw new Error((await errorOf(res)).message || `${boot.api} が ${res.status} を返しました`);
 }
 
-/** 保存先（StorageAdapter）。保存するときに公開ページの HTML も描いて送り、edit.php が断片のファイルに書き出す */
+/** 保存先（StorageAdapter）。保存するときに公開ページの HTML も描いて送り、tajushin.php が断片のファイルに書き出す */
 const storage = {
   async load(id) {
     const res = await api("load", { page: id });
@@ -60,7 +61,7 @@ const storage = {
   },
 };
 
-/** 画像の保存先（AssetDriver）。公開パスは指定でき、空欄なら中身から自動で決める。すでに別の画像がある公開パスは、edit.php が断る */
+/** 画像の保存先（AssetDriver）。公開パスは指定でき、空欄なら中身から自動で決める。すでに別の画像がある公開パスは、tajushin.php が断る */
 const assets = {
   baseUrl: boot.mediaUrl,
   naming: "either",

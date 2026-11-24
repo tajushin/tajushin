@@ -92,7 +92,7 @@ import map は、「編集」で編集画面を開くページにだけ要る。
 
 サーバで JavaScript を動かせないときは、編集画面で保存するときにブラウザで HTML にして、JSON と一緒に送る。
 サーバは受け取った HTML を保存し、公開ページに出すだけでよい。[Storage](/guide/storage#storage-を用意する) の `save` で描く。
-PHP のサーバなら、ログイン・保存の API・断片の書き出しまでそろえた例（[edit.php](/guide/edit-php)）がある。
+PHP のサーバなら、ログイン・保存の API・断片の書き出しまでそろえた例（[tajushin.php](/guide/tajushin-php)）がある。
 
 ```js
 // storage.js（ブラウザ。API の形は例）

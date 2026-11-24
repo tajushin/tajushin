@@ -22,11 +22,11 @@ interface Example {
 const EXAMPLES: readonly Example[] = [
   { name: "quick-start", importMap: "index.html", publicDir: "", run: "python3 -m http.server -d dist/quick-start" },
   {
-    name: "edit-php",
+    name: "tajushin-php",
     importMap: "public/tajushin-head.html",
     publicDir: "public",
     exclude: ["data", "public/content", "public/media"],
-    run: "php -S localhost:8000 -t dist/edit-php/public",
+    run: "php -S localhost:8000 -t dist/tajushin-php/public",
   },
 ];
 

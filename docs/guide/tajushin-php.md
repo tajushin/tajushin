@@ -1,19 +1,19 @@
-# PHP のサーバで使う（edit.php）
+# PHP のサーバで使う（tajushin.php）
 
-PHP が動くレンタルサーバで、静的なサイトの一部を編集できるようにする例。`edit.php` を 1 つ置くと、
+PHP が動くレンタルサーバで、静的なサイトの一部を編集できるようにする例。`tajushin.php` を 1 つ置くと、
 ログインの画面・編集画面・保存の API になる。保存するときにブラウザで描いた HTML を、サーバの断片のファイル
 （`content/home.html`）に書き出し、公開ページはそれを読み込むだけにする。Node も、バンドラも、データベースも要らない。
 
 公開ページが読むのは書き出した HTML と `tajushin-client.min.js`（約 3 kB）だけで、検索エンジンにも本文がそのまま見える。
 
 ::: tip 先に動かして見る
-例はリポジトリの `examples/edit-php/` にある。リポジトリで `npm run build` すると、配布物と一緒に `dist/edit-php/` に出る。
+例はリポジトリの `examples/tajushin-php/` にある。リポジトリで `npm run build` すると、配布物と一緒に `dist/tajushin-php/` に出る。
 
 ```sh
-php -S localhost:8000 -t dist/edit-php/public
+php -S localhost:8000 -t dist/tajushin-php/public
 ```
 
-`http://localhost:8000/edit.php` を開くと、編集する人を足す画面が出る（[編集する人を足す](#編集する人を足す)）。
+`http://localhost:8000/tajushin.php` を開くと、編集する人を足す画面が出る（[編集する人を足す](#編集する人を足す)）。
 :::
 
 ## 必要なもの
@@ -29,22 +29,22 @@ php -S localhost:8000 -t dist/edit-php/public
 
 ```
 config.php          設定（編集する人・編集できるページ・置き場所）。公開ディレクトリの外
-data/               保存した内容（JSON）・保存の記録・ログインの失敗の記録。公開ディレクトリの外（edit.php が作る）
+data/               保存した内容（JSON）・保存の記録・ログインの失敗の記録。公開ディレクトリの外（tajushin.php が作る）
 public/             公開ディレクトリ（レンタルサーバの public_html など）
   index.php         公開ページの例。書き出した断片を #content に読み込む
-  edit.php          ログイン・編集画面・保存の API
-  editor.js         編集画面。edit.php の API を保存先にして mountEditor を開く
+  tajushin.php      ログイン・編集画面・保存の API（置いた後に名前を変えてよい）
+  editor.js         編集画面。tajushin.php の API を保存先にして mountEditor を開く
   site.js           ページの型（Definition）と描き方（Renderer）。編集画面とプレビューが読む
   page.js           公開ページの動き（表示条件・開閉）と、プレビューのときの Preview Agent
-  tajushin-head.html  import map と tajushin.css。index.php と edit.php が head に入れる
+  tajushin-head.html  import map と tajushin.css。index.php と tajushin.php が head に入れる
   site.css          サイトの CSS
-  content/          書き出した断片（edit.php が作る）
-  media/            画像（edit.php が作る）
+  content/          書き出した断片（tajushin.php が作る）
+  media/            画像（tajushin.php が作る）
   tajushin/0.1.0/   配布物
 ```
 
 保存した内容（JSON）と設定は、公開ディレクトリの外に置く。Web サーバの種類に関わらず、ブラウザから読めない。
-`edit.php` は、自分のフォルダの 1 つ上にある `config.php` を読む（置き場所を変えたら、`edit.php` の `EDIT_CONFIG` を直す）。
+`tajushin.php` は、自分のフォルダの 1 つ上にある `config.php` を読む（置き場所を変えたら、`tajushin.php` の `EDIT_CONFIG` を直す）。
 
 ::: details 公開ディレクトリの外に置けないとき（Apache）
 `config.php` と `data/` を公開ディレクトリに置くしかないなら、それぞれの場所の `.htaccess` で読ませないようにする。
@@ -65,9 +65,21 @@ Require all denied
 `config.php` は PHP として動くので、開かれても中身は出ないが、ほかの拡張子で写したもの（`config.php.bak` など）を置かない。
 :::
 
+## 名前を変える
+
+置いた後に、`tajushin.php` の名前を変えてよい（`kanri-7f3a.php` など）。よく知られた名前の入口を狙う、ログインの総当たりを
+受けにくくしたいときに使う。`tajushin.php` は自分の URL をファイル名から作らずに要求（`SCRIPT_NAME`）から求め、フォームの送り先・
+リダイレクト・API の URL（`editor.js` には `boot.api` で渡す）・Cookie のパスに使うので、ほかのファイルは直さなくてよい。
+
+- 直すのは、公開ページの「編集」のリンク（`index.php` のヘッダー）だけ。入口を知られたくないなら、リンクを消し、
+  編集する人にだけ URL を伝える。
+- Cookie のパスは `tajushin.php` のあるフォルダなので、同じフォルダの中で名前を変えれば、ログインはそのまま続く。
+  開いていた編集画面は、新しい名前で開き直す（古い名前の URL に保存しにいくため）。
+- 名前を変えても、見つけにくくなるだけで、守りの代わりにはならない。パスワード・ログインの失敗の上限・HTTPS は、そのまま要る。
+
 ## 編集する人を足す
 
-`config.php` の `users` に、ID とパスワードのハッシュを書く。1 人もいないうちに `edit.php` を開くと、ID とパスワードから
+`config.php` の `users` に、ID とパスワードのハッシュを書く。1 人もいないうちに `tajushin.php` を開くと、ID とパスワードから
 その行を作る画面が出る（その画面では保存しない）。出た行を `users` に足すと、ログインの画面になる。
 
 ```php
@@ -102,7 +114,7 @@ Require all denied
 `?tajushin=preview` を付けて開かれると、`page.js` が Preview Agent を起動し、編集中の内容を `#content` に描く
 （[プレビューの方式: ページ全体](/preview/page)）。
 
-<<< @/../examples/edit-php/public/index.php
+<<< @/../examples/tajushin-php/public/index.php
 
 ::: warning 断片は include ではなく readfile で読む
 `include` は、読み込んだファイルの中の `<?php` を PHP として動かす。断片は編集した内容から作るので、`readfile` で
@@ -113,17 +125,17 @@ Require all denied
 
 1. 編集画面で「保存」を押すと、`editor.js` の Storage が、公開モードで描いた HTML（`renderPublished`）を作る。
    表示条件は評価せず、条件のあるブロックは `<template>` に入る（公開ページの `page.js` が評価する）。
-2. 画像は先に `edit.php?api=asset` に送る。公開パスは編集する人が指定でき、空欄なら中身の SHA-256 で決まる（`naming: "either"`）。
-3. ページの内容（JSON）と HTML を `edit.php?api=save` に送る。`edit.php` は、保存してある版（`revision`）と送られてきた
+2. 画像は先に `tajushin.php?api=asset` に送る。公開パスは編集する人が指定でき、空欄なら中身の SHA-256 で決まる（`naming: "either"`）。
+3. ページの内容（JSON）と HTML を `tajushin.php?api=save` に送る。`tajushin.php` は、保存してある版（`revision`）と送られてきた
    `baseRevision` を比べ、違えば保存せずに、保存してある内容を返す（ほかの人が先に保存した）。
 4. 合えば、断片 → JSON の順に書き、保存の記録（`data/save-log.jsonl`）に、誰がいつ保存したかを足す。
 
-<<< @/../examples/edit-php/public/editor.js
+<<< @/../examples/tajushin-php/public/editor.js
 
-<<< @/../examples/edit-php/public/page.js
+<<< @/../examples/tajushin-php/public/page.js
 
-::: details edit.php の全体
-<<< @/../examples/edit-php/public/edit.php
+::: details tajushin.php の全体
+<<< @/../examples/tajushin-php/public/tajushin.php
 :::
 
 ## 守っていること
@@ -148,7 +160,7 @@ Require all denied
 - **下書き・承認・版の履歴・予約公開は無い。** 保存するとすぐ公開ページに出る。前の版には戻せない（保存の記録に残るのは、
   誰がいつ保存したかだけ）。
 
-これらが要るなら、`edit.php` を直して使う（ただの PHP なので、サイトに合わせて書き換えてよい）か、
+これらが要るなら、`tajushin.php` を直して使う（ただの PHP なので、サイトに合わせて書き換えてよい）か、
 内容の管理を持つ仕組み（今後、別のリポジトリの CMS で扱う予定）を使う。保存した内容は tajushin の `RootSnapshot` の JSON のままなので、
 同じ形を読むものに移せる。
 
@@ -157,6 +169,6 @@ Require all denied
 1. 新しい版の配布物を `public/tajushin/<版>/` に置き、`tajushin-head.html` の URL をそこに向け直す。
 2. 同じ系列（0.1.x）の中なら、書き出してある断片はそのまま表示できる（[版と互換性](/guide/compatibility#html)）。
    壊す版（0.x では minor を上げた版）でリリースノートに書き出し直しが要るとあれば、各ページを開いて保存し直す。
-3. 保存した内容の形（`format`）が変わる版では、`edit.php` の `SNAPSHOT_FORMAT` も直す。
+3. 保存した内容の形（`format`）が変わる版では、`tajushin.php` の `SNAPSHOT_FORMAT` も直す。
 
 編集画面とプレビューは同じ版の配布物を読む（どちらも `tajushin-head.html` を使う）ので、そろえる手間は無い。

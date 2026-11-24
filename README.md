@@ -57,7 +57,7 @@ npm run dev      # http://localhost:5173/
 | `npm run check` | 型検査と単体テスト |
 | `npm run typecheck` | 型検査。Core が DOM に依存していないことも `tsconfig.core.json` で検査する。Vue の LP の `.vue` は vue-tsc（`tools/vue-tsc/`）で、Svelte の LP と `tajushin/svelte` の `.svelte` は svelte-check（`tools/svelte-check/`）で検査する |
 | `npm test` | 単体テスト（Vitest） |
-| `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを import map で読むバンドラ無しのデモを作る（ドキュメントも `dist/docs/` に入る）。Vue・React・Svelte の LP は Vite でバンドルして `dist/vue-lp/`・`dist/react-lp/`・`dist/svelte-lp/` に出す。写して使う例（`examples/`）も、配布物と一緒に `dist/quick-start/`・`dist/edit-php/` に出す |
+| `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを import map で読むバンドラ無しのデモを作る（ドキュメントも `dist/docs/` に入る）。Vue・React・Svelte の LP は Vite でバンドルして `dist/vue-lp/`・`dist/react-lp/`・`dist/svelte-lp/` に出す。写して使う例（`examples/`）も、配布物と一緒に `dist/quick-start/`・`dist/tajushin-php/` に出す |
 | `npm run build:lib` | 配布物（`dist/tajushin/`）だけを作る。バンドラを使わないサイトが `<script type="module">` と import map で読む、役割ごとの 4 つの ES モジュール（runtime・client・editor・richtext）と CSS、型（`types/`） |
 | `npm run preview` | `npm run build` で作った `dist/` を http://localhost:4173/ で配信する |
 | `npm run docs:dev` | 使い方のドキュメント（VitePress）の開発サーバ |
@@ -134,8 +134,8 @@ demo/           「既存サイト」役のデモ。Vite の開発サーバの r
   public/docs/  docs/ をビルドした HTML。git の管理外で、npm run dev・build・docs:build が作る
 examples/       写して使う例。開発サーバの外で、配布物を読んで動く
   quick-start/  バンドラ無しの 2 ファイル（ドキュメントのクイックスタート）。npm run build で dist/quick-start/ にも出す
-  edit-php/     PHP のサーバで、保存するときに静的な HTML（断片）を書き出す例。edit.php 1 つがログイン・編集画面・保存の API になる。
-                設定（config.php）と保存した内容（data/）は公開ディレクトリ（public/）の外。npm run build で dist/edit-php/ にも出す
+  tajushin-php/ PHP のサーバで、保存するときに静的な HTML（断片）を書き出す例。tajushin.php 1 つがログイン・編集画面・保存の API になる。
+                設定（config.php）と保存した内容（data/）は公開ディレクトリ（public/）の外。npm run build で dist/tajushin-php/ にも出す
 ```
 
 `demo/` と `examples/` の分け方: 開発サーバで動かし、ビルドしてそのまま置くデモのサイトは `demo/` に置く。
@@ -194,7 +194,7 @@ HTML で渡すテンプレート（`srcdoc`）は常に管理画面と同じオ�
   React と Svelte の Adapter は experimental（試験的）で、使い方（API）は今後の版で変わることがある。
   フレームワークに依らない部分（Preview Agent のクライアントでの描画・props の検査・属性の補助・穴を開けて描く HTML の部分）は
   共通にしてある。基本ブロックセットは、HTML の文字列で描く版をフレームワークの木に組み直して使う。
-- **htmx で断片を読み込む例（先の予定）** … edit.php（`examples/edit-php/`）が書き出した断片を、静的な HTML のページから htmx（`hx-get`）で読み込む。
+- **htmx で断片を読み込む例（先の予定）** … tajushin.php（`examples/tajushin-php/`）が書き出した断片を、静的な HTML のページから htmx（`hx-get`）で読み込む。
   プレビューのときは htmx の読み込みを止める（Preview Agent の描画とぶつかるため）。
 - **ブロックエディタ（構想）** … 独自のブロックを画面の上で作る道具。ブロックの定義を JSON で保存し、
   読み込むときに登録する。まずは既存のブロックを元にした派生ブロックから。AI に作らせたブロックを確かめて直す場所にもなる
