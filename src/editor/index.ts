@@ -52,7 +52,7 @@ import { VERSION } from "../version";
 import { DEFAULT_IMAGE_ACCEPT, PendingAssets } from "./assets";
 import { confirmDialog, type ConfirmDialogOptions } from "./dialog";
 import editorCss from "./editor.css?inline";
-import { collapsedNotes, conditionNote, type CollapseOptions } from "./collapse";
+import { collapsedNotes, conditionNote, withParticle, type CollapseOptions } from "./collapse";
 import { previewEntries, type PreviewEntry, type PreviewOption } from "./previews";
 import { inheritedFromPage, resolvePreviewSource, type PreviewSource } from "./template";
 
@@ -270,7 +270,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   });
   const collapseOptions: CollapseOptions = {
     kindOf: (kind) => registry.condition(kind),
-    deviceLabel: (name) => devices.find((d) => d.value === name)?.label ?? name,
+    deviceLabel: (name) => deviceOf(name)?.label ?? name,
   };
   if (switchable) {
     for (const frame of frames) {
@@ -429,13 +429,17 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     updateFrames();
     updateToolbar();
     updateOnlyDevice();
-    if (frame.ready) scheduleRender();
+    scheduleRender(); // 読み込み中なら、scheduleRender は送らずに、ready の描画に持ち越す
+  }
+
+  /** 端末の名前から、devices の端末を引く */
+  function deviceOf(name: string | undefined): DeviceOption | undefined {
+    return devices.find((d) => d.value === name);
   }
 
   /** 見せているプレビューの端末（文脈の device のうち、devices にあるもの）。無ければ null */
   function activeDevice(): DeviceOption | null {
-    const name = active.entry.context?.device;
-    return devices.find((d) => d.value === name) ?? null;
+    return deviceOf(active.entry.context?.device) ?? null;
   }
 
   /**
@@ -446,7 +450,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const device = activeDevice();
     onlyDevice.hidden = device === null;
     onlyDeviceInput.checked = false;
-    onlyDeviceText.textContent = device ? `${device.label}${/[A-Za-z0-9]$/.test(device.label) ? " " : ""}だけに出す` : "";
+    onlyDeviceText.textContent = device ? withParticle(device.label, "だけに出す") : "";
   }
 
   function send(message: ToPreview): void {
@@ -611,7 +615,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const ok = report(
       session.apply({
         ops: [{ op: "insert", ...target, node }],
-        meta: { label: device ? `${labels[type]}を追加（${device.label}だけ）` : `${labels[type]}を追加` },
+        meta: { label: device ? `${labels[type]}を追加（${withParticle(device.label, "だけ")}）` : `${labels[type]}を追加` },
       }),
     );
     if (ok) select(node.id, true);
@@ -1047,8 +1051,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     }
     // 表示条件を付けられるかは Session が決める（ブロックを置く場所の Node だけ。テンプレート固有ブロックには付けない）。
     // 付けられなくても、型の表示条件（Definition の when）があれば、変えられないものとして見せる
-    if (session.canSetWhen(node.id) === null && !restricted) inspector.append(conditionsSection(node));
-    else if (def?.when?.length) inspector.append(disclosure("conditions", "表示条件", "prop-group conditions", typeConditionsHint(def)));
+    if (session.canSetWhen(node.id) === null && !restricted) inspector.append(conditionsSection(node, def));
+    else if (def?.when?.length) inspector.append(conditionsDisclosure(def));
     if (focusKey !== undefined) controls.get(focusKey)?.focus();
     const moves = movesOf(node.id);
     if (moves) {
@@ -1145,8 +1149,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    * インスペクタの、開け閉めできる欄。見出しの title を押すと開け閉めする。初めは閉じていて、
    * 開け閉めは key ごとに openSections に覚える（別のブロックを選んで作り直しても、同じ key の欄は同じ状態で出る）
    */
-  function disclosure(key: string, title: string, className: string, ...children: HTMLElement[]): HTMLDetailsElement {
-    const section = h("details", { class: className }, h("summary", {}, h("h2", {}, title)), ...children);
+  function disclosure(key: string, title: string, className: string): HTMLDetailsElement {
+    const section = h("details", { class: className }, h("summary", {}, h("h2", {}, title)));
     section.open = openSections.has(key);
     section.addEventListener("toggle", () => {
       if (section.open) openSections.add(key);
@@ -1167,13 +1171,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    * サイト独自の条件（標準でない種類）は、ここでは変えずに残す。値の崩れた条件（保存したデータが崩れたもの）は知らせ、
    * 端末・期間を変えたときに外す（Session が受け付けないため）
    */
-  function conditionsSection(node: TjNode): HTMLElement {
+  function conditionsSection(node: TjNode, def: Definition | undefined): HTMLElement {
     const when = conditionsOf(node.when);
     const standard = (kind: ConditionKind): Condition | undefined =>
       when.find((c): c is Condition => isValidCondition(c) && c.kind === kind.kind);
     const device = standard(DEVICE_CONDITION);
-    const def = registry.get(node.type);
-    const section = disclosure("conditions", "表示条件", "prop-group conditions", ...(def?.when?.length ? [typeConditionsHint(def)] : []));
+    const section = conditionsDisclosure(def);
     if (devices.length > 0 || device) section.append(deviceField(node.id, device));
     section.append(periodField(node.id, standard(PERIOD_CONDITION)));
     const others = when.filter(
@@ -1195,10 +1198,17 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     return section;
   }
 
-  /** 型で決まる表示条件（Definition の when）の説明。利用者は変えられない（テンプレートで決まっている） */
-  function typeConditionsHint(def: Definition): HTMLElement {
-    const notes = (def.when ?? []).map((c) => conditionNote(c, collapseOptions)).join("・");
-    return h("p", { class: "hint note" }, `この型の表示条件: ${notes}（テンプレートで決まっていて、ここでは変えられません）`);
+  /**
+   * 表示条件の欄（開け閉めは、どのブロックでも同じ状態で出る）。型で決まる表示条件（Definition の when）があれば、
+   * 変えられないものとして先に書く（テンプレートで決まっている）
+   */
+  function conditionsDisclosure(def: Definition | undefined): HTMLDetailsElement {
+    const section = disclosure("conditions", "表示条件", "prop-group conditions");
+    if (def?.when?.length) {
+      const notes = def.when.map((c) => conditionNote(c, collapseOptions)).join("・");
+      section.append(h("p", { class: "hint note" }, `この型の表示条件: ${notes}（テンプレートで決まっていて、ここでは変えられません）`));
+    }
+    return section;
   }
 
   /**
@@ -1209,7 +1219,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     // current は check に通った条件なので、in は端末の名前の配列
     const chosen = current ? (current.in as string[]) : null;
     // 保存した条件に、devices に無い名前があれば、それも選べるように出す（黙って落とさない）
-    const extra = (chosen ?? []).filter((name) => !devices.some((d) => d.value === name)).map((name) => ({ value: name, label: name }));
+    const extra = (chosen ?? []).filter((name) => !deviceOf(name)).map((name) => ({ value: name, label: name }));
     const boxes = [...devices, ...extra].map((option) => {
       const input = h("input", { type: "checkbox" });
       input.checked = chosen === null || chosen.includes(option.value);

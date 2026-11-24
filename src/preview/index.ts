@@ -233,6 +233,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       // 描き方が読んだ見え方の親と、見せた子を覚えておく（見せる子が変わるときだけ描き直す。showPath）
       const shown = new Map<string, string | undefined>();
       const keys = inertKeys;
+      // 描き始めたときの畳むもの（描き終えるまでに次の描画のメッセージで変わっても、この描画の HTML に合わせる）
+      const hasCollapsed = collapsed.size > 0;
       const ctx: RenderContext = {
         mode: "edit",
         ...(context ? { context } : {}),
@@ -244,11 +246,9 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
             return value;
           },
         },
-        // クライアントで描く Renderer が、HTML の描き方の部分を解析した直後に通す（文字列で描くときと同じ無害化と、畳んだ行の組み立て）
-        inert: (content) => {
-          makeInert(content, keys);
-          expandCollapsed(content);
-        },
+        // クライアントで描く Renderer が、HTML の描き方の部分を解析した直後に通す（文字列で描くときと同じ無害化）。
+        // 畳んだ行の組み立ては、その後で parseHtmlPart がする
+        inert: (content) => void makeInert(content, keys),
       };
       // DOM に反映する関数（反映した後のマーカーを返す）。クライアントで描く Renderer はそれ自身が、文字列で描くならここで作る
       const mount = mountHandle();
@@ -276,8 +276,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
           const template = document.createElement("template");
           template.innerHTML = html;
           const scanned = makeInert(template.content, keys);
-          // 畳んだ行の <template> を、置き場所に合う要素にして取り出す（マーカーはそのまま）
-          expandCollapsed(template.content);
+          // 畳んだ行の <template> を、置き場所に合う要素にして取り出す（マーカーはそのまま）。畳むものが無ければ探さない
+          if (hasCollapsed) expandCollapsed(template.content);
           container.replaceChildren(template.content);
           // 無害化で集めたマーカーは、文書に移しても同じ Comment なので、そのまま使う
           return findRanges(scanned);
@@ -509,7 +509,12 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
    * （畳んだブロックの中など）間は動かさない（動くのは見えていないブロックなので）
    */
   function shownMoves(): BlockMoves {
-    return editing || shownKeyOf(selected) !== selected ? null : moves;
+    return editing || !selectionDrawn() ? null : moves;
+  }
+
+  /** 選んでいるブロックを描いているか。描いていなければ（畳んだブロックの中など）、↑↓ と Delete を効かせない */
+  function selectionDrawn(): boolean {
+    return shownKeyOf(selected) === selected;
   }
 
   /** 選択中のブロックを画面内に出すよう頼まれていて、その位置がわかれば、画面の外にあるときだけスクロールする */
@@ -835,7 +840,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     if (mod && key === "z") command = e.shiftKey ? "redo" : "undo";
     else if (mod && key === "y") command = "redo";
     // 消すのは見えているブロックだけ（選んでいるブロックを描いていなければ、消さない。↑↓ と同じ）
-    else if (!mod && (e.key === "Delete" || e.key === "Backspace")) command = shownKeyOf(selected) === selected ? "delete" : null;
+    else if (!mod && (e.key === "Delete" || e.key === "Backspace")) command = selectionDrawn() ? "delete" : null;
     // Alt+↑・Alt+↓ で選択中のブロックを動かす（リストの項目と同じキー）
     else if (!mod && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !editing) {
       // 動かせるブロック（ツールバーの ↑↓ を出すもの）だけ。グリッドのマスなどは並べ替えない

@@ -117,9 +117,9 @@ export interface RenderContext {
    */
   collapsed?: ReadonlyMap<string, CollapsedNode>;
   /**
-   * 解析した HTML を、文書に入れる前に整える関数（無害化と、畳んだ行の組み立て。expandCollapsed）。編集モードで Preview Agent が入れる。
+   * 解析した HTML を、文書に入れる前に無害化する関数。編集モードで Preview Agent が入れる。
    * フレームワークの Adapter が、HTML の描き方の出力を DOM に解析した直後（フレームワークの要素にする前）に通す。
-   * 文字列で描いたときに Agent がページ全体にかけるものと同じ規則（CORE_DESIGN.md 10.4・10.6.4）
+   * 文字列で描いたときに Agent がページ全体にかける無害化と同じ規則（CORE_DESIGN.md 10.4）
    */
   inert?: (content: DocumentFragment) => void;
 }
@@ -160,9 +160,11 @@ export function renderCollapsed(info: CollapsedNode): string {
  * 表の行の場所（table・tbody・thead・tfoot の中）では、表の幅いっぱいのマスを 1 つ持つ行（tr）に、行（tr）の中ではマス（td）に
  * 入れる。文の中（<p>・<span> など）では、文の流れを切らないよう inline-block にする。ほかの場所では行（div）のまま。
  * DOM の操作で入れるので、HTML の解析のように動かされない（<p> の中にも入る）。
- * Preview Agent が、描いた HTML を文書に入れる前に呼ぶ（フレームワークの Adapter が解析する部分には RenderContext.inert で）
+ * 文字列で描いた HTML には Preview Agent が、フレームワークの Adapter が解析する HTML の部分には parseHtmlPart が、文書に入れる前に呼ぶ
  */
 export function expandCollapsed(root: ParentNode): void {
+  /** 表ごとの列の数（畳んだ行の数だけ数え直さない。足す行のマスは列の数と同じなので、数は変わらない） */
+  const columns = new Map<HTMLTableElement | null, number>();
   for (const template of root.querySelectorAll<HTMLTemplateElement>(`template[${COLLAPSED_ATTRIBUTE}]`)) {
     const row = template.content.firstElementChild;
     if (!row) continue;
@@ -179,7 +181,9 @@ export function expandCollapsed(root: ParentNode): void {
       cell.append(row);
       element = cell;
       if (parent !== "tr") {
-        cell.colSpan = columnCount(template.closest("table"));
+        const table = template.closest("table");
+        if (!columns.has(table)) columns.set(table, columnCount(table));
+        cell.colSpan = columns.get(table)!;
         element = doc.createElement("tr");
         element.append(cell);
       }
@@ -666,6 +670,8 @@ export function parseHtmlPart(part: HtmlPart, ctx: RenderContext): DocumentFragm
   const template = document.createElement("template");
   template.innerHTML = part.html;
   ctx.inert?.(template.content);
+  // 畳んだ行（renderCollapsed の <template>）を、置き場所に合う要素にして取り出す
+  if (ctx.mode === "edit" && ctx.collapsed?.size) expandCollapsed(template.content);
   return template.content;
 }
 

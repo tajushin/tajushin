@@ -66,8 +66,12 @@ export function conditionNote(condition: Condition, options: CollapseOptions): s
 
 /** 「SP のみ」「PC・タブレットのみ」。英数字で終わる名前の後ろには空白を入れる */
 function onlyIn(labels: readonly string[]): string {
-  const names = labels.join("・");
-  return /[A-Za-z0-9]$/.test(names) ? `${names} のみ` : `${names}のみ`;
+  return withParticle(labels.join("・"), "のみ");
+}
+
+/** 名前の後ろに語（「のみ」「だけ」など）を続ける。英数字で終わる名前の後ろには空白を入れる（「SP のみ」「スマートフォンのみ」） */
+export function withParticle(name: string, particle: string): string {
+  return /[A-Za-z0-9]$/.test(name) ? `${name} ${particle}` : `${name}${particle}`;
 }
 
 /** 期間の文言。「12/1〜1/5」「12/1 から」「1/5 まで」。0 時ちょうどでなければ時刻も、今年でなければ年も書く */

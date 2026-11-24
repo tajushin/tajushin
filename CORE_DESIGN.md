@@ -871,7 +871,7 @@ interface RenderContext {
   - HTML の Renderer は、編集モードで、そのキーの Node の描き方を呼ばずに、マーカーで挟んだ行
     （`data-tajushin-collapsed` の要素。`renderCollapsed`）を描く。子のうちフレームワークで描く型でも、畳むなら穴を開けずに行を描く。
   - 行は `<template>` に入れて描き、Agent が文書に入れる前に、DOM の操作で置き場所に合う要素にして取り出す（`expandCollapsed`。
-    文字列で描いたものにも、Adapter が解析する HTML の部分（`RenderContext.inert`）にも通す）。`<div>` のまま HTML に書くと、
+    文字列で描いたものには Agent が、Adapter が解析する HTML の部分には `parseHtmlPart` が通す。畳むものが無ければ探さない）。`<div>` のまま HTML に書くと、
     解析で動かされてマーカーの間が空になり、選べなくなる（表の中では表の外へ出され、`<p>` の中では `<p>` が閉じられる）。
     `<template>` はどこに置いても解析で動かされない。取り出すときは、表の行の場所（`table`・`tbody` など）では表の幅いっぱいの
     1 マスを持つ `tr` に、`tr` の中では `td` に、文の中（`p`・`span` など）では inline-block の箱にする。
