@@ -1,4 +1,8 @@
-# Svelte の部品で描く
+# Svelte の部品で描く <Badge type="warning" text="experimental" />
+
+::: warning experimental
+`tajushin/svelte` は experimental（試験的）。使い方（API）は、今後の版で変わることがある。
+:::
 
 `tajushin/svelte` は、Svelte 5 の部品をブロックの描き方に使う Adapter。
 考え方と使えることは [Vue の部品で描く](/guide/vue) と同じで、違うのは部品の書き方と、公開ページで描く部品の渡し方。

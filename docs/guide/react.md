@@ -1,4 +1,8 @@
-# React の部品で描く
+# React の部品で描く <Badge type="warning" text="experimental" />
+
+::: warning experimental
+`tajushin/react` は experimental（試験的）。使い方（API）は、今後の版で変わることがある。
+:::
 
 `tajushin/react` は、React の部品をブロックの描き方に使う Adapter。**React 19.3 以上**が要る（Node の範囲を Fragment ref で知るため）。
 考え方と使えることは [Vue の部品で描く](/guide/vue) と同じで、違うのは部品の書き方と、プレビューで Node の範囲を知る仕組み。

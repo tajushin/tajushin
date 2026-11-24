@@ -2,7 +2,7 @@
 
 型名ごとに、Node を HTML 文字列に描く関数を書き、`createHtmlRenderer` に渡す。
 公開ページとプレビューで同じ Renderer を使う。基本ブロックセットの描き方は `basicBlockComponents` にまとまっている。
-Vue・React・Svelte の部品で描くときは [Vue の部品で描く](/guide/vue)・[React の部品で描く](/guide/react)・[Svelte の部品で描く](/guide/svelte) を見る（基本ブロックの描き方と混ぜて使える）。
+Vue・React・Svelte の部品で描くときは [Vue の部品で描く](/guide/vue)・[React の部品で描く](/guide/react)・[Svelte の部品で描く](/guide/svelte) を見る（基本ブロックの描き方と混ぜて使える。React と Svelte は experimental）。
 
 ```ts
 import { basicBlockComponents, blockComponent, commonMarginStyle } from "tajushin/blocks/html";

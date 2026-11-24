@@ -31,7 +31,7 @@ npm run dev      # http://localhost:5173/
 追加・選択・編集・並べ替え・削除して保存できる。ブロックには、表示する端末と期間の条件（表示条件）も付けられる。ブロックは tajushin が用意する**基本ブロックセット**（`src/blocks/`）で、
 デモのサイトは、それを元にしたカスタムブロック（装飾見出し・お知らせ枠）と、テンプレートごとのブロックを足している。
 上のメニューの「Vue の LP」（`demo/vue-lp/`）・「React の LP」（`demo/react-lp/`）・「Svelte の LP」（`demo/svelte-lp/`）は、
-同じ LP を Vue 3・React・Svelte 5 で作り、`tajushin/vue`・`tajushin/react`・`tajushin/svelte` で編集するページで、
+同じ LP を Vue 3・React・Svelte 5 で作り、`tajushin/vue`・`tajushin/react`・`tajushin/svelte`（React と Svelte は experimental）で編集するページで、
 フレームワークの部品のカード（特長・料金・お客様の声）がパレットに出る。Definition・初期の内容・CSS は 3 つで共通（`demo/lp/`）。
 テンプレートのページには、テンプレートごとに編集画面を開くボタンがある。
 ボタンはプレビューに何を使うかの違いで、どれでも同じページの内容（Root）を編集する。
@@ -93,8 +93,8 @@ src/            tajushin 本体（"tajushin/<名前>" で import する）
   richtext/     リッチテキストと文字列を ProseMirror でその場で編集する Part 編集 UI
   storage/      Storage・AssetDriver（画像の保存先）の契約と localStorage 版
   vue/          "tajushin/vue" Vue 3 の Adapter（Vue の部品で描く Renderer。基本ブロックの HTML の描き方を混ぜて描ける）
-  react/        "tajushin/react" React（19.3 以上）の Adapter。Node の範囲は Fragment ref で Preview Agent に知らせる
-  svelte/       "tajushin/svelte" Svelte 5 の Adapter。木は Adapter の部品（*.svelte）が描く。Slot は snippet で渡す
+  react/        "tajushin/react" React（19.3 以上）の Adapter（experimental）。Node の範囲は Fragment ref で Preview Agent に知らせる
+  svelte/       "tajushin/svelte" Svelte 5 の Adapter（experimental）。木は Adapter の部品（*.svelte）が描く。Slot は snippet で渡す
   blocks/       基本ブロックセット。1 ブロック 1 フォルダ（definition.ts・html.ts・CSS・client.ts）
     index.ts    "tajushin/blocks"        Definition（描き方・DOM に依存しない）
     html.ts     "tajushin/blocks/html"   HTML の描き方（区画を上書きして派生のブロックを作れる）
@@ -189,6 +189,7 @@ HTML で渡すテンプレート（`srcdoc`）は常に管理画面と同じオ�
 - **フレームワークとの連携** … アダプタを用意し、サイトの既存のコンポーネントをブロックの描き方に使えるようにする。
   Vue 3・React・Svelte 5 の Adapter（`tajushin/vue`・`tajushin/react`・`tajushin/svelte`）はできた（配布物にはまだ入れていない）。
   フレームワークに依らない部分（Preview Agent のクライアントでの描画・props の検査・属性の補助・穴を開けて描く HTML の部分）は
+  React と Svelte の Adapter は experimental（試験的）で、使い方（API）は今後の版で変わることがある。
   共通にしてある。基本ブロックセットは、HTML の文字列で描く版をフレームワークの木に組み直して使う。
 - **htmx で断片を読み込む例（先の予定）** … edit.php が書き出した断片を、静的な HTML のページから htmx（`hx-get`）で読み込む。
   プレビューのときは htmx の読み込みを止める（Preview Agent の描画とぶつかるため）。
