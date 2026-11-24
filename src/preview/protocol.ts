@@ -126,3 +126,11 @@ export function otherProtocolVersion(data: unknown): string | null {
   if (typeof protocol !== "string" || !protocol.startsWith(PROTOCOL_PREFIX) || protocol === PROTOCOL) return null;
   return protocol.slice(PROTOCOL_PREFIX.length);
 }
+
+/**
+ * 違う版の相手の版（otherProtocolVersion の値）を、知らせに出す形にする。版の印を入れる前の tajushin は "tajushin-preview/1"
+ * を送るので、版の番号の形でなければ「版の印を入れる前の、古いもの」と書く（「1」と出すと、新しい版に見える）
+ */
+export function versionLabel(version: string): string {
+  return /^\d+\.\d+\.\d+/.test(version) ? version : "版の印を入れる前の、古いもの";
+}

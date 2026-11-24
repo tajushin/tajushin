@@ -117,9 +117,9 @@ export interface RenderContext {
    */
   collapsed?: ReadonlyMap<string, CollapsedNode>;
   /**
-   * 解析した HTML を、文書に入れる前に無害化する関数。編集モードで Preview Agent が入れる。
+   * 解析した HTML を、文書に入れる前に整える関数（無害化と、畳んだ行の組み立て。expandCollapsed）。編集モードで Preview Agent が入れる。
    * フレームワークの Adapter が、HTML の描き方の出力を DOM に解析した直後（フレームワークの要素にする前）に通す。
-   * 文字列で描いたときに Agent がページ全体にかける無害化と同じ規則（CORE_DESIGN.md 10.4）
+   * 文字列で描いたときに Agent がページ全体にかけるものと同じ規則（CORE_DESIGN.md 10.4・10.6.4）
    */
   inert?: (content: DocumentFragment) => void;
 }
@@ -142,14 +142,67 @@ const COLLAPSED_ATTRIBUTE = "data-tajushin-collapsed";
 
 /**
  * 畳んだ Node の行（マーカーは含まない）。サイトの DOM の中に入るので、見た目はサイトの CSS に頼らず style 属性で持つ。
- * 選ぶ・並べ替える・消すには Node の範囲が要るので、要素を出す（Overlay の層では、行の場所を空けられない）
+ * 選ぶ・並べ替える・消すには Node の範囲が要るので、要素を出す（Overlay の層では、行の場所を空けられない）。
+ * 行は <template> に入れて描く。<template> は、HTML の解析でどこに置いても動かされないので、マーカーの間に残る
+ * （<div> のまま描くと、表の中では表の外へ出され、<p> の中では <p> が閉じられて、マーカーの間が空になる）。
+ * 文書に入れる前に expandCollapsed で、置き場所に合う要素にして取り出す
  */
 export function renderCollapsed(info: CollapsedNode): string {
   return (
-    `<div ${COLLAPSED_ATTRIBUTE} style="${COLLAPSED_STYLE}">` +
+    `<template ${COLLAPSED_ATTRIBUTE}><div ${COLLAPSED_ATTRIBUTE} style="${COLLAPSED_STYLE}">` +
     `<span style="font-weight:600">${escapeHtml(info.label)}</span>` +
-    `<span style="margin-left:8px;color:#9a6700">${escapeHtml(info.note)}</span></div>`
+    `<span style="margin-left:8px;color:#9a6700">${escapeHtml(info.note)}</span></div></template>`
   );
+}
+
+/**
+ * 解析した HTML の中の、畳んだ行の <template>（renderCollapsed）を、置き場所に合う要素にして取り出す。ブラウザでだけ使える。
+ * 表の行の場所（table・tbody・thead・tfoot の中）では、表の幅いっぱいのマスを 1 つ持つ行（tr）に、行（tr）の中ではマス（td）に
+ * 入れる。文の中（<p>・<span> など）では、文の流れを切らないよう inline-block にする。ほかの場所では行（div）のまま。
+ * DOM の操作で入れるので、HTML の解析のように動かされない（<p> の中にも入る）。
+ * Preview Agent が、描いた HTML を文書に入れる前に呼ぶ（フレームワークの Adapter が解析する部分には RenderContext.inert で）
+ */
+export function expandCollapsed(root: ParentNode): void {
+  for (const template of root.querySelectorAll<HTMLTemplateElement>(`template[${COLLAPSED_ATTRIBUTE}]`)) {
+    const row = template.content.firstElementChild;
+    if (!row) continue;
+    const doc = template.ownerDocument;
+    const parent = template.parentElement?.localName;
+    let element: Element = row;
+    if (parent !== undefined && PHRASING_PARENTS.has(parent) && row instanceof HTMLElement) {
+      row.style.display = "inline-block";
+      row.style.margin = "0 2px";
+      row.style.verticalAlign = "middle";
+    } else if (parent === "tr" || parent === "table" || parent === "tbody" || parent === "thead" || parent === "tfoot") {
+      const cell = doc.createElement("td");
+      cell.style.cssText = "padding:0;border:0";
+      cell.append(row);
+      element = cell;
+      if (parent !== "tr") {
+        cell.colSpan = columnCount(template.closest("table"));
+        element = doc.createElement("tr");
+        element.append(cell);
+      }
+    }
+    template.replaceWith(element);
+  }
+}
+
+/** 中身が文（phrasing content）の要素。畳んだ行を、ここでは文の中の箱（inline-block）にする */
+const PHRASING_PARENTS = new Set([
+  ...["p", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "dt", "legend", "summary", "caption", "label", "button"],
+  ...["span", "a", "em", "strong", "b", "i", "u", "s", "small", "mark", "code", "q", "cite", "abbr", "sub", "sup", "time"],
+]);
+
+/** 表の列の数（行ごとのマスの colspan の和のうち、いちばん多いもの）。表が無ければ 1 */
+function columnCount(table: HTMLTableElement | null): number {
+  let max = 1;
+  for (const row of table?.rows ?? []) {
+    let count = 0;
+    for (const cell of row.cells) count += cell.colSpan;
+    max = Math.max(max, count);
+  }
+  return max;
 }
 
 const COLLAPSED_STYLE =

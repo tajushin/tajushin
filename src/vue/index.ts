@@ -216,8 +216,9 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
       provide(STATE, state);
       let seq = 0;
       watch(
+        // 見るものを 1 つずつ並べる（Vue はそれぞれを比べる。1 つの関数で配列を返すと、毎回新しい配列なので必ず変わったことになる）。
         // 文脈は値で比べる（描くたびに作り直したオブジェクトが来ても、中身が同じなら描き直さない。文脈は小さな JSON）
-        () => [props.tree, props.mode, props.context && JSON.stringify(props.context)] as const,
+        [() => props.tree, () => props.mode, () => (props.context ? JSON.stringify(props.context) : "")],
         ([tree, mode]) => {
           const mine = ++seq;
           const context = props.context;

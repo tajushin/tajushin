@@ -1,6 +1,6 @@
 import { enableBlocks } from "tajushin/blocks/client";
 import { isFixedTemplateBlock, type Node, type Registry, type RootSnapshot } from "tajushin/core";
-import type { PreviewOption, PreviewSource } from "tajushin/editor";
+import type { MountEditorPreviews } from "tajushin/editor";
 import { renderPublished } from "tajushin/renderer";
 import { createLocalStorageAdapter, loadOrCreate } from "tajushin/storage";
 import { basicBlockSet } from "tajushin/blocks";
@@ -46,9 +46,7 @@ type PreviewMode = "page" | "url" | "static" | "dynamic";
  * 「編集」の各ボタンで、プレビューに何を読み込むか（mountEditor の preview か previews）と、そのテンプレートの名前
  * （mountEditor の template。そのテンプレートのテンプレート固有ブロックだけを表示する）
  */
-async function previewSource(
-  mode: PreviewMode,
-): Promise<{ preview?: PreviewSource; previews?: PreviewOption[]; template?: string; templateLabel?: string }> {
+async function previewSource(mode: PreviewMode): Promise<MountEditorPreviews & { template?: string; templateLabel?: string }> {
   switch (mode) {
     case "page": {
       // このページそのもの。サイト全体の中で、tajushin が描く場所（#content）だけを差し替える。テンプレートは使わない。
@@ -165,7 +163,7 @@ async function openEditor(mode: PreviewMode): Promise<void> {
   if (editorOpen) return;
   editorOpen = true;
   try {
-    const [{ mountEditor }, { preview, previews, template, templateLabel }] = await Promise.all([
+    const [{ mountEditor }, source] = await Promise.all([
       import("tajushin/editor"),
       previewSource(mode),
     ]);
@@ -174,12 +172,10 @@ async function openEditor(mode: PreviewMode): Promise<void> {
       registry,
       storage,
       rootId: ROOT_ID,
-      preview,
-      previews,
-      template,
+      // プレビュー（preview か previews）と、テンプレートの名前（template・templateLabel）
+      ...source,
       // パレットは、サイトのブロック → テンプレートが提供するブロック（見出しはテンプレートの名前）→ 基本ブロックセットの順
       blockSets: [siteBlockSet, basicBlockSet],
-      templateLabel,
       // 画像は保存するときに IndexedDB に入れ、/media/ の下で公開する。公開パスは指定でき、
       // 空欄なら中身の SHA-256 から自動で決まる（"auto" は自動だけ、"manual" は指定だけ）
       assets: createMediaDriver("either"),

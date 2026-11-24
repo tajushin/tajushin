@@ -4,7 +4,7 @@ import { basicBlocks, commonMarginProps } from "../blocks/index";
 import { basicBlockComponents } from "../blocks/html";
 import { Registry, Session, defineType, type Node, type RootSnapshot } from "../core/index";
 import { PendingAssets } from "../editor/assets";
-import { PROTOCOL, isProtocolMessage, otherProtocolVersion } from "../preview/protocol";
+import { PROTOCOL, isProtocolMessage, otherProtocolVersion, versionLabel } from "../preview/protocol";
 import { createHtmlRenderer, renderPublished, type NodeLocation, type RenderHandle, type Renderer } from "../renderer/index";
 import { loadOrCreate, type AssetDriver, type SaveResult, type StorageAdapter } from "../storage/index";
 import { VERSION } from "../version";
@@ -115,5 +115,12 @@ describe("契約: 編集画面とプレビュー", () => {
     expect(otherProtocolVersion({ protocol: PROTOCOL, type: "ready" })).toBeNull();
     expect(otherProtocolVersion({ protocol: "other-app/1", type: "ready" })).toBeNull();
     expect(otherProtocolVersion("tajushin-preview/0.0.1")).toBeNull();
+  });
+
+  it("版の印を入れる前のプレビュー（tajushin-preview/1）は、版の番号ではなく古いものと知らせる", () => {
+    const old = otherProtocolVersion({ protocol: "tajushin-preview/1", type: "ready" });
+    expect(old).toBe("1");
+    expect(versionLabel(old!)).toBe("版の印を入れる前の、古いもの");
+    expect(versionLabel("0.2.0")).toBe("0.2.0");
   });
 });

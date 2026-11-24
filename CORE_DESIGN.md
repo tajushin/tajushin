@@ -722,7 +722,7 @@ HMR で Renderer が差し替わったら、Agent は手元の Resolved Tree で
 interface MountEditorOptions {
   // …
   preview?: PreviewSource;              // 1 つだけのとき（今のまま）
-  previews?: readonly PreviewOption[];  // preview か previews の、どちらか一方を渡す
+  previews?: readonly PreviewOption[];  // preview か previews の、どちらか一方を渡す（型でも、両方・どちらも無しを断る）
 }
 
 type PreviewOption = PreviewSource & {
@@ -868,6 +868,13 @@ interface RenderContext {
   `CollapsedNode` は `{ label, note }`）を足す。編集モードで Agent が入れる（名札は、親が送る型の表示名から Agent が引く）。
   - HTML の Renderer は、編集モードで、そのキーの Node の描き方を呼ばずに、マーカーで挟んだ行
     （`data-tajushin-collapsed` の要素。`renderCollapsed`）を描く。子のうちフレームワークで描く型でも、畳むなら穴を開けずに行を描く。
+  - 行は `<template>` に入れて描き、Agent が文書に入れる前に、DOM の操作で置き場所に合う要素にして取り出す（`expandCollapsed`。
+    文字列で描いたものにも、Adapter が解析する HTML の部分（`RenderContext.inert`）にも通す）。`<div>` のまま HTML に書くと、
+    解析で動かされてマーカーの間が空になり、選べなくなる（表の中では表の外へ出され、`<p>` の中では `<p>` が閉じられる）。
+    `<template>` はどこに置いても解析で動かされない。取り出すときは、表の行の場所（`table`・`tbody` など）では表の幅いっぱいの
+    1 マスを持つ `tr` に、`tr` の中では `td` に、文の中（`p`・`span` など）では inline-block の箱にする。
+    フレームワークの部品が親のとき（HTML の部分の外側）は置き場所が分からないので、行（`div`）のまま入れる（DOM の操作で入るので、
+    動かされはしない）。
   - フレームワークの Adapter は、共通の層（`prepareFrameworkTree`。9.2.1）が畳む Node を HTML の部分（`parts`）にし、
     中の子を歩かない。Adapter は「`parts` にある Node は、フレームワークで描く型でも、その部分で描く」とだけ決めておけばよい
     （Vue・React・Svelte とも、型で部品を引く前に `parts` を見る 1 行）。
@@ -875,6 +882,7 @@ interface RenderContext {
   - 行は、サイトの DOM の中の要素になる（Overlay の層では、行の場所を空けられない）。編集モードでだけ描き、
     埋め込みの目印（10.4）と同じく、見た目は style 属性に持つ（サイトの CSS に頼らない）。
     行の幅と高さはサイトのレイアウト（グリッド・横並び）に従うので、置き場所によっては細い行にならない。
+    フレームワークの部品が描く表の中では、行は表の行にならない（ブラウザが仮の行とマスを補い、最初の列の幅になる）。
 - ツールバーの「出ないブロックを畳む」で、すべてをそのまま描く表示に戻せる（条件の付け忘れを探すときなど）。
   既定は畳む。保存はせず、プレビューを切り替えても保つ。どのプレビューにも `context` が無ければ出さない。
 - インスペクタの表示条件の説明も、プレビューに `context` があれば「今のプレビューで満たさないブロックを畳む」と書く。

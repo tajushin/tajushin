@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import { defineAsyncComponent, defineComponent, h, type Component, type ExtractPropTypes } from "vue";
+import { createRenderer, defineAsyncComponent, defineComponent, h, nextTick, ref, type Component, type ExtractPropTypes } from "vue";
 import { marginProps } from "../blocks/index";
 import { defineType, type ResolvedNode } from "../core/index";
 import { html } from "../renderer/index";
@@ -85,13 +85,13 @@ describe("tajushin/vue（SSR）", () => {
       ["l1", { label: "並び", note: "SP のみ" }],
     ]);
     const out = plain(await renderer.renderToString(tree, { mode: "edit", collapsed }));
-    expect(out).toContain("<!--tj:l1--><div data-tajushin-collapsed");
+    expect(out).toContain("<!--tj:l1--><template data-tajushin-collapsed><div data-tajushin-collapsed");
     expect(out).toContain("SP のみ");
     expect(out).not.toContain("card");
     // HTML の描き方（t:box）の中の、Vue の部品で描く型
     const inBox = plain(await renderer.renderToString(tree, { mode: "edit", collapsed: new Map([["c2", { label: "カード", note: "PC のみ" }]]) }));
     expect(inBox).toContain('<div class="box"');
-    expect(inBox).toContain("<!--tj:c2--><div data-tajushin-collapsed");
+    expect(inBox).toContain("<!--tj:c2--><template data-tajushin-collapsed><div data-tajushin-collapsed");
     expect(inBox).not.toContain("<h3>中</h3>");
     expect(inBox).toContain("card--b"); // 畳まないカードは部品で描く
   });
@@ -182,5 +182,58 @@ describe("tajushin/vue（SSR）", () => {
     expect(props.marginTop).toEqual({ type: Number, required: true });
     expectTypeOf<ExtractPropTypes<typeof props>["tone"]>().toEqualTypeOf<"a" | "b">();
     expectTypeOf<ExtractPropTypes<typeof props>["marginTop"]>().toEqualTypeOf<number>();
+  });
+});
+
+describe("tajushin/vue（Content）", () => {
+  // DOM を使わずに部品を動かす Vue の描き方（何も作らない）。Content がいつ木を描き直すかだけを見る
+  const { createApp } = createRenderer<object, object>({
+    createElement: () => ({}),
+    createText: () => ({}),
+    createComment: () => ({}),
+    setText() {},
+    setElementText() {},
+    insert() {},
+    remove() {},
+    patchProp() {},
+    parentNode: () => null,
+    nextSibling: () => null,
+  });
+  /** 描き方の非同期の準備（prepare）と、Vue の描き直しを待つ */
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 5; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await nextTick();
+    }
+  };
+
+  it("中身の同じ context を描くたびに作り直して渡しても、木を描き直さない。中身が変われば描き直す", async () => {
+    let renders = 0;
+    const Device = defineComponent({
+      setup() {
+        const tj = useTajushin();
+        return () => (renders++, h("main", String(tj.context?.device)));
+      },
+    });
+    const withDevice = createVueRenderer({ blocks: [vueBlock(page, Device)] });
+    const tick = ref(0);
+    const device = ref("sp");
+    const root = node("root", "t:page"); // 木は同じもの（木が変われば描き直すのが正しい）
+    const Parent = defineComponent({
+      // 親が描き直すたびに、context は中身の同じ新しいオブジェクトになる
+      setup: () => () => (tick.value, h(withDevice.Content, { tree: root, context: { device: device.value } })),
+    });
+    createApp(Parent).mount({});
+    await settle();
+    const first = renders;
+    expect(first).toBeGreaterThan(0);
+    tick.value++;
+    await settle();
+    tick.value++;
+    await settle();
+    expect(renders).toBe(first);
+    device.value = "pc";
+    await settle();
+    expect(renders).toBeGreaterThan(first);
   });
 });

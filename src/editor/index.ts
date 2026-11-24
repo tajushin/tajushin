@@ -39,6 +39,7 @@ import {
   PROTOCOL,
   isProtocolMessage,
   otherProtocolVersion,
+  versionLabel,
   type BlockMoves,
   type FromPreview,
   type BlockSlots,
@@ -62,23 +63,36 @@ export type { PreviewHtml, PreviewSource, PreviewUrl } from "./template";
 // 管理画面に組み込む Editor（CORE_DESIGN.md 10.1・13 章）。
 // 編集中の状態の正本（Session）はここが持ち、プレビュー iframe には Resolved Tree を送るだけ
 
-export interface MountEditorOptions {
+/** mountEditor の設定。プレビューは preview（1 つだけ）か previews（切り替えるもの）の、どちらか一方を渡す */
+export type MountEditorOptions = MountEditorBaseOptions & MountEditorPreviews;
+
+/** プレビューの渡し方。preview と previews のどちらか一方だけ（両方・どちらも無しは、型の検査で断る） */
+export type MountEditorPreviews =
+  | {
+      /**
+       * プレビュー iframe に読み込むもの。サイトのページ・テンプレートのページの URL か、テンプレートの HTML。
+       * どちらも Preview Agent を起動し、中身を描く場所を決めておく
+       */
+      preview: PreviewSource;
+      previews?: never;
+    }
+  | {
+      preview?: never;
+      /**
+       * 切り替えて見せるプレビュー（端末ごとのページなど）。先頭を初めに見せ、2 つ以上あればツールバーで切り替える。
+       * プレビューごとに iframe を持ち、初めて見せるときに読み込む（隠しても残す）。切り替えても編集の状態（取り消しの履歴・
+       * 選んでいるブロック・未保存の変更）は変わらない
+       */
+      previews: readonly PreviewOption[];
+    };
+
+/** mountEditor の設定のうち、プレビューの渡し方のほか */
+export interface MountEditorBaseOptions {
   /** Editor を置く要素。中に Shadow DOM を作る */
   container: HTMLElement;
   registry: Registry;
   storage: StorageAdapter;
   rootId: RootId;
-  /**
-   * プレビュー iframe に読み込むもの。サイトのページ・テンプレートのページの URL か、テンプレートの HTML。
-   * どちらも Preview Agent を起動し、中身を描く場所を決めておく。preview か previews のどちらか一方を渡す
-   */
-  preview?: PreviewSource;
-  /**
-   * 切り替えて見せるプレビュー（端末ごとのページなど）。先頭を初めに見せ、2 つ以上あればツールバーで切り替える。
-   * プレビューごとに iframe を持ち、初めて見せるときに読み込む（隠しても残す）。切り替えても編集の状態（取り消しの履歴・
-   * 選んでいるブロック・未保存の変更）は変わらない。preview か previews のどちらか一方を渡す
-   */
-  previews?: readonly PreviewOption[];
   /**
    * プレビューに読み込むテンプレートの名前。そのテンプレートのブロック（テンプレート固有ブロックと、
    * テンプレートが提供する追加できるブロック）だけを表示し、編集できるようにする。
@@ -429,8 +443,11 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     cancelAnimationFrame(renderFrame);
     renderFrame = requestAnimationFrame(() => {
       const frame = active;
+      // 読み込み中のプレビューには送らない。送れない描画の印（開いて見せる Node・並べ替え）は捨てずに、読み込めたとき
+      // （ready で描かせる）の描画に持ち越す
+      if (!frame.ready) return;
       const tree = resolve(session.root, resolveOptions);
-      const sendAssets = frame.ready && assets !== null && assets.version !== frame.sentAssets;
+      const sendAssets = assets !== null && assets.version !== frame.sentAssets;
       send({
         protocol: PROTOCOL,
         type: "render",
@@ -458,7 +475,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       renderMoved = false;
       renderShow = new Set();
       if (sendAssets) frame.sentAssets = assets.version;
-      if (frame.ready) frame.reveal = false;
+      frame.reveal = false;
     });
   }
 
@@ -469,9 +486,10 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     if (other !== null) {
       // メッセージの中身は版ごとに違うので、やり取りしない（docs/guide/compatibility.md）
       frame.ready = false;
-      if (frame.mismatch === null) console.error(`[tajushin] プレビューの tajushin が ${other}、編集画面が ${VERSION} で、版が違います`);
+      const label = versionLabel(other);
+      if (frame.mismatch === null) console.error(`[tajushin] プレビューの tajushin が ${label}、編集画面が ${VERSION} で、版が違います`);
       frame.mismatch =
-        `プレビューの tajushin の版（${other}）が編集画面の版（${VERSION}）と違うため、プレビューに描けません。` +
+        `プレビューの tajushin の版（${label}）が編集画面の版（${VERSION}）と違うため、プレビューに描けません。` +
         "プレビューのページが読む tajushin を、編集画面と同じ版にしてください";
       updateToolbar();
       return;

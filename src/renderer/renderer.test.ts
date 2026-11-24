@@ -181,9 +181,9 @@ describe("表示条件", () => {
     const pc = tree.slots.main![0]!.key;
     const collapsed = new Map([[pc, { label: "テキスト", note: "PC <のみ>" }]]);
     const html = await renderer.renderToString(tree, { mode: "edit", collapsed });
-    expect(html).toContain(`<!--tj:${pc}--><div data-tajushin-collapsed style="`);
+    expect(html).toContain(`<!--tj:${pc}--><template data-tajushin-collapsed><div data-tajushin-collapsed style="`);
     expect(html).toContain("テキスト</span>");
-    expect(html).toContain("PC &lt;のみ&gt;</span></div><!--/tj:");
+    expect(html).toContain("PC &lt;のみ&gt;</span></div></template><!--/tj:");
     expect(html).not.toContain("<p>PC</p>");
     expect(html).toContain("<p>SP</p>");
     expect(await renderer.renderToString(tree, { mode: "publish", collapsed })).toContain("<p>PC</p>");

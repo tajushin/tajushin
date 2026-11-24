@@ -83,13 +83,13 @@ describe("tajushin/react（SSR）", () => {
       ["l1", { label: "並び", note: "SP のみ" }],
     ]);
     const out = (await renderer.renderToString(tree, { mode: "edit", collapsed }));
-    expect(out).toContain("<!--tj:l1--><div data-tajushin-collapsed");
+    expect(out).toContain("<!--tj:l1--><template data-tajushin-collapsed><div data-tajushin-collapsed");
     expect(out).toContain("SP のみ");
     expect(out).not.toContain("card");
     // HTML の描き方（t:box）の中の、React の部品で描く型
     const inBox = (await renderer.renderToString(tree, { mode: "edit", collapsed: new Map([["c2", { label: "カード", note: "PC のみ" }]]) }));
     expect(inBox).toContain('<div class="box"');
-    expect(inBox).toContain("<!--tj:c2--><div data-tajushin-collapsed");
+    expect(inBox).toContain("<!--tj:c2--><template data-tajushin-collapsed><div data-tajushin-collapsed");
     expect(inBox).not.toContain("<h3>中</h3>");
     expect(inBox).toContain("card--b"); // 畳まないカードは部品で描く
   });

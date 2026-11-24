@@ -26,8 +26,8 @@ const node = (key: string, when?: Condition[], slots: ResolvedNode["slots"] = {}
   ...(when ? { when } : {}),
 });
 const SP: Condition = { kind: "core:device", in: ["sp"] };
-/** 今年の日時（期間の文言は、今年なら年を書かない） */
-const YEAR = new Date().getFullYear();
+/** 今年の日時（期間の文言は、今年なら年を書かない）。年は、文言を書く時刻帯（options.timeZone）で数える（マシンの時刻帯では大晦日にずれる） */
+const YEAR = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tokyo", year: "numeric" }).format(new Date()));
 const at = (iso: string): string => iso.replace("YYYY", String(YEAR));
 const PC: Condition = { kind: "core:device", in: ["pc"] };
 
