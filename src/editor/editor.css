@@ -98,6 +98,8 @@ input:disabled {
   border-color: #3d444d;
   background: #2d333b;
   color: #fff;
+  /* 長い通知（版の違うプレビューなど）が出ても、ボタンの文字を折り返さない（通知の方を折り返す） */
+  white-space: nowrap;
 }
 
 .toolbar button:hover:not(:disabled) {

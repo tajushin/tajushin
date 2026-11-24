@@ -2,6 +2,7 @@ import { conditionError } from "./condition";
 import { checkPropValue, fillCount, isFixedTemplateBlock } from "./definition";
 import { cloneJson } from "./json";
 import type { Registry } from "./registry";
+import { readSnapshot } from "./snapshot";
 import type { Definition, SlotSpec } from "./definition";
 import type { Condition, Json, Node, NodeId, RootId, RootSnapshot, TypeName } from "./types";
 
@@ -128,10 +129,8 @@ export class Session {
    */
   #replaying = false;
 
-  constructor(registry: Registry, snapshot: RootSnapshot) {
-    if (snapshot.format !== "tajushin/1") {
-      throw new Error(`対応していない形式です: ${String(snapshot.format)}`);
-    }
+  constructor(registry: Registry, saved: RootSnapshot) {
+    const snapshot = readSnapshot(saved);
     this.registry = registry;
     this.rootId = snapshot.id;
     this.kind = snapshot.kind;

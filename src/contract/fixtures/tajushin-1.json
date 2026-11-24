@@ -1,0 +1,311 @@
+{
+  "format": "tajushin/1",
+  "id": "contract-page",
+  "kind": "page",
+  "revision": 3,
+  "node": {
+    "id": "page",
+    "type": "site:page",
+    "version": 1,
+    "props": {
+      "blockMarginTop": 0,
+      "blockMarginBottom": 1.5,
+      "blockMarginLeft": 0,
+      "blockMarginRight": 0
+    },
+    "slots": {
+      "main": [
+        {
+          "id": "page-main-1",
+          "type": "tajushin:heading",
+          "version": 1,
+          "props": {
+            "text": "見出し",
+            "level": "h2",
+            "marginBottom": 2
+          },
+          "slots": {}
+        },
+        {
+          "id": "page-main-2",
+          "type": "tajushin:text",
+          "version": 1,
+          "props": {
+            "text": "<p><strong>重要</strong>な本文と<a href=\"https://example.com/\">リンク</a></p>"
+          },
+          "slots": {},
+          "note": {
+            "by": "later-version"
+          }
+        },
+        {
+          "id": "page-main-3",
+          "type": "tajushin:list",
+          "version": 1,
+          "props": {
+            "marker": "ul",
+            "items": "<li>項目 1</li><li>項目 2</li><li>項目 3</li>",
+            "entries": "",
+            "layout": "stacked",
+            "termWidth": 30
+          },
+          "slots": {}
+        },
+        {
+          "id": "page-main-4",
+          "type": "tajushin:image",
+          "version": 1,
+          "props": {
+            "src": "/media/photo.png",
+            "alt": "写真",
+            "width": 100,
+            "align": "left",
+            "caption": "キャプション"
+          },
+          "slots": {}
+        },
+        {
+          "id": "page-main-5",
+          "type": "tajushin:button",
+          "version": 1,
+          "props": {
+            "label": "申し込む",
+            "href": "/apply/",
+            "variant": "primary",
+            "align": "auto"
+          },
+          "slots": {}
+        },
+        {
+          "id": "page-main-6",
+          "type": "tajushin:divider",
+          "version": 1,
+          "props": {
+            "title": "",
+            "lineStyle": "dotted",
+            "lineWidth": 2,
+            "lineColor": "#b5aea2"
+          },
+          "slots": {}
+        },
+        {
+          "id": "page-main-7",
+          "type": "tajushin:frame",
+          "version": 1,
+          "props": {
+            "title": "枠の見出し",
+            "lineStyle": "solid",
+            "lineWidth": 1,
+            "lineColor": "#b5aea2",
+            "padding": 24,
+            "radius": 0
+          },
+          "slots": {
+            "content": [
+              {
+                "id": "page-main-7-content-1",
+                "type": "tajushin:text",
+                "version": 1,
+                "props": {
+                  "text": "<p>枠の中の本文</p>"
+                },
+                "slots": {}
+              }
+            ]
+          }
+        },
+        {
+          "id": "page-main-8",
+          "type": "tajushin:disclosure",
+          "version": 1,
+          "props": {
+            "title": "開閉の見出し",
+            "level": "h3",
+            "initial": "closed"
+          },
+          "slots": {
+            "content": [
+              {
+                "id": "page-main-8-content-1",
+                "type": "tajushin:text",
+                "version": 1,
+                "props": {
+                  "text": "<p>開いたときの本文</p>"
+                },
+                "slots": {}
+              }
+            ]
+          }
+        },
+        {
+          "id": "page-main-9",
+          "type": "tajushin:tabs",
+          "version": 1,
+          "props": {
+            "count": 2,
+            "initial": 1,
+            "level": "h3",
+            "narrow": "stack"
+          },
+          "slots": {
+            "panels": [
+              {
+                "id": "page-main-9-panels-1",
+                "type": "tajushin:tab-panel",
+                "version": 1,
+                "props": {
+                  "title": "タブ1"
+                },
+                "slots": {
+                  "content": [
+                    {
+                      "id": "page-main-9-panels-1-content-1",
+                      "type": "tajushin:text",
+                      "version": 1,
+                      "props": {
+                        "text": "<p>タブ1の本文</p>"
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "page-main-9-panels-2",
+                "type": "tajushin:tab-panel",
+                "version": 1,
+                "props": {
+                  "title": "タブ2"
+                },
+                "slots": {
+                  "content": [
+                    {
+                      "id": "page-main-9-panels-2-content-1",
+                      "type": "tajushin:text",
+                      "version": 1,
+                      "props": {
+                        "text": "<p>タブ2の本文</p>"
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "page-main-10",
+          "type": "tajushin:grid",
+          "version": 1,
+          "props": {
+            "columns": 2,
+            "rows": 1,
+            "percent1": 50,
+            "fr1": true,
+            "percent2": 50,
+            "fr2": true,
+            "percent3": 50,
+            "fr3": true,
+            "percent4": 50,
+            "fr4": true,
+            "columnGap": 24,
+            "rowGap": 24,
+            "narrow": "keep"
+          },
+          "slots": {
+            "cells": [
+              {
+                "id": "page-main-10-cells-1",
+                "type": "tajushin:grid-cell",
+                "version": 1,
+                "props": {},
+                "slots": {
+                  "content": [
+                    {
+                      "id": "page-main-10-cells-1-content-1",
+                      "type": "tajushin:heading",
+                      "version": 1,
+                      "props": {
+                        "text": "マスの見出し",
+                        "level": "h3"
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "page-main-10-cells-2",
+                "type": "tajushin:grid-cell",
+                "version": 1,
+                "props": {},
+                "slots": {
+                  "content": [
+                    {
+                      "id": "page-main-10-cells-2-content-1",
+                      "type": "tajushin:image",
+                      "version": 1,
+                      "props": {
+                        "src": "/media/cell.png",
+                        "alt": "マスの写真",
+                        "width": 80,
+                        "align": "left",
+                        "caption": ""
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "page-main-11",
+          "type": "tajushin:text",
+          "version": 1,
+          "props": {
+            "text": "<p>スマホだけに出す本文</p>"
+          },
+          "slots": {},
+          "when": [
+            {
+              "kind": "core:device",
+              "in": [
+                "sp"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "page-main-12",
+          "type": "tajushin:button",
+          "version": 1,
+          "props": {
+            "label": "期間中だけのボタン",
+            "href": "/sale/",
+            "variant": "primary",
+            "align": "auto"
+          },
+          "slots": {},
+          "when": [
+            {
+              "kind": "core:period",
+              "start": "2026-12-01T00:00:00+09:00",
+              "end": "2027-01-01T00:00:00+09:00"
+            }
+          ]
+        },
+        {
+          "id": "page-main-13",
+          "type": "site:legacy-banner",
+          "version": 2,
+          "props": {
+            "message": "古い型のバナー"
+          }
+        }
+      ]
+    }
+  }
+}

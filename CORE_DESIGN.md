@@ -15,6 +15,7 @@
 | React の対象版 | 19.3 以上。編集時の DOM 範囲の取得に Fragment ref を使う（9.3.1） |
 | 表示条件（端末・期間） | props ではなく Node の `when` に持つ。Resolve で評価し、評価できないものは公開ページで評価する。編集画面では評価しない。秘匿には使わない（7 章） |
 | リッチテキストの形式 | 値の形（要素・属性・style）を形式ごとに宣言で書き、Renderer の許可リストとその場の編集の両方をそこから作る。見た目の装飾は名前（class）で持ち、見た目はサイト・ページの CSS で決める。Core にとっては不透明な値のまま（13.1） |
+| 互換性 | 1.0 より前は minor を上げた版でだけ壊す。保存した内容は、壊す版でもずっと読める。書き出した HTML は、同じ系列（0.1.x）の中で後の版の CSS・client で表示できる。編集画面とプレビューは同じ版どうしでだけ動く。React・Svelte の Adapter は experimental。詳しくは `docs/guide/compatibility.md`、確かめるテストは `src/contract/` |
 
 ## 1. 用語
 
@@ -662,6 +663,10 @@ JS の Renderer の 1 実装として、Resolved Tree（JSON）をサーバの A
 親が `render`・`select` で送る（`moves`・`insertion`）。プレビューは、ブロックを置ける Slot（`blockSlots`）の中の
 ブロックの間を自分で求めて示し、クリックされたら `selectInsertion` で親に送る。↑↓ のボタン・Alt+↑↓ は `command`（`moveUp`・`moveDown`）で送る。
 
+メッセージの `protocol`（`tajushin-preview/<版>`）には tajushin の版を入れ、親と iframe は同じ版どうしでだけやり取りする。
+メッセージの中身は版ごとに変えてよく、古い版の形を受け付ける手間をかけない。親は、頭（`tajushin-preview/`）が同じで版の違う
+メッセージが来たら、ツールバーに知らせを出し、iframe には描画を送らない（`docs/guide/compatibility.md`）。
+
 拡大縮小は、親が iframe に CSS の transform をかけて行う。
 Agent の座標は iframe 内で完結する。親の UI（iframe の外のツールバー等）に出すときだけ scale で換算する。
 
@@ -707,6 +712,8 @@ interface StorageAdapter {
 ```
 
 - 保存形式は入れ子の JSON（`RootSnapshot`）。Core は開くときに ID の索引を作る。
+- 形は `format`（今は `"tajushin/1"`）で表す。Session と `renderPublished` は、読む前に `readSnapshot`（`core/snapshot.ts`）を通す。
+  形を変えたら、古い形から今の形に変える処理をそこに足し、古い形を読む道は消さない。後の版の形は、開かずに例外を投げる。
 - 楽観ロック: `baseRevision` が現在の版と違えば保存を拒否し、相手の版を返す。
 - 下書き・公開版の区別は Storage と Catalog の側で持つ（15 章で詳細を決める）。
 

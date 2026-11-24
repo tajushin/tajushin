@@ -73,6 +73,7 @@ export default defineConfig({
           { text: "保存先と画像", link: "/guide/storage" },
           { text: "公開ページで描く", link: "/guide/publish" },
           { text: "編集画面を開く", link: "/guide/open-editor" },
+          { text: "版と互換性", link: "/guide/compatibility" },
         ],
       },
       {

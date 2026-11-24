@@ -1,9 +1,17 @@
 import type { ResolvedNode } from "../core/index";
+import { VERSION } from "../version";
 
 // Editor（親）とプレビュー iframe の間のメッセージ（CORE_DESIGN.md 10.3）。
 // 同じオリジンでも、やり取りはこのメッセージだけで行う
 
-export const PROTOCOL = "tajushin-preview/1";
+/** メッセージの印の頭。版が変わっても変えない（違う版の相手を見分けるため） */
+const PROTOCOL_PREFIX = "tajushin-preview/";
+
+/**
+ * メッセージの印。tajushin の版を入れる。編集画面とプレビューは同じ版どうしでだけやり取りし、
+ * メッセージの中身は版ごとに変わってよい（docs/guide/compatibility.md）
+ */
+export const PROTOCOL = `${PROTOCOL_PREFIX}${VERSION}`;
 
 type Message<T extends string, B = {}> = { protocol: typeof PROTOCOL; type: T } & B;
 
@@ -96,4 +104,11 @@ export function isProtocolMessage(data: unknown): data is { protocol: typeof PRO
     (data as { protocol?: unknown }).protocol === PROTOCOL &&
     typeof (data as { type?: unknown }).type === "string"
   );
+}
+
+/** 違う版の tajushin の相手（プレビューか編集画面）からのメッセージなら、相手の版。そうでなければ null */
+export function otherProtocolVersion(data: unknown): string | null {
+  const protocol = typeof data === "object" && data !== null ? (data as { protocol?: unknown }).protocol : undefined;
+  if (typeof protocol !== "string" || !protocol.startsWith(PROTOCOL_PREFIX) || protocol === PROTOCOL) return null;
+  return protocol.slice(PROTOCOL_PREFIX.length);
 }

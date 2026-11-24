@@ -71,7 +71,9 @@ npm run dev      # http://localhost:5173/
 コメントのコミットに `-dirty` が付くので、配る配布物はコミットしてから作る。
 
 0.x の間は、公開 API（import する名前・その形・保存の形式）を変えたら 2 桁目を、直しだけなら 3 桁目を上げる。
-上げたら `npm run build` で作り直す。
+何を守るか（保存した内容はずっと読める、書き出した HTML は同じ系列の中で守る、編集画面とプレビューは同じ版だけ、など）は
+`docs/guide/compatibility.md`（版と互換性）に書き、`src/contract/` のテストで確かめている。
+上げたら `src/version.ts` の `VERSION` も同じにし（違えばテストが落ちる）、`npm run build` で作り直す。
 
 ### HMR
 
@@ -101,6 +103,8 @@ src/            tajushin 本体（"tajushin/<名前>" で import する）
     html.ts     "tajushin/blocks/html"   HTML の描き方（区画を上書きして派生のブロックを作れる）
     client.ts   "tajushin/blocks/client" 公開ページの動き（ディスクロージャーの開閉・タブの切り替え）
     blocks.css  "tajushin/blocks/blocks.css"
+  contract/     契約のテスト（docs/guide/compatibility.md）。0.1.0 で保存した内容の見本と、それを公開モードで描いた HTML
+  version.ts    tajushin の版（package.json の version と同じにする）。編集画面とプレビューは、これで同じ版どうしかを見分ける
 docs/           使い方のドキュメント（VitePress の default テーマ）
   public/figures/now-printing.svg  まだ図を入れていない場所の仮の絵（「NOW PRINTING」で探せる）
 scripts/build-lib.ts  配布物（dist/tajushin/）のビルド。役割ごとの ES モジュールと、まとめた CSS と、型。割り当てが崩れたら失敗する

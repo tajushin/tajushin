@@ -38,6 +38,7 @@ import { MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, strokeIcon } from "../preview/
 import {
   PROTOCOL,
   isProtocolMessage,
+  otherProtocolVersion,
   type BlockMoves,
   type FromPreview,
   type BlockSlots,
@@ -46,6 +47,7 @@ import {
   type ToPreview,
 } from "../preview/protocol";
 import type { AssetDriver, StorageAdapter } from "../storage/index";
+import { VERSION } from "../version";
 import { DEFAULT_IMAGE_ACCEPT, PendingAssets } from "./assets";
 import { confirmDialog, type ConfirmDialogOptions } from "./dialog";
 import editorCss from "./editor.css?inline";
@@ -181,6 +183,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   /** 選んでいる、ブロックを入れる場所（プレビューでブロックの間を選んだとき）。ブロックを選ぶと外れる */
   let insertion: InsertionPoint | null = null;
   let previewReady = false;
+  /** プレビューの tajushin が違う版のときの知らせ。消さずにツールバーに出し続ける（プレビューには描かない） */
+  let previewMismatch: string | null = null;
   let savedOnce = false;
   /**
    * いま適用している変更の出どころ。インスペクタから変えたときはインスペクタを作り直さず（入力中のフォーカスを保つ）、
@@ -342,11 +346,25 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   }
 
   function onMessage(e: MessageEvent): void {
-    if (e.source !== iframe.contentWindow || e.origin !== previewOrigin || !isProtocolMessage(e.data)) return;
+    if (e.source !== iframe.contentWindow || e.origin !== previewOrigin) return;
+    const other = otherProtocolVersion(e.data);
+    if (other !== null) {
+      // メッセージの中身は版ごとに違うので、やり取りしない（docs/guide/compatibility.md）
+      previewReady = false;
+      if (previewMismatch === null) console.error(`[tajushin] プレビューの tajushin が ${other}、編集画面が ${VERSION} で、版が違います`);
+      previewMismatch =
+        `プレビューの tajushin の版（${other}）が編集画面の版（${VERSION}）と違うため、プレビューに描けません。` +
+        "プレビューのページが読む tajushin を、編集画面と同じ版にしてください";
+      updateToolbar();
+      return;
+    }
+    if (!isProtocolMessage(e.data)) return;
     const message = e.data as FromPreview;
     switch (message.type) {
       case "ready": // iframe を読み込み直したとき（HMR の全体再読み込みなど）にも来る
         previewReady = true;
+        previewMismatch = null;
+        updateToolbar();
         sentAssets = -1;
         scheduleRender();
         break;
@@ -761,9 +779,10 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     redoButton.disabled = !session.canRedo;
     saveButton.disabled = saving || !session.dirty;
     closeButton.disabled = saving;
-    status.textContent = notice ?? (session.dirty ? "未保存の変更があります" : "");
+    const message = notice ?? previewMismatch;
+    status.textContent = message ?? (session.dirty ? "未保存の変更があります" : "");
     // 狭い画面では、保存しました・エラーなどの通知だけを出す（未保存かどうかは「保存」が押せるかで分かる）
-    status.toggleAttribute("data-notice", notice !== null);
+    status.toggleAttribute("data-notice", message !== null);
   }
 
   /** インスペクタの入力欄（props のキーごと）。プレビューで編集した値を映すため */

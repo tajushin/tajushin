@@ -11,6 +11,7 @@ import {
   type RootSnapshot,
   type TypeName,
 } from "../core/index";
+import { readSnapshot } from "../core/snapshot";
 import { checkAttributeName, escapeHtml, safeImageUrl, safeUrl } from "./html";
 import { rawHtml, type SafeHtml } from "./template";
 import { STANDARD_TEXT_FORMATS, sanitizeText, type TextFormat } from "./text-format";
@@ -362,11 +363,12 @@ export function conditionalHtml(when: readonly Condition[], html: string): strin
 /**
  * 保存した内容（RootSnapshot）を、公開ページの HTML にする。resolve してから、公開モードで描く。
  * template を省くと、テンプレート固有ブロックはどれも描かない（ResolveOptions と同じ）。
- * context を省くと表示条件を評価せず、条件のあるブロックは <template> に入れて描く（公開ページで applyConditions が評価する）
+ * context を省くと表示条件を評価せず、条件のあるブロックは <template> に入れて描く（公開ページで applyConditions が評価する）。
+ * 読めない形（後の版の tajushin が保存した形など）なら例外を投げる
  */
-export function renderPublished(snapshot: RootSnapshot, options: ResolveOptions & { renderer: Renderer }): Promise<string> {
+export async function renderPublished(snapshot: RootSnapshot, options: ResolveOptions & { renderer: Renderer }): Promise<string> {
   const { renderer, ...resolveOptions } = options;
-  return renderer.renderToString(resolve(snapshot.node, resolveOptions), { mode: "publish" });
+  return renderer.renderToString(resolve(readSnapshot(snapshot).node, resolveOptions), { mode: "publish" });
 }
 
 /**
