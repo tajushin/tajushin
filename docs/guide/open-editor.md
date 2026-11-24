@@ -30,7 +30,7 @@ async function openEditor(): Promise<void> {
 | `storage` | 読み書きする Storage |
 | `rootId` | 編集するページの ID |
 | `preview` | プレビュー iframe に読み込むもの。`{ url, origin? }` か `{ html, scripts?, stylesheets? }`（[4 つの方式](/preview/)）。`html` のときは、このページの import map も引き継ぐ。`previews` とどちらか一方を渡す |
-| `previews` | 切り替えて見せるプレビュー（端末ごとのページなど）。`preview` とどちらか一方を渡す（[プレビューを切り替える](#プレビューを切り替える)） |
+| `previews` | 切り替えて見せるプレビュー（季節やイベントの期間の見え方・端末ごとのページなど）。`preview` とどちらか一方を渡す（[プレビューを切り替える](#プレビューを切り替える)） |
 | `assets` | 画像の保存先（`AssetDriver`）。公開する URL の頭と公開パスの決め方も持つ。省くと画像を選べない（[画像を扱う](/guide/storage#画像を扱う)） |
 | `template` | プレビューに読み込むテンプレートの名前。そのテンプレートの[テンプレートのブロック](/preview/template-blocks)だけを表示する。テンプレートを使わないときは省く |
 | `templateLabel` | パレットで、テンプレートが提供するブロックの見出しにする名前。省くとテンプレートの名前 |
@@ -57,11 +57,26 @@ function openEditor(options: Omit<MountEditorBaseOptions, "container"> & MountEd
 
 ## プレビューを切り替える
 
-PC と SP で入れ物や CSS が違うサイトは、`preview` の代わりに `previews` で、端末ごとのプレビューを渡す。
+季節やイベントの期間だけ出すブロック（年末年始の営業のお知らせ・夏のセールの案内など）を前もって入れておくなら、
+`preview` の代わりに `previews` で、日時（`now`）の違うプレビューを渡す。その期間の見え方を確かめながら編集できる。
 ツールバーに切り替えのボタン（`label`）が出て、押すとそのプレビューを見せる。
 
 ```ts
 const base = { html: template, scripts: [previewScriptUrl], stylesheets: ["/css/site.css"] };
+await mountEditor({
+  // …
+  previews: [
+    { ...base, name: "today", label: "今日", context: { now: new Date().toISOString() } },
+    { ...base, name: "year-end", label: "年末年始（12/28）", context: { now: "2026-12-28T00:00+09:00" } },
+    { ...base, name: "summer-sale", label: "夏のセール（8/1）", context: { now: "2027-08-01T00:00+09:00" } },
+  ],
+});
+```
+
+PC と SP で入れ物や CSS が違うサイトでは、端末ごとのプレビューにも使う。同じテンプレートを端末ごとの class で描き分けるなら、
+`bodyClass`・`rootClass` を足す。日時と組み合わせてもよい（`{ device: "sp", now: "2026-12-28T00:00+09:00" }` など）。
+
+```ts
 await mountEditor({
   // …
   previews: [
@@ -77,7 +92,7 @@ await mountEditor({
 | `label` | 切り替えのボタンに出す名前 |
 | `url`・`origin` か `html`・`scripts`・`stylesheets` | 読み込むもの。`preview` と同じ（[4 つの方式](/preview/)） |
 | `width` | iframe の幅（px）。省くと枠の幅いっぱい。枠より広ければ、枠を横にスクロールする |
-| `context` | 表示条件を評価する文脈（`{ device: "sp" }` など。`resolve` に渡すものと同じ形）。描き方に `ctx.context` で渡る（[Renderer を書く](/guide/renderer)）。JSON の値に限る。省くと渡さない |
+| `context` | 表示条件を評価する文脈（`{ now: "2026-12-28T00:00+09:00" }`・`{ device: "sp" }` など。`resolve` に渡すものと同じ形）。描き方に `ctx.context` で渡る（[Renderer を書く](/guide/renderer)）。JSON の値に限る。省くと渡さない |
 | `bodyClass` | `<body>` に足す class（空白で区切って複数）。`html` で読み込むときだけ。プレビューの文書を作るときに足すので、サイトの CSS と JS は初めからその class で動く |
 | `rootClass` | 中身を描く場所（`data-tajushin-root` の要素か、`startPreviewAgent` の `container`）に足す class。Preview Agent が描く前に足す |
 
@@ -86,7 +101,8 @@ await mountEditor({
 - 切り替えても、取り消しの履歴・選んでいるブロック・未保存の変更はそのまま。選んでいるブロックがあれば、
   切り替えた先でそのブロックの辺りまでスクロールする。その場で書き換えている途中なら、そこまでの変更を確定してから切り替える。
 - `context` のあるプレビューでは、その文脈で表示条件を満たさないブロックを、名札だけの行に畳む
-  （[プレビューに出ないブロックを畳む](/guide/conditions#プレビューに出ないブロックを畳む)）。
+  （「今日」のプレビューでは、まだ始まっていない年末年始のお知らせが、名札と期間だけの行になる。
+  [プレビューに出ないブロックを畳む](/guide/conditions#プレビューに出ないブロックを畳む)）。
   `context.device` が `devices` にあれば、パレットで「その端末だけに出す」ブロックを足せる
   （[今のプレビューの端末だけに出すブロックを足す](/guide/conditions#今のプレビューの端末だけに出すブロックを足す)）。
 - `bodyClass`・`rootClass` は省くと足さない。テンプレートにもとからある class は残し、その後ろに足す。
