@@ -72,10 +72,13 @@ const freeHtml = defineType({
   インスペクタ・その場での編集でも変えられない（移動と削除はできる）。編集画面で隠すだけなので、保存の API でも同じ権限を検査する。
 - プレビューを管理画面と同じオリジンで動かす間は、とくに大事になる（[プレビューの 4 つの方式](/preview/)）。
   Preview Agent の `csp`（[Preview Agent を起動する](/guide/open-editor#preview-agent-を起動する)）も合わせて使うとよい。
+- **フレームワークの部品で描くとき。** Vue・React の部品で描くと、プレビューはその型のあるページを文字列で描いてから無害化する。
+  Svelte の部品には割り当てられない（`createSvelteRenderer` が例外を投げる。ブラウザ用にコンパイルした部品は文字列に描けないため。
+  [Svelte の部品で描く](/guide/svelte#サーバとブラウザ)）。HTML の描き方で描く。
 
 ## props の種類
 
-props の名前に `slots`・`key`・`ref`・`class`・`style`（と、Vue が自分で扱う `ref_for`・`ref_key`・`onVnode` で始まる名前）は使えない（Vue・React の部品に渡すときに、ほかの意味で使うため。`defineType` が例外を投げる）。
+props の名前に `slots`・`key`・`ref`・`class`・`style`（と、Vue が自分で扱う `ref_for`・`ref_key`・`onVnode` で始まる名前）は使えない（Vue・React・Svelte の部品に渡すときに、ほかの意味で使うため。`defineType` が例外を投げる）。
 
 | `kind` | 値 | インスペクタ | その場での編集 |
 | --- | --- | --- | --- |

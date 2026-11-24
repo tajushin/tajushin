@@ -75,3 +75,5 @@ Agent にはマーカーの代わりに Node の位置（`RenderHandle.locate`�
 - SSR の出力のハイドレーション。
 - 配布物（`dist/tajushin/`）の `tajushin/react`。今はリポジトリの `src/react/` から読む。
 - Suspense の中の Node の範囲は確かめていない。
+- 基本ブロックの中のフォームの部品（`checked` など）は、要素を作った後で属性を付けるので、画面の状態に効かないことがある（Svelte と同じ。
+  基本ブロックにフォームの部品は無いので、今は表に出ない）。

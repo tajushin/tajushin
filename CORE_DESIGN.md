@@ -501,6 +501,7 @@ React・Svelte の Adapter でも使う部分は、フレームワークに依�
 | 属性の補助 | `editablePropAttrs`・`nodeFrameAttrs`（表の形）、`blockAttributes`（余白。`tajushin/blocks/html`）、`markerText`（マーカーのコメントの中身） |
 | 描く前の材料 | `prepareFrameworkTree`。木を歩いて、フレームワークで描く型の props を検査し、HTML の描き方の部分を描き、公開モードでは評価しなかった表示条件のブロックを除く |
 | 基本ブロックとの混在 | `HtmlRenderer.renderPart`。フレームワークで描く子孫の位置に穴（コメント。描くたびに変わる印付き）を開けて HTML を描く。クライアントでは `parseHtmlPart` で解析して `inert` を通し、フレームワークの要素に組み直して穴に部品を描く。SSR では穴で区切った文字列の間に部品を描く |
+| 属性を合わせる | `attributesOf`・`syncAttributes`。解析した要素の属性を控え、名前を直さずに付ける。前に付けた属性と比べて付け外すので、描いた後で動き（開閉・タブ）が変えた属性は、描いたものが変わらない限り描き直しで戻さない（React の ref と Svelte の attachment が使う） |
 | 型 | `PropsOf<Definition>`（`tajushin/core`）、部品が読む Node の情報 `FrameworkNodeInfo` |
 | `mount` の寿命 | `createRenderHandle`。最初の反映で container を置き換えて mount し、以降は update する。片付けた後の反映は何もしない |
 | props の名前 | `slots`・`key`・`ref`・`class`・`style` と、Vue が自分で扱う `ref_for`・`ref_key`・`onVnode` で始まる名前は使えない（`defineType` が弾く。Adapter が部品に渡すときにほかの意味で使う） |

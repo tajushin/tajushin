@@ -49,15 +49,15 @@ npm run dev      # http://localhost:5173/
 背景色（塗る高さは細線・太線・半分・全体）を付けられる。色は役割（サイトの色に合わせて変わる）・パレットの色・カラーピッカーで選ぶ。
 色のパネルは、選んでいる色をもう一度押すか、色と高さ以外の場所を押すと閉じる。
 書式の取り消し（Ctrl+\）で重要・斜体・大きさ・色・背景色を外せる（リンクは残る）。
-保存先はブラウザの localStorage（ページごとに別々）。右上の「初期の内容に戻す」で、すべてのページ（Vue・React の LP も）の内容と画像が消える。
+保存先はブラウザの localStorage（ページごとに別々）。右上の「初期の内容に戻す」で、すべてのページ（Vue・React・Svelte の LP も）の内容と画像が消える。
 
 | コマンド | 内容 |
 |---|---|
 | `npm run dev` | 開発サーバ（HMR）。起動の前にドキュメントをビルドする |
 | `npm run check` | 型検査と単体テスト |
-| `npm run typecheck` | 型検査。Core が DOM に依存していないことも `tsconfig.core.json` で検査する。Vue の LP の `.vue` は vue-tsc（`tools/vue-tsc/`）で検査する |
+| `npm run typecheck` | 型検査。Core が DOM に依存していないことも `tsconfig.core.json` で検査する。Vue の LP の `.vue` は vue-tsc（`tools/vue-tsc/`）で、Svelte の LP と `tajushin/svelte` の `.svelte` は svelte-check（`tools/svelte-check/`）で検査する |
 | `npm test` | 単体テスト（Vitest） |
-| `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを import map で読むバンドラ無しのデモを作る（ドキュメントも `dist/docs/` に入る）。Vue・React の LP は Vite でバンドルして `dist/vue-lp/`・`dist/react-lp/` に出す |
+| `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを import map で読むバンドラ無しのデモを作る（ドキュメントも `dist/docs/` に入る）。Vue・React・Svelte の LP は Vite でバンドルして `dist/vue-lp/`・`dist/react-lp/`・`dist/svelte-lp/` に出す |
 | `npm run build:lib` | 配布物（`dist/tajushin/`）だけを作る。バンドラを使わないサイトが `<script type="module">` と import map で読む、役割ごとの 4 つの ES モジュール（runtime・client・editor・richtext）と CSS、型（`types/`） |
 | `npm run preview` | `npm run build` で作った `dist/` を http://localhost:4173/ で配信する |
 | `npm run docs:dev` | 使い方のドキュメント（VitePress）の開発サーバ |
@@ -86,7 +86,8 @@ npm run dev      # http://localhost:5173/
 ```
 src/            tajushin 本体（"tajushin/<名前>" で import する）
   core/         Node・Definition・Registry・Session（Operation と undo）・Resolve・表示条件。DOM に依存しない
-  renderer/     Renderer の契約と、HTML 文字列で描く Adapter（編集時はコメントのマーカーを出す。公開時は評価しなかった表示条件のブロックを <template> に入れる）
+  renderer/     Renderer の契約と、HTML 文字列で描く Adapter（編集時はコメントのマーカーを出す。公開時は評価しなかった表示条件のブロックを <template> に入れる）。
+                フレームワークの Adapter に共通の層（描く前の材料をそろえる prepareFrameworkTree・mount の寿命の createRenderHandle・属性を合わせる syncAttributes など）も置く
   client/       公開ページで、描いた HTML に残った表示条件を評価する（applyConditions）。評価の関数は core/condition.ts
   editor/       管理画面に組み込む Editor（Shadow DOM の中に UI を作る）
   preview/      プレビュー iframe の中で動く Preview Agent と、親とのメッセージ。Part 編集 UI の契約もここ
@@ -188,8 +189,8 @@ HTML で渡すテンプレート（`srcdoc`）は常に管理画面と同じオ�
   編集できる人の絞り方（パスワード・CSRF の対策）と、書き込める先の限り方も例の中で見せる。
 - **フレームワークとの連携** … アダプタを用意し、サイトの既存のコンポーネントをブロックの描き方に使えるようにする。
   Vue 3・React・Svelte 5 の Adapter（`tajushin/vue`・`tajushin/react`・`tajushin/svelte`）はできた（配布物にはまだ入れていない）。
-  フレームワークに依らない部分（Preview Agent のクライアントでの描画・props の検査・属性の補助・穴を開けて描く HTML の部分）は
   React と Svelte の Adapter は experimental（試験的）で、使い方（API）は今後の版で変わることがある。
+  フレームワークに依らない部分（Preview Agent のクライアントでの描画・props の検査・属性の補助・穴を開けて描く HTML の部分）は
   共通にしてある。基本ブロックセットは、HTML の文字列で描く版をフレームワークの木に組み直して使う。
 - **htmx で断片を読み込む例（先の予定）** … edit.php が書き出した断片を、静的な HTML のページから htmx（`hx-get`）で読み込む。
   プレビューのときは htmx の読み込みを止める（Preview Agent の描画とぶつかるため）。
