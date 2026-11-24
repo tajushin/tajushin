@@ -21,17 +21,18 @@ const EDIT_CONFIG = __DIR__ . '/../config.php';
 
 /** 保存した内容の形（tajushin の RootSnapshot の format）。tajushin の版を上げて形が変わったら、ここも直す */
 const SNAPSHOT_FORMAT = 'tajushin/1';
+// 形を確かめる正規表現は \z で終える（$ は末尾の改行の前でも当たり、"a.png\n" のような名前を通してしまう）
 /** ページの ID */
-const PAGE_ID = '/^[a-z0-9][a-z0-9-]{0,63}$/';
+const PAGE_ID = '/^[a-z0-9][a-z0-9-]{0,63}\z/';
 /** 編集する人の ID */
-const USER_ID = '/^[A-Za-z0-9._-]{1,64}$/';
+const USER_ID = '/^[A-Za-z0-9._-]{1,64}\z/';
 /** パスワードの長さの下限 */
 const PASSWORD_MIN_LENGTH = 12;
 /**
  * 画像の公開パス（media_url より後ろ）。英数字と . _ - の名前を / で区切ったもの（tajushin の編集画面が受け付ける形と同じ）。
  * 名前は . で始めない（.. や .htaccess を作らせない）。拡張子は受け付ける画像の種類に限る
  */
-const MEDIA_PATH = '~^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.(png|jpe?g|gif|webp|avif)$~i';
+const MEDIA_PATH = '~^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.(png|jpe?g|gif|webp|avif)\z~i';
 /** 受け付ける画像の拡張子と、中身の種類 */
 const IMAGE_TYPES = [
     'png' => 'image/png',
@@ -280,7 +281,11 @@ function api_save(array $config): never
     [$status, $json] = locked("{$dir}/{$page['id']}.lock", function () use ($config, $dir, $page, $snapshot, $baseRevision, $html): array {
         $path = snapshot_path($config, $page['id']);
         $saved = @file_get_contents($path);
-        $current = $saved === false ? null : json_decode($saved, false, 512, JSON_THROW_ON_ERROR);
+        try {
+            $current = $saved === false ? null : json_decode($saved, false, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            throw new HttpError(500, "保存してある内容（data/pages/{$page['id']}.json）が壊れているため、保存できません。");
+        }
         $currentRevision = $current->revision ?? 0;
         if ($current !== null && $baseRevision !== $currentRevision) {
             return [409, $saved];
@@ -345,8 +350,14 @@ function api_asset(array $config): never
     }
 
     ensure_dir($config['data_dir'], 0700);
+    ensure_dir($config['media_dir'], 0755);
     $status = locked("{$config['data_dir']}/media.lock", function () use ($config, $path, $url, $hash, $data): int {
         $target = $config['media_dir'] . '/' . $path;
+        // フォルダのシンボリックリンクなどで、画像のフォルダの外に出ていないか。外のファイルを読んだり、外にフォルダを
+        // 作ったりする前に確かめる。作った後にも、もう一度確かめる
+        if (!inside_dir($config['media_dir'], dirname($target))) {
+            throw new HttpError(400, '画像のフォルダの外には置けません。');
+        }
         if (is_file($target)) {
             if (hash_file('sha256', $target) !== $hash) {
                 throw new HttpError(409, "{$url} には、すでに別の画像があります。別の公開パスにしてください。");
@@ -354,16 +365,27 @@ function api_asset(array $config): never
             return 200;
         }
         ensure_dir(dirname($target), 0755);
-        // フォルダのシンボリックリンクなどで、画像のフォルダの外に出ていないか
-        $root = realpath($config['media_dir']);
-        $dir = realpath(dirname($target));
-        if ($root === false || $dir === false || ($dir !== $root && !str_starts_with($dir, $root . DIRECTORY_SEPARATOR))) {
+        if (!inside_dir($config['media_dir'], dirname($target))) {
             throw new HttpError(400, '画像のフォルダの外には置けません。');
         }
         write_atomic($target, $data, 0644);
         return 201;
     });
     respond_json($status, ['url' => $url]);
+}
+
+/**
+ * dir が root の中にあるか（シンボリックリンクをたどった先で比べる）。dir がまだ無ければ、いちばん近いある祖先で比べる
+ * （まだ無いフォルダは、これから root の中に作るもの）
+ */
+function inside_dir(string $root, string $dir): bool
+{
+    while (!file_exists($dir) && dirname($dir) !== $dir) {
+        $dir = dirname($dir);
+    }
+    $realRoot = realpath($root);
+    $real = realpath($dir);
+    return $realRoot !== false && $real !== false && ($real === $realRoot || str_starts_with($real, $realRoot . DIRECTORY_SEPARATOR));
 }
 
 /** lockFile をロックしている間だけ fn を動かす（同じページの保存や、画像を置くのが重ならないように） */
@@ -440,7 +462,15 @@ function login(array $config): never
 {
     require_form_post();
     $ip = $_SERVER['REMOTE_ADDR'] ?? '';
-    $locked = with_login_failures($config, fn (array &$all): bool => count($all[$ip] ?? []) >= $config['login_max_failures']);
+    // 照合する前に、失敗として数えておく（数を確かめるのと同じロックの中で）。照合は遅いので、確かめてから記録するまでの間に
+    // 同時に送られた要求が、どれも「まだ失敗が少ない」と見て照合まで進むのを防ぐ。合っていたら、下で記録を消す
+    $locked = with_login_failures($config, function (array &$all) use ($ip, $config): bool {
+        if (count($all[$ip] ?? []) >= $config['login_max_failures']) {
+            return true;
+        }
+        $all[$ip][] = time();
+        return false;
+    });
     if ($locked) {
         login_page('ログインの失敗が続いたため、しばらく受け付けません。時間をおいてから、もう一度ログインしてください。');
     }
@@ -449,9 +479,6 @@ function login(array $config): never
     // 無い ID でも照合に同じだけ時間をかける（ID があるかどうかを、応答の速さから知られないように）
     $ok = password_verify((string)($_POST['password'] ?? ''), $hash ?? DUMMY_HASH) && $hash !== null;
     if (!$ok) {
-        with_login_failures($config, function (array &$all) use ($ip): void {
-            $all[$ip][] = time();
-        });
         login_page('ID かパスワードが違います。');
     }
     with_login_failures($config, function (array &$all) use ($ip): void {
