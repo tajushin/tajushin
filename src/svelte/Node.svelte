@@ -14,17 +14,21 @@
   // 親が子を使い回したときも、今の木の Node を使う。今の木に無ければ（消える途中）、親から受け取った最後の Node
   const entry = $derived(state.current.nodes.get(given.node.key) ?? given);
   const ctx = $derived(state.current.ctx);
-  const block = $derived(state.current.blocks.get(entry.node.type));
+  // HTML の部分があれば、それで描く（HTML の描き方の型と、編集モードで畳む Node）
+  const part = $derived(state.current.parts.get(entry.node.key));
+  const block = $derived(part ? undefined : state.current.blocks.get(entry.node.type));
   // 部品の props は型ごとに違うので、ここでは型を問わない
   const Block = $derived(block?.component as Component<Record<string, unknown>> | undefined);
   const attrs = $derived(block ? blockAttributes(block.definition, entry.node.props) : {});
-  const part = $derived(block ? undefined : state.current.parts.get(entry.node.key));
   // HTML の部分。クライアントでは解析して無害化した DOM を木にして組み直し、SSR では穴で区切った HTML の間に Node を描く
   const items = $derived(part && !state.current.ssr ? htmlItems(parseHtmlPart(part, ctx).childNodes, part, state.current.nodes) : undefined);
 
   setContext<TajushinNode>(NODE_KEY, {
     get mode() {
       return ctx.mode;
+    },
+    get context() {
+      return ctx.context;
     },
     get node() {
       return entry.node;

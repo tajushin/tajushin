@@ -19,7 +19,7 @@ import {
   type VNodeChild,
 } from "vue";
 import { blockAttributes } from "../blocks/html";
-import type { Definition, PropValue, ResolvedNode, TypeName } from "../core/index";
+import type { ConditionContext, Definition, PropValue, ResolvedNode, TypeName } from "../core/index";
 import {
   createHtmlRenderer,
   createRenderHandle,
@@ -78,7 +78,8 @@ export interface VueRendererOptions {
 export interface VueRenderer extends Renderer {
   mount(container: HTMLElement): RenderHandle;
   /**
-   * サイトの Vue アプリの中で、Resolved Tree を描く部品。props は tree と mode（既定は "publish"）。
+   * サイトの Vue アプリの中で、Resolved Tree を描く部品。props は tree と mode（既定は "publish"）と、
+   * 部品に渡す文脈 context（resolve に渡したもの。useTajushin().context で読む）。
    * 公開モードでは、評価しなかった表示条件のあるブロックを描かない（Resolve に context を渡して評価しておく）
    */
   Content: Component;
@@ -163,6 +164,9 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
         get mode() {
           return ctx().mode;
         },
+        get context() {
+          return ctx().context;
+        },
         get node() {
           return at().node;
         },
@@ -185,11 +189,10 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
         if (!current) return null;
         const entry = at();
         const { node } = entry;
-        const block = blocks.get(node.type);
-        if (!block) {
-          const part = current.parts.get(node.key);
-          return part ? partVNodes(current, part) : null;
-        }
+        // HTML の部分があれば、それで描く（HTML の描き方の型と、編集モードで畳む Node）
+        const part = current.parts.get(node.key);
+        const block = part ? undefined : blocks.get(node.type);
+        if (!block) return part ? partVNodes(current, part) : null;
         const passed: Record<string, unknown> = { ...blockAttributes(block.definition, node.props) };
         for (const [key, value] of Object.entries(entry.props ?? {})) if (!block.declared || block.declared.has(key)) passed[key] = value;
         const slots: Record<string, () => VNodeChild[]> = {};
@@ -206,16 +209,19 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
     props: {
       tree: { type: Object as PropType<ResolvedNode>, required: true },
       mode: { type: String as PropType<RenderContext["mode"]>, default: "publish" },
+      context: { type: Object as PropType<ConditionContext>, default: undefined },
     },
     setup(props) {
       const state = shallowRef<State | null>(null);
       provide(STATE, state);
       let seq = 0;
       watch(
-        () => [props.tree, props.mode] as const,
+        // 文脈は値で比べる（描くたびに作り直したオブジェクトが来ても、中身が同じなら描き直さない。文脈は小さな JSON）
+        () => [props.tree, props.mode, props.context && JSON.stringify(props.context)] as const,
         ([tree, mode]) => {
           const mine = ++seq;
-          prepare(tree, { mode }, false).then(
+          const context = props.context;
+          prepare(tree, { mode, ...(context ? { context } : {}) }, false).then(
             (next) => {
               if (mine === seq) state.value = next;
             },

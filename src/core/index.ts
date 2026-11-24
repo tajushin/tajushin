@@ -1,6 +1,6 @@
 export type { Condition, Json, Node, NodeId, RootId, RootSnapshot, TypeName } from "./types";
 export type { ConditionContext, ConditionKind } from "./condition";
-export { DEVICE_CONDITION, PERIOD_CONDITION, STANDARD_CONDITIONS, conditionError, conditionsOf, evaluateConditions, isCondition } from "./condition";
+export { DEVICE_CONDITION, PERIOD_CONDITION, STANDARD_CONDITIONS, checkContext, conditionError, conditionsOf, evaluateConditions, isCondition } from "./condition";
 export type {
   BlockSet,
   BooleanProp,

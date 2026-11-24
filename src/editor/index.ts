@@ -34,7 +34,7 @@ import {
   type TypeName,
   validValue,
 } from "../core/index";
-import { MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, strokeIcon } from "../preview/icons";
+import { CONDITION_ICON, MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, strokeIcon } from "../preview/icons";
 import {
   PROTOCOL,
   isProtocolMessage,
@@ -51,9 +51,12 @@ import { VERSION } from "../version";
 import { DEFAULT_IMAGE_ACCEPT, PendingAssets } from "./assets";
 import { confirmDialog, type ConfirmDialogOptions } from "./dialog";
 import editorCss from "./editor.css?inline";
+import { collapsedNotes, type CollapseOptions } from "./collapse";
+import { previewEntries, type PreviewEntry, type PreviewOption } from "./previews";
 import { inheritedFromPage, resolvePreviewSource, type PreviewSource } from "./template";
 
 export { alertDialog, confirmDialog, type AlertDialogOptions, type ConfirmDialogOptions } from "./dialog";
+export type { PreviewOption } from "./previews";
 export type { PreviewHtml, PreviewSource, PreviewUrl } from "./template";
 
 // 管理画面に組み込む Editor（CORE_DESIGN.md 10.1・13 章）。
@@ -67,9 +70,15 @@ export interface MountEditorOptions {
   rootId: RootId;
   /**
    * プレビュー iframe に読み込むもの。サイトのページ・テンプレートのページの URL か、テンプレートの HTML。
-   * どちらも Preview Agent を起動し、中身を描く場所を決めておく
+   * どちらも Preview Agent を起動し、中身を描く場所を決めておく。preview か previews のどちらか一方を渡す
    */
-  preview: PreviewSource;
+  preview?: PreviewSource;
+  /**
+   * 切り替えて見せるプレビュー（端末ごとのページなど）。先頭を初めに見せ、2 つ以上あればツールバーで切り替える。
+   * プレビューごとに iframe を持ち、初めて見せるときに読み込む（隠しても残す）。切り替えても編集の状態（取り消しの履歴・
+   * 選んでいるブロック・未保存の変更）は変わらない。preview か previews のどちらか一方を渡す
+   */
+  previews?: readonly PreviewOption[];
   /**
    * プレビューに読み込むテンプレートの名前。そのテンプレートのブロック（テンプレート固有ブロックと、
    * テンプレートが提供する追加できるブロック）だけを表示し、編集できるようにする。
@@ -128,18 +137,30 @@ export interface EditorHandle {
 
 export async function mountEditor(options: MountEditorOptions): Promise<EditorHandle> {
   const { registry, storage } = options;
-  const [snapshot, previewSource] = await Promise.all([
+  const devices = options.devices ?? DEFAULT_DEVICES;
+  const frames: PreviewFrame[] = previewEntries(
+    options,
+    devices.map((d) => d.value),
+  ).map((entry) => ({ entry, iframe: null, origin: "", loading: null, ready: false, mismatch: null, sentAssets: -1, reveal: false }));
+  /** 見せているプレビュー */
+  let active = frames[0]!;
+  /** プレビューを切り替えられるか（2 つ以上あるか）。ツールバーの切り替えと、プレビューの呼び方を決める */
+  const switchable = frames.length > 1;
+  /** 文脈を持つプレビューがあるか。あれば、出ないブロックを畳む（ツールバーの切り替えと、インスペクタの説明もそれに合わせる） */
+  const hasContext = frames.some((frame) => frame.entry.context !== undefined);
+  /** プレビューの呼び方（知らせ・iframe の名前）。1 つだけなら名前を付けない */
+  const previewName = (frame: PreviewFrame): string => (switchable ? `プレビュー「${frame.entry.label}」` : "プレビュー");
+  /** このページの import map と nonce。HTML のテンプレートにも引き継ぐ */
+  const page = inheritedFromPage(document);
+  const [snapshot, firstSource] = await Promise.all([
     storage.load(options.rootId),
-    // このページの import map と nonce を、HTML のテンプレートにも引き継ぐ
-    resolvePreviewSource(options.preview, location.href, inheritedFromPage(document)),
+    resolvePreviewSource(active.entry.source, location.href, page),
   ]);
   if (!snapshot) throw new Error(`Root が見つかりません: ${options.rootId}`);
   const session = new Session(registry, snapshot);
   /** 編集中に選んだ画像。保存するまでメモリに置く */
   const assets = options.assets ? new PendingAssets(registry, options.assets) : null;
-  const previewOrigin = previewSource.origin;
   const paletteGroups = options.paletteGroups ?? ["block"];
-  const devices = options.devices ?? DEFAULT_DEVICES;
   /**
    * 描画と、並べ替えで数える Node を決める（ほかのテンプレートのテンプレート固有ブロックは外す）。
    * 表示条件は評価しない（context を渡さない）。条件にかかわらず描いて、選んで直せるようにする
@@ -182,10 +203,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const openSections = new Set<string>();
   /** 選んでいる、ブロックを入れる場所（プレビューでブロックの間を選んだとき）。ブロックを選ぶと外れる */
   let insertion: InsertionPoint | null = null;
-  let previewReady = false;
-  /** プレビューの tajushin が違う版のときの知らせ。消さずにツールバーに出し続ける（プレビューには描かない） */
-  let previewMismatch: string | null = null;
   let savedOnce = false;
+  let destroyed = false;
   /**
    * いま適用している変更の出どころ。インスペクタから変えたときはインスペクタを作り直さず（入力中のフォーカスを保つ）、
    * プレビューから変えたときはプレビューに描き直させない（その場での編集が途切れる）
@@ -200,8 +219,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const style = document.createElement("style");
   style.textContent = editorCss;
 
-  const undoButton = toolbarButton("undo", "元に戻す", "Ctrl+Z");
-  const redoButton = toolbarButton("redo", "やり直す", "Ctrl+Shift+Z");
+  const undoButton = toolbarButton("undo", "元に戻す", "元に戻す (Ctrl+Z)");
+  const redoButton = toolbarButton("redo", "やり直す", "やり直す (Ctrl+Shift+Z)");
   const paletteToggle = drawerToggle("palette", "＋ ブロック");
   const inspectorToggle = drawerToggle("inspector", "設定");
   /** ドロワーを開いている間、プレビューに重ねる幕。押すとドロワーを閉じる */
@@ -211,9 +230,35 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const closeButton = h("button", { type: "button" }, "閉じる");
   const palette = h("aside", { class: "palette", id: "palette" }, h("h2", {}, "ブロックを追加"));
   const inspector = h("aside", { class: "inspector", id: "inspector" });
-  const iframe = h("iframe", { title: "プレビュー" });
-  if ("src" in previewSource) iframe.src = previewSource.src;
-  else iframe.srcdoc = previewSource.srcdoc;
+  /** プレビューの iframe を重ねて置く場所。見せていないものは visibility: hidden にする（大きさとスクロールの位置を保つ） */
+  const frameBox = h("div", { class: "frames" });
+  /** プレビューの切り替え（2 つ以上あるときだけ出す） */
+  const previewSwitch = h("div", { class: "preview-switch", role: "group", "aria-label": "プレビュー" });
+  /**
+   * 見せているプレビューの文脈で表示条件を満たさないブロックを、名札だけの行に畳むか（CORE_DESIGN.md 10.6.4）。
+   * ツールバーで切り替える（条件の付け忘れを探すときなどに、すべてをそのまま描く）。保存せず、プレビューを切り替えても保つ
+   */
+  let collapseUnshown = true;
+  /** 畳むかの切り替え。文脈を持つプレビューがあるときだけ出す */
+  const collapseToggle = toolbarButton("collapse", "出ないブロックを畳む", "今のプレビューで表示条件を満たさないブロックを、名札だけの行に畳む");
+  collapseToggle.setAttribute("aria-pressed", "true");
+  collapseToggle.addEventListener("click", () => {
+    collapseUnshown = !collapseUnshown;
+    collapseToggle.setAttribute("aria-pressed", String(collapseUnshown));
+    scheduleRender();
+  });
+  const collapseOptions: CollapseOptions = {
+    kindOf: (kind) => registry.condition(kind),
+    deviceLabel: (name) => devices.find((d) => d.value === name)?.label ?? name,
+  };
+  if (switchable) {
+    for (const frame of frames) {
+      const button = h("button", { type: "button", "aria-pressed": "false" }, frame.entry.label);
+      button.addEventListener("click", () => void showPreview(frame));
+      previewSwitch.append(button);
+    }
+  }
+  createFrame(active, firstSource);
 
   for (const set of paletteSets()) {
     const list = h("div", { class: "palette-blocks" });
@@ -270,6 +315,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       h("span", { class: "brand" }, "tajushin"),
       h("span", { class: "page-id" }, `ページ: ${session.rootId}`),
       paletteToggle,
+      ...(switchable ? [previewSwitch] : []),
+      ...(hasContext ? [collapseToggle] : []),
       h("span", { class: "spacer" }),
       status,
       inspectorToggle,
@@ -279,7 +326,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       closeButton,
     ),
     palette,
-    h("main", { class: "stage" }, iframe),
+    h("main", { class: "stage" }, frameBox),
     inspector,
     scrim,
   );
@@ -297,8 +344,74 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   // ───────────── プレビューとのやり取り ─────────────
 
+  /** プレビューの iframe を作って読み込む（プレビューを初めて見せるとき） */
+  function createFrame(frame: PreviewFrame, source: ResolvedPreviewSource): void {
+    const iframe = h("iframe", { title: previewName(frame) });
+    if (frame.entry.width !== undefined) iframe.style.width = `${frame.entry.width}px`;
+    if ("src" in source) iframe.src = source.src;
+    else iframe.srcdoc = source.srcdoc;
+    frame.iframe = iframe;
+    frame.origin = source.origin;
+    frameBox.append(iframe);
+    updateFrames();
+  }
+
+  /** プレビューの読み込み方を決めて（html の関数はここで呼ぶ）、iframe を作る。失敗したら、次に見せるときにやり直す */
+  function loadFrame(frame: PreviewFrame): Promise<void> {
+    frame.loading ??= resolvePreviewSource(frame.entry.source, location.href, page).then(
+      (source) => {
+        if (!destroyed) createFrame(frame, source);
+      },
+      (err: unknown) => {
+        frame.loading = null;
+        throw err;
+      },
+    );
+    return frame.loading;
+  }
+
+  /** 見せているプレビューに合わせて、iframe の見せ方と切り替えのボタンを変える */
+  function updateFrames(): void {
+    frames.forEach((frame, i) => {
+      // 隠した iframe は visibility: hidden（editor.css）。Tab でも入らず、読み上げにも出ない
+      frame.iframe?.toggleAttribute("data-hidden", frame !== active);
+      previewSwitch.children[i]?.setAttribute("aria-pressed", String(frame === active));
+    });
+  }
+
+  /**
+   * プレビューを切り替える。編集の状態（Session・選択・ブロックを入れる場所）は変えず、見せる iframe だけを替える。
+   * 隠したプレビューには描画を送らず、見せるときに今の木を送る
+   */
+  async function showPreview(next: PreviewFrame): Promise<void> {
+    if (next === active || destroyed) return;
+    // 隠すプレビューのその場の編集を終えさせ、それまでの編集を取り消しの 1 回にまとめる
+    send({ protocol: PROTOCOL, type: "suspend" });
+    session.sealHistory();
+    const previous = active;
+    // 見せたプレビューでは、選んでいるブロックを画面内に出す（プレビューごとにページの形が違うので、スクロールの量は写さない）
+    next.reveal = true;
+    activate(next);
+    if (next.iframe) return;
+    try {
+      await loadFrame(next); // 読み込めば ready が来て、描画を送る
+    } catch (err) {
+      console.error(err);
+      setStatus(`${previewName(next)}を読み込めませんでした: ${err instanceof Error ? err.message : String(err)}`);
+      if (active === next && !destroyed) activate(previous);
+    }
+  }
+
+  /** frame を見せる（iframe の見せ方・ボタン・ツールバーを合わせ、読み込んであれば今の木で描かせる。まだなら ready で描かせる） */
+  function activate(frame: PreviewFrame): void {
+    active = frame;
+    updateFrames();
+    updateToolbar();
+    if (frame.ready) scheduleRender();
+  }
+
   function send(message: ToPreview): void {
-    if (previewReady) iframe.contentWindow?.postMessage(message, previewOrigin);
+    if (active.ready) active.iframe?.contentWindow?.postMessage(message, active.origin);
   }
 
   let renderFrame = 0;
@@ -311,14 +424,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   let renderMoved = false;
   /** 次に送る描画で、プレビューに開いて見せてもらう Node（元に戻す・やり直すで変わったもの。閉じたタブの中でも見えるように） */
   let renderShow = new Set<NodeId>();
-  /** プレビューに送った画像の版（PendingAssets.version）。プレビューを読み込み直したら送り直す */
-  let sentAssets = -1;
   function scheduleRender(echo = false): void {
     renderEcho &&= echo;
     cancelAnimationFrame(renderFrame);
     renderFrame = requestAnimationFrame(() => {
+      const frame = active;
       const tree = resolve(session.root, resolveOptions);
-      const sendAssets = previewReady && assets !== null && assets.version !== sentAssets;
+      const sendAssets = frame.ready && assets !== null && assets.version !== frame.sentAssets;
       send({
         protocol: PROTOCOL,
         type: "render",
@@ -334,25 +446,31 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         insertion,
         echo: renderEcho,
         animate: renderMoved,
-        reveal: renderMoved,
+        reveal: renderMoved || frame.reveal,
         show: renderShow.size > 0 ? [...renderShow] : undefined,
         assets: sendAssets ? assets.files() : undefined,
+        context: frame.entry.context,
+        rootClass: frame.entry.rootClass.length > 0 ? frame.entry.rootClass : undefined,
+        // Resolve では評価しない（木にはすべて残す）。プレビューの文脈で満たさないブロックを、行に畳ませる
+        collapsed: collapseUnshown && frame.entry.context ? collapsedNotes(tree, frame.entry.context, collapseOptions) : undefined,
       });
       renderEcho = true;
       renderMoved = false;
       renderShow = new Set();
-      if (sendAssets) sentAssets = assets.version;
+      if (sendAssets) frame.sentAssets = assets.version;
+      if (frame.ready) frame.reveal = false;
     });
   }
 
   function onMessage(e: MessageEvent): void {
-    if (e.source !== iframe.contentWindow || e.origin !== previewOrigin) return;
+    const frame = frames.find((f) => f.iframe !== null && e.source === f.iframe.contentWindow);
+    if (!frame || e.origin !== frame.origin) return;
     const other = otherProtocolVersion(e.data);
     if (other !== null) {
       // メッセージの中身は版ごとに違うので、やり取りしない（docs/guide/compatibility.md）
-      previewReady = false;
-      if (previewMismatch === null) console.error(`[tajushin] プレビューの tajushin が ${other}、編集画面が ${VERSION} で、版が違います`);
-      previewMismatch =
+      frame.ready = false;
+      if (frame.mismatch === null) console.error(`[tajushin] プレビューの tajushin が ${other}、編集画面が ${VERSION} で、版が違います`);
+      frame.mismatch =
         `プレビューの tajushin の版（${other}）が編集画面の版（${VERSION}）と違うため、プレビューに描けません。` +
         "プレビューのページが読む tajushin を、編集画面と同じ版にしてください";
       updateToolbar();
@@ -360,13 +478,18 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     }
     if (!isProtocolMessage(e.data)) return;
     const message = e.data as FromPreview;
+    // 見せていないプレビューからは、読み込みの知らせ・その場の編集（隠す前に打った値と、編集の区切り）・エラーだけを受ける
+    if (frame !== active && !FROM_HIDDEN_PREVIEW.has(message.type)) return;
     switch (message.type) {
       case "ready": // iframe を読み込み直したとき（HMR の全体再読み込みなど）にも来る
-        previewReady = true;
-        previewMismatch = null;
-        updateToolbar();
-        sentAssets = -1;
-        scheduleRender();
+        frame.ready = true;
+        frame.mismatch = null;
+        frame.sentAssets = -1;
+        // 隠しているプレビューには、見せるときに送る
+        if (frame === active) {
+          updateToolbar();
+          scheduleRender();
+        }
         break;
       case "select":
         select(message.key);
@@ -385,7 +508,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         session.sealHistory();
         break;
       case "error":
-        setStatus(`プレビューの描画に失敗しました: ${message.message}`);
+        setStatus(`${previewName(frame)}の描画に失敗しました: ${message.message}`);
         break;
       case "rendered":
         break;
@@ -787,7 +910,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     redoButton.disabled = !session.canRedo;
     saveButton.disabled = saving || !session.dirty;
     closeButton.disabled = saving;
-    const message = notice ?? previewMismatch;
+    const message = notice ?? active.mismatch;
     status.textContent = message ?? (session.dirty ? "未保存の変更があります" : "");
     // 狭い画面では、保存しました・エラーなどの通知だけを出す（未保存かどうかは「保存」が押せるかで分かる）
     status.toggleAttribute("data-notice", message !== null);
@@ -1013,7 +1136,10 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         h("p", { class: "hint error" }, "値の崩れた条件が付いているため、公開ページには表示されません。端末か期間を変えると外れます。"),
       );
     }
-    section.append(h("p", { class: "hint" }, "公開ページでは、条件をすべて満たすときだけ表示します。編集画面では、条件にかかわらず表示します。"));
+    const inEditor = hasContext
+      ? "今のプレビューで満たさないブロックを、名札だけの行に畳みます（ツールバーで切り替えられます）。"
+      : "条件にかかわらず表示します。";
+    section.append(h("p", { class: "hint" }, `公開ページでは、条件をすべて満たすときだけ表示します。編集画面では、${inEditor}`));
     return section;
   }
 
@@ -1528,6 +1654,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   addEventListener("beforeunload", onBeforeUnload);
 
   function destroy(): void {
+    destroyed = true;
     cancelAnimationFrame(renderFrame);
     clearTimeout(noticeTimer);
     unsubscribe();
@@ -1547,6 +1674,33 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   return { close };
 }
 
+/** 編集画面のプレビュー 1 つと、その iframe の状態 */
+interface PreviewFrame {
+  entry: PreviewEntry;
+  /** 初めて見せるまでは null */
+  iframe: HTMLIFrameElement | null;
+  /** プレビューのオリジン（iframe を作るときに決まる） */
+  origin: string;
+  /** 読み込み方を決めている途中か、決めたもの（失敗したら null に戻し、次に見せるときにやり直す） */
+  loading: Promise<void> | null;
+  /** Agent が起動して、メッセージを受け付けるか */
+  ready: boolean;
+  /** プレビューの tajushin が違う版のときの知らせ。消さずにツールバーに出し続ける（プレビューには描かない） */
+  mismatch: string | null;
+  /** 送った画像の版（PendingAssets.version）。プレビューを読み込み直したら送り直す */
+  sentAssets: number;
+  /** 次の描画で、選んでいるブロックを画面内に出してもらうか（切り替えて見せたとき） */
+  reveal: boolean;
+}
+
+type ResolvedPreviewSource = Awaited<ReturnType<typeof resolvePreviewSource>>;
+
+/**
+ * 見せていないプレビューから受けるメッセージ。隠す前にその場の編集で打った値と、編集の区切りは、切り替えた後に届くことがある。
+ * 選択・操作の意図は捨てる（見えていないところで選択を変えない）
+ */
+const FROM_HIDDEN_PREVIEW: ReadonlySet<FromPreview["type"]> = new Set(["ready", "setProp", "editing", "error", "rendered"]);
+
 /**
  * ブロック操作のボタンのアイコン（線の太さと SVG の path）。上へ・下へは太い矢印にし、
  * リストの項目を動かすボタン（横棒の付いた矢印）と見分けられる形にする。削除はゴミ箱
@@ -1564,13 +1718,15 @@ const BUTTON_ICONS = {
 const TOOLBAR_ICONS = {
   undo: strokeIcon('<path d="M5.5 4 2.5 7l3 3"/><path d="M2.75 7H10a3.25 3.25 0 0 1 0 6.5H8"/>', { strokeWidth: 1.75, size: "16" }),
   redo: strokeIcon('<path d="m10.5 4 3 3-3 3"/><path d="M13.25 7H6a3.25 3.25 0 0 0 0 6.5h2"/>', { strokeWidth: 1.75, size: "16" }),
+  /** 出ないブロックを畳む（表示条件の印と同じ目） */
+  collapse: CONDITION_ICON,
 };
 
-/** ツールバーのボタン。狭い画面では文字を隠してアイコンだけにする（aria-label で読み上げは同じ） */
-function toolbarButton(name: keyof typeof TOOLBAR_ICONS, label: string, shortcut: string): HTMLButtonElement {
+/** ツールバーのボタン。狭い画面では文字を隠してアイコンだけにする（aria-label で読み上げは同じ）。title はポインタを載せたときの説明 */
+function toolbarButton(name: keyof typeof TOOLBAR_ICONS, label: string, title: string): HTMLButtonElement {
   return h(
     "button",
-    { type: "button", title: `${label} (${shortcut})`, "aria-label": label },
+    { type: "button", title, "aria-label": label },
     iconSpan(TOOLBAR_ICONS[name], "toolbar-icon"),
     h("span", { class: "toolbar-label" }, label),
   );

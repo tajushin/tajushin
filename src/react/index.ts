@@ -15,7 +15,7 @@ import {
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { blockAttributes } from "../blocks/html";
-import type { Definition, PropsOf, ResolvedNode, TypeName } from "../core/index";
+import type { ConditionContext, Definition, PropsOf, ResolvedNode, TypeName } from "../core/index";
 import {
   attributesOf,
   createHtmlRenderer,
@@ -81,10 +81,19 @@ export interface ReactRendererOptions {
 export interface ReactRenderer extends Renderer {
   mount(container: HTMLElement): RenderHandle;
   /**
-   * サイトの React アプリの中で、Resolved Tree を描く部品。props は tree と mode（既定は "publish"）。
+   * サイトの React アプリの中で、Resolved Tree を描く部品。
    * 公開モードでは、評価しなかった表示条件のあるブロックを描かない（Resolve に context を渡して評価しておく）
    */
-  Content: ComponentType<{ tree: ResolvedNode; mode?: RenderContext["mode"] }>;
+  Content: ComponentType<ContentProps>;
+}
+
+/** Content の props */
+export interface ContentProps {
+  tree: ResolvedNode;
+  /** 既定は "publish" */
+  mode?: RenderContext["mode"];
+  /** 部品に渡す文脈（resolve に渡したもの。useTajushin().context で読む）。値で比べるので、描くたびに作り直してもよい */
+  context?: ConditionContext;
 }
 
 /** 描いている Node の情報。React の部品の中で useTajushin() で読む（属性は {...tj.editable("title")} のように付ける） */
@@ -228,16 +237,16 @@ export function createReactRenderer(options: ReactRendererOptions): ReactRendere
     // 親が子を使い回した（useMemo など）ときも、今の木の Node で描く
     const entry = state.nodes.get(given.node.key) ?? given;
     const { node, place } = entry;
-    const block = blocks.get(node.type);
-    if (!block) {
-      const part = state.parts.get(node.key);
-      return part ? partElements(state, part) : null;
-    }
+    // HTML の部分があれば、それで描く（HTML の描き方の型と、編集モードで畳む Node）
+    const part = state.parts.get(node.key);
+    const block = part ? undefined : blocks.get(node.type);
+    if (!block) return part ? partElements(state, part) : null;
     const ctx = state.ctx;
     const props = entry.props ?? {};
     const attrs = blockAttributes(block.definition, node.props);
     const info: TajushinNode = {
       mode: ctx.mode,
+      context: ctx.context,
       node,
       parent: place?.parent,
       index: place?.index,
@@ -253,11 +262,13 @@ export function createReactRenderer(options: ReactRendererOptions): ReactRendere
     return framed(state, node.key, content);
   });
 
-  function Content({ tree, mode = "publish" }: { tree: ResolvedNode; mode?: RenderContext["mode"] }): ReactNode {
+  function Content({ tree, mode = "publish", context }: ContentProps): ReactNode {
     const [state, setState] = useState<State | null>(null);
+    // 文脈は値で比べる（描くたびに作り直したオブジェクトが来ても、中身が同じなら描き直さない。文脈は小さな JSON）
+    const contextKey = context ? JSON.stringify(context) : "";
     useEffect(() => {
       let current = true;
-      prepare(tree, { mode }, false).then(
+      prepare(tree, { mode, ...(context ? { context } : {}) }, false).then(
         (next) => {
           if (current) setState(next);
         },
@@ -266,7 +277,7 @@ export function createReactRenderer(options: ReactRendererOptions): ReactRendere
       return () => {
         current = false;
       };
-    }, [tree, mode]);
+    }, [tree, mode, contextKey]);
     return state ? treeOf(state) : null;
   }
 

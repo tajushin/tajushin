@@ -1,5 +1,5 @@
 import { flushSync, mount as mountComponent, unmount, type Component } from "svelte";
-import { hasInertOutput, type Definition, type ResolvedNode, type TypeName } from "../core/index";
+import { hasInertOutput, type ConditionContext, type Definition, type ResolvedNode, type TypeName } from "../core/index";
 import {
   createHtmlRenderer,
   createRenderHandle,
@@ -45,9 +45,15 @@ export interface SvelteRendererOptions {
 
 /**
  * サイトの Svelte アプリの中で、Resolved Tree を描く部品。props は renderer（createSvelteRenderer で作ったもの）と tree と
- * mode（既定は "publish"）。公開モードでは、評価しなかった表示条件のあるブロックを描かない（Resolve に context を渡して評価しておく）
+ * mode（既定は "publish"）と、部品に渡す文脈 context（resolve に渡したもの。useTajushin().context で読む）。
+ * 公開モードでは、評価しなかった表示条件のあるブロックを描かない（Resolve に context を渡して評価しておく）
  */
-export const Content = ContentComponent as unknown as Component<{ renderer: SvelteRenderer; tree: ResolvedNode; mode?: RenderContext["mode"] }>;
+export const Content = ContentComponent as unknown as Component<{
+  renderer: SvelteRenderer;
+  tree: ResolvedNode;
+  mode?: RenderContext["mode"];
+  context?: ConditionContext;
+}>;
 
 const Mount = MountComponent as unknown as Component<{ initial: State }, { update(next: State): void }>;
 const Root = RootComponent as unknown as Component<{ state: State }>;

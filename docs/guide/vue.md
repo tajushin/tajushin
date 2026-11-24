@@ -62,6 +62,7 @@ const tj = useTajushin();
   中に何があるかは `tj.node.slots` で見られる（編集時、空のときに目印を出すなど）。
 - **`useTajushin()` で読めるもの:**
   - `mode`: 公開か編集か
+  - `context`: 描いているページの文脈（`RenderContext.context`。[Renderer を書く](/guide/renderer)）。端末ごとにマークアップを変えるときに読む
   - `node`・`parent`・`index`: 描いている Node と、その親・位置
   - `props`: 検査した props。部品が宣言していないものも含む
   - `editable()`・`frame()`: 付ける属性。`frame()` は、描いたものが離れた箱に分かれるときに Node の枠にする要素へ付ける
@@ -82,6 +83,9 @@ const tj = useTajushin();
 const context = { device: matchMedia("(max-width: 600px)").matches ? "sp" : "pc", now: new Date().toISOString() };
 tree.value = resolve(snapshot.node, { registry, context });
 ```
+
+部品が `useTajushin().context` で文脈を読むなら、`Content` にも同じものを渡す（`<renderer.Content :tree="tree" :context="context" />`）。
+文脈は値で比べるので、描くたびに作り直したオブジェクトを渡しても、中身が変わらなければ描き直さない。
 
 基本ブロックの動き（開閉・タブ）は、描く場所に `enableBlocks(要素)` を付ける。Vue が描き直しても効く。
 

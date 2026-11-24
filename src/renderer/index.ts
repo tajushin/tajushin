@@ -3,6 +3,7 @@ import {
   resolve,
   validValue,
   type Condition,
+  type ConditionContext,
   type Definition,
   type Json,
   type PropsOf,
@@ -97,6 +98,13 @@ export { SafeHtml, html, rawHtml, type HtmlValue } from "./template";
 export interface RenderContext {
   mode: "publish" | "edit";
   /**
+   * 描いているページの、表示条件を評価する文脈（端末・日時など）。公開モードでは renderPublished が resolve に渡したもの、
+   * 編集モードでは見せているプレビューのもの（mountEditor の previews の context）。値の無い項目は「分からない」として扱う。
+   * 描き方が、同じ Node を端末ごとに違うマークアップで描くために読む。ブロックを出す・出さないは決めない
+   * （出し分けは表示条件（when）と、resolve・applyConditions が受け持つ）
+   */
+  context?: ConditionContext;
+  /**
    * 編集中だけの見え方（Preview Agent が持つ）。親の Node のキー → その親の子のうち、最後に選んだ（選んだ Node を含む）子のキー。
    * Agent が、選んだ Node（と、元に戻す・やり直すで変わった Node）の祖先をたどって描く前に入れる。保存はしない。子を 1 つだけ見せる描き方（タブ）が、
    * どの子を見せるかに使う（viewState で読む）。ほかの描き方は使わない。
@@ -104,12 +112,49 @@ export interface RenderContext {
    */
   view?: { get(key: string, initial?: string): string | undefined };
   /**
+   * 編集モードで畳む Node（見せているプレビューの文脈で表示条件を満たさないもの）。キー → 行に出す名札と印。Preview Agent が入れる。
+   * Renderer は、その Node の描き方を呼ばずに、名札と印の細い行を描く（中の子も描かない。renderCollapsed）
+   */
+  collapsed?: ReadonlyMap<string, CollapsedNode>;
+  /**
    * 解析した HTML を、文書に入れる前に無害化する関数。編集モードで Preview Agent が入れる。
    * フレームワークの Adapter が、HTML の描き方の出力を DOM に解析した直後（フレームワークの要素にする前）に通す。
    * 文字列で描いたときに Agent がページ全体にかける無害化と同じ規則（CORE_DESIGN.md 10.4）
    */
   inert?: (content: DocumentFragment) => void;
 }
+
+/** 編集モードで畳む Node の行に出すもの */
+export interface CollapsedNode {
+  /** 名札（Definition の editor.label） */
+  label: string;
+  /** 満たさなかった表示条件（「SP のみ」「12/1 から」など） */
+  note: string;
+}
+
+/** 編集モードで key の Node を畳むなら、その行に出すもの（RenderContext.collapsed）。畳まないなら undefined */
+export function collapsedOf(ctx: RenderContext, key: string): CollapsedNode | undefined {
+  return ctx.mode === "edit" ? ctx.collapsed?.get(key) : undefined;
+}
+
+/** 畳んだ Node の行に付ける属性。プレビューの CSS（サイトの CSS）では見た目を変えない（style 属性で持つ） */
+const COLLAPSED_ATTRIBUTE = "data-tajushin-collapsed";
+
+/**
+ * 畳んだ Node の行（マーカーは含まない）。サイトの DOM の中に入るので、見た目はサイトの CSS に頼らず style 属性で持つ。
+ * 選ぶ・並べ替える・消すには Node の範囲が要るので、要素を出す（Overlay の層では、行の場所を空けられない）
+ */
+export function renderCollapsed(info: CollapsedNode): string {
+  return (
+    `<div ${COLLAPSED_ATTRIBUTE} style="${COLLAPSED_STYLE}">` +
+    `<span style="font-weight:600">${escapeHtml(info.label)}</span>` +
+    `<span style="margin-left:8px;color:#9a6700">${escapeHtml(info.note)}</span></div>`
+  );
+}
+
+const COLLAPSED_STYLE =
+  "box-sizing:border-box;margin:8px 0;padding:2px 8px;border:1px dashed #8c959f;border-radius:4px;background:#f6f8fa;" +
+  "color:#57606a;font:12px/20px system-ui,sans-serif;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
 
 /** Renderer の契約。SSR のために文字列を返す形を必須にする */
 export interface Renderer {
@@ -195,6 +240,8 @@ export function createRenderHandle<S>(
  */
 export interface FrameworkNodeInfo {
   readonly mode: RenderContext["mode"];
+  /** 描いているページの文脈（RenderContext.context）。端末ごとにマークアップを変える部品が読む */
+  readonly context: ConditionContext | undefined;
   readonly node: ResolvedNode;
   /** 親の Node。ルートでは無い */
   readonly parent: ResolvedNode | undefined;
@@ -223,15 +270,15 @@ export interface NodeLocation {
 /** HTML の描き方の Renderer。フレームワークの Adapter が、HTML の描き方の型を混ぜて描くための renderPart を持つ */
 export interface HtmlRenderer extends Renderer {
   /**
-   * node と、その子孫のうち HTML の描き方の型を描く。framework(type) が真の型の子孫は描かず、その位置に穴のコメントを入れる
+   * node と、その子孫のうち HTML の描き方で描くものを描く。framework(node) が真の子孫は描かず、その位置に穴のコメントを入れる
    * （Adapter が、穴の位置にその Node を描く。HtmlPart）。place は node の親と Slot の中の位置（親がフレームワークの型のとき）
    */
   renderPart(node: ResolvedNode, ctx: RenderContext, options: HtmlPartOptions): Promise<HtmlPart>;
 }
 
 export interface HtmlPartOptions {
-  /** フレームワークで描く型か */
-  framework(type: TypeName): boolean;
+  /** フレームワークで描く Node か（フレームワークで描く型でも、編集モードで畳む Node は HTML の行で描く） */
+  framework(node: ResolvedNode): boolean;
   /** node の親と、Slot の中の位置。ルートなら省く */
   place?: { parent: ResolvedNode; index: number };
 }
@@ -303,13 +350,16 @@ export function createHtmlRenderer(components: Readonly<Record<TypeName, HtmlCom
     node: ResolvedNode,
     ctx: RenderContext,
     place?: { parent: ResolvedNode; index: number },
-    hole?: { framework(type: TypeName): boolean; comment(key: string): string },
+    hole?: { framework(node: ResolvedNode): boolean; comment(key: string): string },
   ): Promise<string> {
+    // 畳む Node は、描き方を呼ばずに行を描く（中の子も描かない）
+    const collapsed = collapsedOf(ctx, node.key);
+    if (collapsed) return markerStart(node.key) + renderCollapsed(collapsed) + markerEnd(node.key);
     const slots: { [slot: string]: SafeHtml } = {};
     for (const [name, children] of Object.entries(node.slots)) {
       const out = await Promise.all(
         children.map((child, index) =>
-          hole?.framework(child.type) ? `<!--${hole.comment(child.key)}-->` : render(child, ctx, { parent: node, index }, hole),
+          hole?.framework(child) ? `<!--${hole.comment(child.key)}-->` : render(child, ctx, { parent: node, index }, hole),
         ),
       );
       slots[name] = rawHtml(out.join(""));
@@ -364,11 +414,13 @@ export function conditionalHtml(when: readonly Condition[], html: string): strin
  * 保存した内容（RootSnapshot）を、公開ページの HTML にする。resolve してから、公開モードで描く。
  * template を省くと、テンプレート固有ブロックはどれも描かない（ResolveOptions と同じ）。
  * context を省くと表示条件を評価せず、条件のあるブロックは <template> に入れて描く（公開ページで applyConditions が評価する）。
+ * context は描き方にも RenderContext.context で渡す。
  * 読めない形（後の版の tajushin が保存した形など）なら例外を投げる
  */
 export async function renderPublished(snapshot: RootSnapshot, options: ResolveOptions & { renderer: Renderer }): Promise<string> {
   const { renderer, ...resolveOptions } = options;
-  return renderer.renderToString(resolve(readSnapshot(snapshot).node, resolveOptions), { mode: "publish" });
+  const tree = resolve(readSnapshot(snapshot).node, resolveOptions);
+  return renderer.renderToString(tree, { mode: "publish", ...(options.context ? { context: options.context } : {}) });
 }
 
 /**
@@ -505,7 +557,10 @@ export interface FrameworkTree {
   tree: ResolvedNode | null;
   /** キー → Node と、その場所・props */
   nodes: ReadonlyMap<string, FrameworkNode>;
-  /** HTML の描き方で描いた部分。ルートか、フレームワークで描く型の子の、HTML の描き方の型の Node のキー → 描いたもの */
+  /**
+   * HTML の描き方で描いた部分。ルートか、フレームワークで描く型の子の、HTML の描き方の型の Node（と、畳む Node）のキー → 描いたもの。
+   * Adapter は、ここにある Node を（フレームワークで描く型でも）この部分で描く
+   */
   parts: ReadonlyMap<string, HtmlPart>;
 }
 
@@ -528,16 +583,21 @@ export async function prepareFrameworkTree(tree: ResolvedNode, ctx: RenderContex
   if (dropped.size > 0) {
     console.warn(`[tajushin] 評価しなかった表示条件のブロック（${[...dropped].join("・")}）を描きませんでした。Resolve に context を渡してください`);
   }
-  const framework = (type: TypeName): boolean => options.definitionOf(type) !== undefined;
+  // フレームワークで描く Node の Definition。畳む Node は、フレームワークで描く型でも HTML の部分（行）にする
+  // （HTML の Renderer の穴と、Adapter が parts にある Node を部分として描くのと、同じこの規則で決まる）
+  const definitionOf = (node: ResolvedNode): Definition | undefined =>
+    collapsedOf(ctx, node.key) ? undefined : options.definitionOf(node.type);
+  const framework = (node: ResolvedNode): boolean => definitionOf(node) !== undefined;
   const nodes = new Map<string, FrameworkNode>();
   const parts = new Map<string, HtmlPart>();
   const tasks: Promise<void>[] = [];
   const walk = (node: ResolvedNode, place?: { parent: ResolvedNode; index: number }): void => {
-    const def = options.definitionOf(node.type);
+    const def = definitionOf(node);
     nodes.set(node.key, { node, place, props: def && componentProps(def, node.props, ctx, options.formats) });
-    if (!def && (place === undefined || framework(place.parent.type))) {
+    if (!def && (place === undefined || framework(place.parent))) {
       tasks.push(options.html.renderPart(node, ctx, { framework, place }).then((part) => void parts.set(node.key, part)));
     }
+    if (collapsedOf(ctx, node.key)) return; // 中の子は描かない
     for (const children of Object.values(node.slots)) children.forEach((child, index) => walk(child, { parent: node, index }));
   };
   if (root) walk(root);

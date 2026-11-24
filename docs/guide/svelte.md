@@ -50,7 +50,7 @@ export const renderer = createSvelteRenderer({
 - **余白:** Svelte には属性を一番外の要素へ引き継ぐ仕組みが無いので、一番外の要素に `tj.block`（`class` と `style`）を付ける。
   ページ（ルート）の共通の余白は、`style={commonMarginStyle(props, page)}` で付ける。
 - **`useTajushin()`:** 部品の `<script>` の中で呼ぶ（`getContext` を使うため）。
-  `mode`・`node`・`parent`・`index`・`props`・`block`・`editable()`・`frame()`・`view()` を返す（React と同じ）。
+  `mode`・`context`・`node`・`parent`・`index`・`props`・`block`・`editable()`・`frame()`・`view()` を返す（React と同じ）。
   どれも描き直すと新しい値になるので、`$derived` やテンプレートの中で読む。
 
 ## 公開ページで描く
@@ -68,6 +68,9 @@ Vue・React の `renderer.Content` と違い、Renderer を props で渡す）�
 
 <Content {renderer} {tree} />
 ```
+
+部品が `useTajushin().context`（描いているページの表示条件の文脈。Svelte の context とは別のもの）を読むなら、
+`Content` にも Resolve に渡したものを渡す（`<Content {renderer} {tree} {context} />`）。
 
 サイトの context（`setContext` で置いたもの）は、`Content` ならサイトのアプリの中なのでそのまま効く。プレビュー（`mount`）と
 `renderToString` の描く部品には、`createSvelteRenderer` の `context`（`Map`）で渡す。

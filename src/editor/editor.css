@@ -165,6 +165,18 @@ h2 {
 .stage {
   min-width: 0;
   padding: 16px;
+  /* プレビューの幅（previews の width）が枠より広ければ、横にスクロールする */
+  overflow: auto;
+}
+
+/*
+ * プレビューの iframe を同じマスに重ねる。見せていないものは visibility: hidden にし、大きさを保つ
+ * （display: none にすると、中の文書の大きさが 0 になり、スクロールの位置を失いうる）
+ */
+.frames {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100%;
 }
 
 /* 狭い画面のドロワー（下の @media）。開け閉めのボタン・幕・ツールバーのアイコンは、そのときだけ出す */
@@ -178,14 +190,60 @@ h2 {
   display: block;
 }
 
-.stage iframe {
+.frames iframe {
+  grid-area: 1 / 1;
   display: block;
+  /* 幅を決めたプレビューは、style で幅を入れる。枠より狭ければ中央に置き、広ければ左に寄せて横にスクロールする */
   width: 100%;
   height: 100%;
+  margin-inline: auto;
   border: 0;
   border-radius: 4px;
   background: #fff;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+
+.frames iframe[data-hidden] {
+  visibility: hidden;
+}
+
+/* プレビューの切り替え。ボタンをつなげて並べ、見せているものを明るくする */
+.preview-switch {
+  display: inline-flex;
+  min-width: 0;
+  margin-left: 8px;
+  border: 1px solid #3d444d;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.toolbar .preview-switch button {
+  min-width: 0;
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.toolbar .preview-switch button + button {
+  border-left: 1px solid #3d444d;
+}
+
+.toolbar .preview-switch button:not([aria-pressed="true"]):hover {
+  background: #3d444d;
+}
+
+/* 押してあるボタン（見せているプレビュー・出ないブロックを畳む）は明るくする */
+.toolbar button[aria-pressed="true"] {
+  border-color: #e6edf3;
+  background: #e6edf3;
+  color: #1f2328;
+}
+
+.toolbar button[aria-pressed="true"]:hover {
+  background: #d0d7de;
 }
 
 /* 選んだ Node の祖先。押すとその祖先を選ぶ（マスで埋まったグリッドを選ぶときなど） */

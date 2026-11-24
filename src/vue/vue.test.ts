@@ -80,6 +80,35 @@ describe("tajushin/vue（SSR）", () => {
     vi.restoreAllMocks();
   });
 
+  it("編集モードで畳む Node は、Vue の部品で描く型でも行にし、中の子は描かない（HTML の描き方の中の部品も）", async () => {
+    const collapsed = new Map([
+      ["l1", { label: "並び", note: "SP のみ" }],
+    ]);
+    const out = plain(await renderer.renderToString(tree, { mode: "edit", collapsed }));
+    expect(out).toContain("<!--tj:l1--><div data-tajushin-collapsed");
+    expect(out).toContain("SP のみ");
+    expect(out).not.toContain("card");
+    // HTML の描き方（t:box）の中の、Vue の部品で描く型
+    const inBox = plain(await renderer.renderToString(tree, { mode: "edit", collapsed: new Map([["c2", { label: "カード", note: "PC のみ" }]]) }));
+    expect(inBox).toContain('<div class="box"');
+    expect(inBox).toContain("<!--tj:c2--><div data-tajushin-collapsed");
+    expect(inBox).not.toContain("<h3>中</h3>");
+    expect(inBox).toContain("card--b"); // 畳まないカードは部品で描く
+  });
+
+  it("部品は useTajushin().context で、描いているページの文脈（RenderContext.context）を読める", async () => {
+    const Device = defineComponent({
+      setup() {
+        const tj = useTajushin();
+        return () => h("main", { "data-device": String(tj.context?.device) });
+      },
+    });
+    const withDevice = createVueRenderer({ blocks: [vueBlock(page, Device)] });
+    const root = node("root", "t:page");
+    expect(plain(await withDevice.renderToString(root, { mode: "publish", context: { device: "sp" } }))).toBe('<main data-device="sp"></main>');
+    expect(plain(await withDevice.renderToString(root, { mode: "edit" }))).toBe('<!--tj:root--><main data-device="undefined"></main><!--/tj:root-->');
+  });
+
   it("公開モードでは、検査した props を部品に渡し、余白の属性を一番外の要素に付け、HTML の描き方の中にも部品を描く", async () => {
     const out = plain(await renderer.renderToString(tree, { mode: "publish" }));
     expect(out).toBe(

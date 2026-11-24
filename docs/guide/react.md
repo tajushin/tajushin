@@ -47,7 +47,7 @@ export function FeatureCard({ title, body }: ReactBlockProps<typeof featureCard>
 - **Slot:** `slots` の prop で、Slot ごとの子を受け取る（`{slots.cards}`）。そのため `slots` は Definition の props の名前に使えない（`key`・`ref`・`class`・`style` も同じ。`defineType` が例外を投げる）。
 - **余白:** React には属性を一番外の要素へ引き継ぐ仕組みが無いので、一番外の要素に `tj.block`（`className` と `style`）を付ける。
   ページ（ルート）の共通の余白は、`styleObject(commonMarginStyle(props, page))` で style にする。
-- **`useTajushin()`:** `mode`・`node`・`parent`・`index`・`props`・`block`・`editable()`・`frame()`・`view()` を返す（Vue と同じ。`block` が足してある）。
+- **`useTajushin()`:** `mode`・`context`・`node`・`parent`・`index`・`props`・`block`・`editable()`・`frame()`・`view()` を返す（Vue と同じ。`block` が足してある）。
 
 ## 公開ページで描く
 
@@ -56,6 +56,9 @@ export function FeatureCard({ title, body }: ReactBlockProps<typeof featureCard>
 ```tsx
 <renderer.Content tree={tree} />
 ```
+
+部品が `useTajushin().context` で文脈を読むなら、`Content` にも Resolve に渡したものを渡す（`<renderer.Content tree={tree} context={context} />`）。
+文脈は値で比べるので、描くたびに作り直したオブジェクトを渡しても、中身が変わらなければ描き直さない。
 
 サイトの Provider（router・i18n など）は、`Content` ならサイトのアプリの中なのでそのまま効く。プレビュー（`mount`）と
 `renderToString` の描くものには、`createReactRenderer` の `wrap` で Provider を付ける。

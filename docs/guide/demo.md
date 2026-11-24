@@ -77,7 +77,7 @@ python3 -m http.server -d dist 8000   # http://localhost:8000/
 
 | ボタン | プレビューに読み込むもの | 説明 |
 | --- | --- | --- |
-| このページを編集 | サイトのページそのもの | [ページ全体](/preview/page) |
+| このページを編集 | サイトのページそのもの。PC と SP（幅 375px）の 2 つを、ツールバーで切り替える | [ページ全体](/preview/page)・[プレビューを切り替える](/guide/open-editor#プレビューを切り替える) |
 | お知らせのテンプレートで編集 | `demo/templates/notice.html` | [テンプレート（URL）](/preview/template-url) |
 | 特集のテンプレートで編集 | `demo/layouts.html` の `<template>` | [テンプレート（静的HTML）](/preview/template-static) |
 | キャンペーンのテンプレートで編集 | 開くときに JavaScript で作る HTML | [テンプレート（動的）](/preview/template-dynamic) |
@@ -147,6 +147,10 @@ python3 -m http.server -d dist 8000   # http://localhost:8000/
 
 基本ブロックのページの初めの内容の終わりに、PC のときだけ表示するテキストと、スマートフォンのときだけ表示するテキストがある。
 ブラウザの幅を変えると入れ替わる。
+
+「このページを編集」と LP の編集画面には、PC と SP（幅 375px）のプレビューがある。どちらのプレビューにも文脈（`device`）があるので、
+そのプレビューに出ないブロックは名札だけの行に畳まれる（基本ブロックのページでは、PC で SP だけのテキストが、SP で PC だけのテキストが畳まれる）。
+ツールバーの「出ないブロックを畳む」を外すと、すべてをそのまま描く。
 
 ### 画像
 

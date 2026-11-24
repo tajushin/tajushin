@@ -1,4 +1,4 @@
-import type { ResolvedNode } from "../core/index";
+import type { ConditionContext, ResolvedNode } from "../core/index";
 import { VERSION } from "../version";
 
 // Editor（親）とプレビュー iframe の間のメッセージ（CORE_DESIGN.md 10.3）。
@@ -79,9 +79,23 @@ export type ToPreview =
          * 増えたとき（と、プレビューを読み込み直したとき）だけ送る。省いたら前に送ったもののまま
          */
         assets?: Record<string, Blob>;
+        /** 見せているプレビューの文脈（mountEditor の previews の context）。Renderer に RenderContext.context で渡す */
+        context?: ConditionContext;
+        /** 中身を描く場所（container）に足す class（mountEditor の rootClass）。描く前に足す */
+        rootClass?: string[];
+        /**
+         * 畳むブロック（見せているプレビューの文脈で、表示条件を満たさないもの）のキー → 満たさなかった条件の文言（「SP のみ」など）。
+         * プレビューは、その Node を名札と文言の細い行で描く（RenderContext.collapsed）。省けば畳まない
+         */
+        collapsed?: Record<string, string>;
       }
     >
-  | Message<"select", { key: string | null; reveal: boolean; moves: BlockMoves; insertion: InsertionPoint | null }>;
+  | Message<"select", { key: string | null; reveal: boolean; moves: BlockMoves; insertion: InsertionPoint | null }>
+  /**
+   * 親がほかのプレビューに切り替えて、このプレビューを隠す。その場の編集を終え（打った値は送ってある）、ポインタの下の表示を消す。
+   * 隠している間は描画のメッセージが来ない。また見せるときに、今の木で描画のメッセージが来る
+   */
+  | Message<"suspend">;
 
 /** iframe → 親 */
 export type FromPreview =

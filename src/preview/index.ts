@@ -1,9 +1,10 @@
-import type { ResolvedNode } from "../core/index";
+import type { ConditionContext, ResolvedNode } from "../core/index";
 import {
   EDITABLE_ATTRIBUTE,
   FRAME_ATTRIBUTE,
   markerOf,
   urlScheme,
+  type CollapsedNode,
   type NodeLocation,
   type RenderContext,
   type RenderHandle,
@@ -134,6 +135,10 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   if (options.csp) addCsp(options.csp);
 
   let tree: ResolvedNode | null = null;
+  /** 親が見せているプレビューの文脈。Renderer に RenderContext.context で渡す */
+  let context: ConditionContext | undefined;
+  /** 畳むブロック（キー → 名札と、満たさなかった条件）。Renderer に RenderContext.collapsed で渡す */
+  let collapsed = new Map<string, CollapsedNode>();
   let labels: Record<string, string> = {};
   let inline: Record<string, Record<string, string>> = {};
   let templateTypes = new Set<string>();
@@ -229,6 +234,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       const keys = inertKeys;
       const ctx: RenderContext = {
         mode: "edit",
+        ...(context ? { context } : {}),
+        ...(collapsed.size > 0 ? { collapsed } : {}),
         view: {
           get: (key, initial) => {
             const value = view.get(key);
@@ -476,8 +483,31 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     return type !== undefined && templateTypes.has(type) ? "template" : "block";
   }
 
+  /**
+   * key の Node を示す位置の Node。畳んだブロックの中にあって描いていなければ、その畳んだブロック（行で示す）。
+   * そうでなければ key のまま
+   */
+  function shownKeyOf(key: string | null): string | null {
+    if (key === null || ranges.has(key)) return key;
+    for (let at = parents.get(key); at !== undefined; at = parents.get(at)) if (collapsed.has(at)) return at;
+    return key;
+  }
+
+  /** Node の名札（型の表示名）。型の表示名が無ければ undefined */
+  function labelOf(key: string | null): string | undefined {
+    return key === null ? undefined : labels[nodes.get(key)?.type ?? ""];
+  }
+
+  /**
+   * 選択中のブロックを ↑↓（ツールバーと Alt+↑↓）で動かせるか。その場で編集している間と、選択が畳んだブロックの中にあって
+   * 見えていない間は動かさない（動くのは見えていないブロックなので）
+   */
+  function shownMoves(): BlockMoves {
+    return editing || shownKeyOf(selected) !== selected ? null : moves;
+  }
+
   /** 選択中のブロックを画面内に出すよう頼まれていて、その位置がわかれば、画面の外にあるときだけスクロールする */
-  function revealPending(rect = rectOf(pendingReveal)): void {
+  function revealPending(rect = rectOf(shownKeyOf(pendingReveal))): void {
     if (pendingReveal === null || pendingReveal !== selected || !rect) return;
     pendingReveal = null;
     if (rect.top < 0 || rect.bottom > innerHeight) {
@@ -491,22 +521,26 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     // テンプレート固有ブロックの覆いは、その場で編集している間はそのブロックだけ外す（文字を見やすくする）
     const tints = templateKeys.flatMap((key) => (key === editing?.key ? [] : tintRects(key)));
     // 表示条件の印。選択中のブロックは、印の位置にツールバー（↑↓）を出すので、名札の中に出す
-    const badges = conditionKeys.flatMap((key) => (key === selected ? [] : (rectOf(key) ?? [])));
-    const selectedRect = rectOf(selected);
-    const hoveredRect = hovered !== selected ? rectOf(hovered) : null;
+    // 選択中のブロックが畳んだブロックの中なら、その行に選択の枠を出す（↑↓ は出さない。動くのは中のブロックなので）
+    const shown = shownKeyOf(selected);
+    const inside = shown !== selected;
+    const badges = conditionKeys.flatMap((key) => (key === shown ? [] : (rectOf(key) ?? [])));
+    const selectedRect = rectOf(shown);
+    const hoveredRect = hovered !== shown ? rectOf(hovered) : null;
     const gapOf = (point: InsertionPoint | null): Gap | null => (point ? (gaps().find((gap) => samePoint(gap.point, point)) ?? null) : null);
     const selectedGap = gapOf(insertion);
     const hoverGap = samePoint(hoveredGap, insertion) ? null : gapOf(hoveredGap);
-    const label = selected ? labels[nodes.get(selected)?.type ?? ""] : undefined;
+    // 畳んだブロックの中を選んでいれば、名札にどのブロックの中かを書く
+    const label = inside ? `${labelOf(selected) ?? ""}（${labelOf(shown) ?? ""}の中）` : labelOf(selected);
     overlay.tint(tints);
     overlay.badges(badges);
     overlay.place("selected", selectedRect, {
       text: label && editing ? `${label}を編集中` : label,
       kind: kindOf(selected),
-      conditional: selected !== null && !!nodes.get(selected)?.when?.length,
+      conditional: selected !== null && !inside && !collapsed.has(selected) && !!nodes.get(selected)?.when?.length,
       editing: editing !== null,
       // その場で編集している間は、文字のツールバーと重ならないよう出さない
-      moves: editing ? null : moves,
+      moves: shownMoves(),
     });
     overlay.place("hover", hoveredRect, { kind: kindOf(hovered) });
     overlay.gap("selected", selectedGap);
@@ -710,7 +744,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       if (!element.id || seen.has(element.id) || editingElement.contains(element)) continue;
       seen.add(element.id);
       const key = hitTest(element);
-      const block = key ? labels[nodes.get(key)?.type ?? ""] : undefined;
+      const block = labelOf(key);
       const name = textPrefix(element, 30) || `#${element.id}`;
       out.push({ id: element.id, label: block ? `${name}（${block}）` : name });
     }
@@ -799,7 +833,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     else if (!mod && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !editing) {
       // 動かせるブロック（ツールバーの ↑↓ を出すもの）だけ。グリッドのマスなどは並べ替えない
       const up = e.key === "ArrowUp";
-      if (up ? moves?.up : moves?.down) command = up ? "moveUp" : "moveDown";
+      const allowed = shownMoves();
+      if (up ? allowed?.up : allowed?.down) command = up ? "moveUp" : "moveDown";
     }
     else if (!mod && e.key === "Enter" && selected !== null && !editing) {
       // Enter で選択中のブロックの文字を編集し始める
@@ -820,7 +855,10 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     switch (message.type) {
       case "render": {
         if (message.assets) syncAssets(message.assets); // 省いたときは前に受け取ったもののまま
+        // 中身を描く場所の class は、描く前に足す（足すだけ。同じプレビューでは変わらない）
+        if (message.rootClass?.length) container.classList.add(...message.rootClass);
         tree = withLocalAssetUrls(message.tree);
+        context = message.context;
         labels = message.labels;
         inline = message.inline;
         templateTypes = new Set(message.templateTypes);
@@ -831,7 +869,14 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         // 無くなった Node の見え方は捨てる
         for (const key of view.keys()) if (!nodes.has(key)) view.delete(key);
         templateKeys = [...nodes].flatMap(([key, node]) => (templateTypes.has(node.type) ? [key] : []));
-        conditionKeys = [...nodes].flatMap(([key, node]) => (node.when?.length ? [key] : []));
+        collapsed = new Map(
+          Object.entries(message.collapsed ?? {}).flatMap(([key, note]) => {
+            const type = nodes.get(key)?.type;
+            return type === undefined ? [] : [[key, { label: labelOf(key) ?? type, note }]];
+          }),
+        );
+        // 畳んだブロックは、行に条件を書くので印を付けない
+        conditionKeys = [...nodes].flatMap(([key, node]) => (node.when?.length && !collapsed.has(key) ? [key] : []));
         const inertTypes = new Set(message.inertTypes);
         inertKeys = [...nodes].flatMap(([key, node]) => (inertTypes.has(node.type) ? [key] : []));
         capabilities = message.capabilities;
@@ -850,6 +895,11 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         else requestRender();
         break;
       }
+      case "suspend":
+        // 隠す。その場の編集を終え（打った値は送ってある）、ポインタの下の表示を消す
+        stopEditing();
+        onPointerLeave();
+        break;
       case "select":
         selected = message.key;
         moves = message.moves;

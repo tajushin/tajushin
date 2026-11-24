@@ -78,8 +78,11 @@ export function createLpHost(rootId: string, framework: string): LpHost {
           registry,
           storage,
           rootId,
-          // このページそのものをプレビューに使う
-          preview: { url: `${location.pathname}?tajushin=preview` },
+          // このページそのものをプレビューに使う。PC と SP（幅 375px。LP の CSS は 600px 以下を SP の見た目にする）を切り替える
+          previews: [
+            { name: "pc", label: "PC", url: `${location.pathname}?tajushin=preview`, context: { device: "pc" } },
+            { name: "sp", label: "SP", url: `${location.pathname}?tajushin=preview`, width: 375, context: { device: "sp" } },
+          ],
           // パレットは、LP のカード → 基本ブロックセットの順
           blockSets: [lpBlockSet, basicBlockSet],
           assets: createMediaDriver("either"),

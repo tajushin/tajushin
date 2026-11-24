@@ -29,7 +29,8 @@ async function openEditor(): Promise<void> {
 | `registry` | Definition を登録した Registry |
 | `storage` | 読み書きする Storage |
 | `rootId` | 編集するページの ID |
-| `preview` | プレビュー iframe に読み込むもの。`{ url, origin? }` か `{ html, scripts?, stylesheets? }`（[4 つの方式](/preview/)）。`html` のときは、このページの import map も引き継ぐ |
+| `preview` | プレビュー iframe に読み込むもの。`{ url, origin? }` か `{ html, scripts?, stylesheets? }`（[4 つの方式](/preview/)）。`html` のときは、このページの import map も引き継ぐ。`previews` とどちらか一方を渡す |
+| `previews` | 切り替えて見せるプレビュー（端末ごとのページなど）。`preview` とどちらか一方を渡す（[プレビューを切り替える](#プレビューを切り替える)） |
 | `assets` | 画像の保存先（`AssetDriver`）。公開する URL の頭と公開パスの決め方も持つ。省くと画像を選べない（[画像を扱う](/guide/storage#画像を扱う)） |
 | `template` | プレビューに読み込むテンプレートの名前。そのテンプレートの[テンプレートのブロック](/preview/template-blocks)だけを表示する。テンプレートを使わないときは省く |
 | `templateLabel` | パレットで、テンプレートが提供するブロックの見出しにする名前。省くとテンプレートの名前 |
@@ -41,6 +42,46 @@ async function openEditor(): Promise<void> {
 
 `mountEditor` は `{ close() }` を返す。`close()` は未保存の変更があれば確認のダイアログを出してから閉じ、
 閉じたら `true` で解決する Promise を返す。
+
+## プレビューを切り替える
+
+PC と SP で入れ物や CSS が違うサイトは、`preview` の代わりに `previews` で、端末ごとのプレビューを渡す。
+ツールバーに切り替えのボタン（`label`）が出て、押すとそのプレビューを見せる。
+
+```ts
+const base = { html: template, scripts: [previewScriptUrl], stylesheets: ["/css/site.css"] };
+await mountEditor({
+  // …
+  previews: [
+    { ...base, name: "pc", label: "PC", bodyClass: "pc", rootClass: "pc", context: { device: "pc" } },
+    { ...base, name: "sp", label: "SP", width: 375, bodyClass: "sp", rootClass: "sp", context: { device: "sp" } },
+  ],
+});
+```
+
+| キー | 内容 |
+| --- | --- |
+| `name` | プレビューの名前。重ならないものにする |
+| `label` | 切り替えのボタンに出す名前 |
+| `url`・`origin` か `html`・`scripts`・`stylesheets` | 読み込むもの。`preview` と同じ（[4 つの方式](/preview/)） |
+| `width` | iframe の幅（px）。省くと枠の幅いっぱい。枠より広ければ、枠を横にスクロールする |
+| `context` | 表示条件を評価する文脈（`{ device: "sp" }` など。`resolve` に渡すものと同じ形）。描き方に `ctx.context` で渡る（[Renderer を書く](/guide/renderer)）。JSON の値に限る。省くと渡さない |
+| `bodyClass` | `<body>` に足す class（空白で区切って複数）。`html` で読み込むときだけ。プレビューの文書を作るときに足すので、サイトの CSS と JS は初めからその class で動く |
+| `rootClass` | 中身を描く場所（`data-tajushin-root` の要素か、`startPreviewAgent` の `container`）に足す class。Preview Agent が描く前に足す |
+
+- 先頭のプレビューを初めに見せる。ほかのプレビューは、初めて見せるときに読み込む（`html` の関数もそのときに呼ぶ）。
+  一度読み込んだものは隠しても残すので、切り替えるたびに読み込み直さず、プレビューごとのスクロールの位置も残る。
+- 切り替えても、取り消しの履歴・選んでいるブロック・未保存の変更はそのまま。選んでいるブロックがあれば、
+  切り替えた先でそのブロックの辺りまでスクロールする。その場で書き換えている途中なら、そこまでの変更を確定してから切り替える。
+- `context` のあるプレビューでは、その文脈で表示条件を満たさないブロックを、名札だけの行に畳む
+  （[プレビューに出ないブロックを畳む](/guide/conditions#プレビューに出ないブロックを畳む)）。
+- `bodyClass`・`rootClass` は省くと足さない。テンプレートにもとからある class は残し、その後ろに足す。
+  プレビューどうしで共通のものは、上の `base` のように 1 つのオブジェクトにまとめて広げる。
+- `url` で読み込むページの `<body>` は、ページを描くサーバが URL（`?device=sp` など）を見て class を付ける（Editor は手を入れない）。
+- 公開ページでは、`<body>` と描く場所の class はサイトが自分のページに付ける。
+- `devices`（インスペクタで選べる端末）とは別のもの。`devices` を `[]` にしても切り替えられる。
+  `context.device` が `devices` に無ければ、名前の書き違いに気付けるようコンソールに知らせる。
+- プレビューが 1 つなら `preview` でよい。`preview` でも `bodyClass`・`rootClass` は使える。
 
 ## 確認・お知らせのダイアログ
 

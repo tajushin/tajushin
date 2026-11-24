@@ -1,6 +1,6 @@
 import { enableBlocks } from "tajushin/blocks/client";
 import { isFixedTemplateBlock, type Node, type Registry, type RootSnapshot } from "tajushin/core";
-import type { PreviewSource } from "tajushin/editor";
+import type { PreviewOption, PreviewSource } from "tajushin/editor";
 import { renderPublished } from "tajushin/renderer";
 import { createLocalStorageAdapter, loadOrCreate } from "tajushin/storage";
 import { basicBlockSet } from "tajushin/blocks";
@@ -43,14 +43,25 @@ let renderer = initialRenderer;
 type PreviewMode = "page" | "url" | "static" | "dynamic";
 
 /**
- * 「編集」の各ボタンで、プレビューに何を読み込むか（mountEditor の preview）と、そのテンプレートの名前
+ * 「編集」の各ボタンで、プレビューに何を読み込むか（mountEditor の preview か previews）と、そのテンプレートの名前
  * （mountEditor の template。そのテンプレートのテンプレート固有ブロックだけを表示する）
  */
-async function previewSource(mode: PreviewMode): Promise<{ preview: PreviewSource; template?: string; templateLabel?: string }> {
+async function previewSource(
+  mode: PreviewMode,
+): Promise<{ preview?: PreviewSource; previews?: PreviewOption[]; template?: string; templateLabel?: string }> {
   switch (mode) {
-    case "page":
-      // このページそのもの。サイト全体の中で、tajushin が描く場所（#content）だけを差し替える。テンプレートは使わない
-      return { preview: { url: `${location.pathname}?tajushin=preview` } };
+    case "page": {
+      // このページそのもの。サイト全体の中で、tajushin が描く場所（#content）だけを差し替える。テンプレートは使わない。
+      // PC と SP（幅 375px。サイトの CSS は 600px 以下を SP の見た目にする）のプレビューを、ツールバーで切り替える。
+      // context の device は、描き方に RenderContext.context で渡る（表示条件の端末と同じ名前）
+      const url = `${location.pathname}?tajushin=preview`;
+      return {
+        previews: [
+          { name: "pc", label: "PC", url, context: { device: "pc" } },
+          { name: "sp", label: "SP", url, width: 375, context: { device: "sp" } },
+        ],
+      };
+    }
     case "url":
       // テンプレートのページ。サイトの CSS と Preview Agent の入口はページ自身が読み込む
       // このテンプレートは、利用者が追加できるブロック（お知らせの帯）も提供する。パレットでは templateLabel の見出しの下に出る
@@ -154,7 +165,7 @@ async function openEditor(mode: PreviewMode): Promise<void> {
   if (editorOpen) return;
   editorOpen = true;
   try {
-    const [{ mountEditor }, { preview, template, templateLabel }] = await Promise.all([
+    const [{ mountEditor }, { preview, previews, template, templateLabel }] = await Promise.all([
       import("tajushin/editor"),
       previewSource(mode),
     ]);
@@ -164,6 +175,7 @@ async function openEditor(mode: PreviewMode): Promise<void> {
       storage,
       rootId: ROOT_ID,
       preview,
+      previews,
       template,
       // パレットは、サイトのブロック → テンプレートが提供するブロック（見出しはテンプレートの名前）→ 基本ブロックセットの順
       blockSets: [siteBlockSet, basicBlockSet],

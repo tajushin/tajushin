@@ -157,6 +157,15 @@ describe("表示条件", () => {
     expect(await renderPublished(snapshot, { registry, renderer, context: { device: "sp" } })).toBe("<main><p>SP</p></main>");
   });
 
+  it("context は描き方にも RenderContext.context で渡す（省けば渡さない）", async () => {
+    const seen = createHtmlRenderer({
+      "t:page": ({ ctx }) => `<main data-device="${escapeHtml(String(ctx.context?.device))}"></main>`,
+      "t:text": () => "",
+    });
+    expect(await renderPublished(snapshot, { registry, renderer: seen, context: { device: "sp" } })).toBe('<main data-device="sp"></main>');
+    expect(await renderPublished(snapshot, { registry, renderer: seen })).toBe('<main data-device="undefined"></main>');
+  });
+
   it("評価しなかった条件のブロックは、公開モードでは条件（JSON）を付けた <template> に入れて描く", async () => {
     const html = await renderPublished(snapshot, { registry, renderer });
     expect(html).toBe(
@@ -165,6 +174,19 @@ describe("表示条件", () => {
         '<template data-tajushin-when="[{&quot;kind&quot;:&quot;core:device&quot;,&quot;in&quot;:[&quot;sp&quot;]}]"><p>SP</p></template>' +
         "</main>",
     );
+  });
+
+  it("編集モードで畳む Node は、描き方を呼ばずに名札と印の行を描く（公開モードでは畳まない）", async () => {
+    const tree = resolve(root, { registry });
+    const pc = tree.slots.main![0]!.key;
+    const collapsed = new Map([[pc, { label: "テキスト", note: "PC <のみ>" }]]);
+    const html = await renderer.renderToString(tree, { mode: "edit", collapsed });
+    expect(html).toContain(`<!--tj:${pc}--><div data-tajushin-collapsed style="`);
+    expect(html).toContain("テキスト</span>");
+    expect(html).toContain("PC &lt;のみ&gt;</span></div><!--/tj:");
+    expect(html).not.toContain("<p>PC</p>");
+    expect(html).toContain("<p>SP</p>");
+    expect(await renderer.renderToString(tree, { mode: "publish", collapsed })).toContain("<p>PC</p>");
   });
 
   it("編集モードでは、条件にかかわらず <template> に入れずに描く", async () => {
@@ -196,7 +218,7 @@ describe("renderPart（フレームワークの木に、HTML の描き方の部�
       ],
     },
   };
-  const framework = (type: string): boolean => type.startsWith("vue:");
+  const framework = (node: ResolvedNode): boolean => node.type.startsWith("vue:");
   const shown = (pieces: (string | { key: string })[]): string => pieces.map((p) => (typeof p === "string" ? p : `[${p.key}]`)).join("");
 
   it("フレームワークの型の子孫は描かずに穴を入れ、穴は HTML の中の順に並べる。ルートには親と位置を渡す", async () => {
