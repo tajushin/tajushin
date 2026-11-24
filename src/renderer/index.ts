@@ -160,12 +160,18 @@ export function renderCollapsed(info: CollapsedNode): string {
  * 表の行の場所（table・tbody・thead・tfoot の中）では、表の幅いっぱいのマスを 1 つ持つ行（tr）に、行（tr）の中ではマス（td）に
  * 入れる。文の中（<p>・<span> など）では、文の流れを切らないよう inline-block にする。ほかの場所では行（div）のまま。
  * DOM の操作で入れるので、HTML の解析のように動かされない（<p> の中にも入る）。
- * 文字列で描いた HTML には Preview Agent が、フレームワークの Adapter が解析する HTML の部分には parseHtmlPart が、文書に入れる前に呼ぶ
+ * 文字列で描いた HTML には Preview Agent が、フレームワークの Adapter が解析する HTML の部分には parseHtmlPart が、文書に入れる前に呼ぶ。
+ * **無害化（RenderContext.inert）より前に呼ぶ。** 無害化は <template> の中身を見ないので、後で取り出すと、任意の HTML のブロックが
+ * 書いた同じ形の <template> の中身（on* 属性など）が、無害化されずに文書に入る
  */
 export function expandCollapsed(root: ParentNode): void {
+  // SVG・MathML の中の <template> は content を持たない（HTML の <template> ではない）ので外す
+  const templates = [...root.querySelectorAll<HTMLTemplateElement>(`template[${COLLAPSED_ATTRIBUTE}]`)].filter((t) => t.content);
+  // 行の中のマスを先に取り出す（表の幅いっぱいの行の列の数を、取り出したマスも入れて数えるため）
+  const inRow = (t: HTMLTemplateElement): boolean => t.parentElement?.localName === "tr";
   /** 表ごとの列の数（畳んだ行の数だけ数え直さない。足す行のマスは列の数と同じなので、数は変わらない） */
   const columns = new Map<HTMLTableElement | null, number>();
-  for (const template of root.querySelectorAll<HTMLTemplateElement>(`template[${COLLAPSED_ATTRIBUTE}]`)) {
+  for (const template of [...templates.filter(inRow), ...templates.filter((t) => !inRow(t))]) {
     const row = template.content.firstElementChild;
     if (!row) continue;
     const doc = template.ownerDocument;
@@ -176,6 +182,7 @@ export function expandCollapsed(root: ParentNode): void {
       row.style.margin = "0 2px";
       row.style.verticalAlign = "middle";
     } else if (parent === "tr" || parent === "table" || parent === "tbody" || parent === "thead" || parent === "tfoot") {
+      // 行の中では 1 列のマスにする（元のマスが何列だったか・th だったかは、描き方を呼ばないので分からない）
       const cell = doc.createElement("td");
       cell.style.cssText = "padding:0;border:0";
       cell.append(row);
@@ -669,9 +676,9 @@ export async function prepareFrameworkTree(tree: ResolvedNode, ctx: RenderContex
 export function parseHtmlPart(part: HtmlPart, ctx: RenderContext): DocumentFragment {
   const template = document.createElement("template");
   template.innerHTML = part.html;
-  ctx.inert?.(template.content);
-  // 畳んだ行（renderCollapsed の <template>）を、置き場所に合う要素にして取り出す
+  // 畳んだ行（renderCollapsed の <template>）を、置き場所に合う要素にして取り出す。無害化より前に（取り出した中身も無害化する）
   if (ctx.mode === "edit" && ctx.collapsed?.size) expandCollapsed(template.content);
+  ctx.inert?.(template.content);
   return template.content;
 }
 

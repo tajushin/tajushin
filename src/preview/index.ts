@@ -187,6 +187,12 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
    */
   let rendering = false;
   let ranges = new Map<string, NodeRange>();
+  /**
+   * いま DOM に描いてある木の Node と親（ranges と同じ描画のもの）。描画のメッセージを受けると nodes・parents はすぐ新しい木に
+   * なるが、描き終えるまで DOM は前の木のまま。描いていないブロックを祖先の中とみなすのは、描いた木にあった Node だけにする
+   * （描く途中の、足したばかりのブロックを、親の中とみなさないように）
+   */
+  let drawn = { nodes: new Map<string, ResolvedNode>(), parents: new Map<string, string>() };
   /** Node の枠にする要素（描き方が FRAME_ATTRIBUTE を付けたもの）。キー → 要素。描くたびに集め直す */
   let frames = new Map<string, Element>();
   let selected: string | null = null;
@@ -229,6 +235,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     if (!tree || editing || destroyed) return;
     const seq = ++renderSeq;
     rendering = true;
+    /** この描画で描く木の Node と親（描き終えたら drawn にする） */
+    const drawing = { nodes, parents };
     try {
       // 描き方が読んだ見え方の親と、見せた子を覚えておく（見せる子が変わるときだけ描き直す。showPath）
       const shown = new Map<string, string | undefined>();
@@ -275,9 +283,10 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
           // いったん <template> で解析し（中身は動かず、画像も読み込まない）、無害化してから入れる
           const template = document.createElement("template");
           template.innerHTML = html;
-          const scanned = makeInert(template.content, keys);
-          // 畳んだ行の <template> を、置き場所に合う要素にして取り出す（マーカーはそのまま）。畳むものが無ければ探さない
+          // 畳んだ行の <template> を、置き場所に合う要素にして取り出す（マーカーはそのまま）。畳むものが無ければ探さない。
+          // 無害化より前に取り出す（無害化は <template> の中身を見ないので、取り出した中身も無害化する）
           if (hasCollapsed) expandCollapsed(template.content);
+          const scanned = makeInert(template.content, keys);
           container.replaceChildren(template.content);
           // 無害化で集めたマーカーは、文書に移しても同じ Comment なので、そのまま使う
           return findRanges(scanned);
@@ -288,6 +297,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       viewShown = shown;
       const before = positionsToAnimate();
       ranges = await commit();
+      drawn = drawing;
       rendered(before);
     } catch (err) {
       reportError(err);
@@ -490,12 +500,12 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   }
 
   /**
-   * key の Node を示す位置の Node。描いていない（範囲の無い）Node は、範囲のある最も近い祖先の中にあるとみなす
-   * （畳んだブロックの中、描き方が子を描かないブロックの中など）。描いたものが無ければ（描く前など）key のまま
+   * key の Node を示す位置の Node。描いた木にあるのに描いていない（範囲の無い）Node は、範囲のある最も近い祖先の中にあるとみなす
+   * （畳んだブロックの中、描き方が子を描かないブロックの中など）。描いた木に無い Node（描く前・足したばかりで描く途中）は key のまま
    */
   function shownKeyOf(key: string | null): string | null {
-    if (key === null || ranges.size === 0 || ranges.has(key)) return key;
-    for (let at = parents.get(key); at !== undefined; at = parents.get(at)) if (ranges.has(at)) return at;
+    if (key === null || ranges.has(key) || !drawn.nodes.has(key)) return key;
+    for (let at = drawn.parents.get(key); at !== undefined; at = drawn.parents.get(at)) if (ranges.has(at)) return at;
     return key;
   }
 

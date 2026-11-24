@@ -432,6 +432,20 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     scheduleRender(); // 読み込み中なら、scheduleRender は送らずに、ready の描画に持ち越す
   }
 
+  /**
+   * 型の表示条件（Definition の when）で決まる端末の名前（core:device の in。いくつもあれば、どれにも入っているもの）。
+   * 型に端末の条件が無ければ null（どの端末にも出うる）
+   */
+  function typeDevices(def: Definition | undefined): string[] | null {
+    let names: string[] | null = null;
+    for (const condition of def?.when ?? []) {
+      if (condition.kind !== DEVICE_CONDITION.kind || !isValidCondition(condition)) continue;
+      const list = condition.in as string[];
+      names = names === null ? [...list] : names.filter((name) => list.includes(name));
+    }
+    return names;
+  }
+
   /** 端末の名前から、devices の端末を引く */
   function deviceOf(name: string | undefined): DeviceOption | undefined {
     return devices.find((d) => d.value === name);
@@ -610,7 +624,11 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     }
     const node = registry.createNode(type);
     // 「〈端末〉だけに出す」を入れていれば、その端末の条件を付けて足す（1 つの変更なので、取り消しも 1 回で済む）
-    const device = onlyDeviceInput.checked ? activeDevice() : null;
+    let device = onlyDeviceInput.checked ? activeDevice() : null;
+    // 型の表示条件で、その端末には出ない型なら付けない（付けると、どの端末にも出ないブロックになる）
+    const allowed = typeDevices(registry.get(type));
+    const skipped = device !== null && allowed !== null && !allowed.includes(device.value) ? device : null;
+    if (skipped) device = null;
     if (device) node.when = [{ kind: DEVICE_CONDITION.kind, in: [device.value] }];
     const ok = report(
       session.apply({
@@ -619,6 +637,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       }),
     );
     if (ok) select(node.id, true);
+    if (ok && skipped) {
+      setStatus(`${labels[type]}は、型の表示条件で${withParticle(skipped.label, "には出ない")}ため、端末の条件を付けずに足しました`);
+    }
     return ok;
   }
 
@@ -1177,7 +1198,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       when.find((c): c is Condition => isValidCondition(c) && c.kind === kind.kind);
     const device = standard(DEVICE_CONDITION);
     const section = conditionsDisclosure(def);
-    if (devices.length > 0 || device) section.append(deviceField(node.id, device));
+    if (devices.length > 0 || device) section.append(deviceField(node.id, device, typeDevices(def)));
     section.append(periodField(node.id, standard(PERIOD_CONDITION)));
     const others = when.filter(
       (c): c is Condition => isValidCondition(c) && c.kind !== DEVICE_CONDITION.kind && c.kind !== PERIOD_CONDITION.kind,
@@ -1215,9 +1236,18 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    * 表示する端末のチェックボックス。すべて選ぶと端末の条件を外す（端末にかかわらず表示する）。
    * 選べる端末に無い名前の条件（devices を空にしたサイトの、保存した条件など）も外せるよう、外すボタンを付ける
    */
-  function deviceField(id: NodeId, current: Condition | undefined): HTMLElement {
+  function deviceField(id: NodeId, current: Condition | undefined, allowed: string[] | null): HTMLElement {
     // current は check に通った条件なので、in は端末の名前の配列
     const chosen = current ? (current.in as string[]) : null;
+    /** 型の表示条件で決まる端末（allowed）と、選んだ端末が重ならなければ（どの端末にも出ない）、知らせる */
+    const conflict = h("p", { class: "hint error" });
+    const checkConflict = (names: readonly string[] | null): void => {
+      conflict.textContent =
+        allowed !== null && names !== null && !names.some((name) => allowed.includes(name))
+          ? "この型の表示条件と合わせると、どの端末にも出ません。表示する端末を選び直してください。"
+          : "";
+    };
+    checkConflict(chosen);
     // 保存した条件に、devices に無い名前があれば、それも選べるように出す（黙って落とさない）
     const extra = (chosen ?? []).filter((name) => !deviceOf(name)).map((name) => ({ value: name, label: name }));
     const boxes = [...devices, ...extra].map((option) => {
@@ -1233,13 +1263,16 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
           setStatus("表示する端末を 1 つ以上選んでください");
           return;
         }
-        setCondition(id, DEVICE_CONDITION.kind, checked.length === boxes.length ? null : { kind: DEVICE_CONDITION.kind, in: checked });
+        const all = checked.length === boxes.length;
+        setCondition(id, DEVICE_CONDITION.kind, all ? null : { kind: DEVICE_CONDITION.kind, in: checked });
+        checkConflict(all ? null : checked);
       });
     }
     const clear = h("button", { type: "button" }, "端末の条件を外す");
     clear.addEventListener("click", () => {
       for (const { input } of boxes) input.checked = true;
       setCondition(id, DEVICE_CONDITION.kind, null);
+      checkConflict(null);
     });
     return h(
       "div",
@@ -1247,6 +1280,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       h("span", {}, "表示する端末"),
       h("div", { class: "checkbox-row" }, ...boxes.map(({ option, input }) => h("label", { class: "checkbox" }, input, h("span", {}, option.label)))),
       h("p", { class: "hint" }, "すべて選ぶと、端末にかかわらず表示します。"),
+      conflict,
       h("div", { class: "action-buttons" }, clear),
     );
   }

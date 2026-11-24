@@ -40,6 +40,18 @@ async function openEditor(): Promise<void> {
 | `devices` | インスペクタの[表示条件](/guide/conditions#編集画面)で選べる端末（`{ value, label }` の配列）。既定は PC（`pc`）とスマートフォン（`sp`）。`[]` で端末の欄を出さない |
 | `onClose` | 閉じたときに呼ぶ。`saved` は 1 度でも保存したか |
 
+TypeScript で、`mountEditor` の設定の一部を受け取って包む関数を書くときは、`MountEditorOptions` を `Omit` などで崩さずに、
+`MountEditorBaseOptions`（プレビューのほかの設定）と `MountEditorPreviews`（`preview` か `previews` のどちらか一方）を組み合わせる。
+`MountEditorOptions` はプレビューの渡し方が 2 通りの型の合併なので、`Omit` で包むと、どちらの形かが分からなくなり、型の検査が通らない。
+
+```ts
+import type { MountEditorBaseOptions, MountEditorPreviews } from "tajushin/editor";
+
+function openEditor(options: Omit<MountEditorBaseOptions, "container"> & MountEditorPreviews) {
+  return mountEditor({ ...options, container: document.querySelector<HTMLElement>("#tajushin-editor")! });
+}
+```
+
 `mountEditor` は `{ close() }` を返す。`close()` は未保存の変更があれば確認のダイアログを出してから閉じ、
 閉じたら `true` で解決する Promise を返す。
 
