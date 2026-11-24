@@ -6,7 +6,8 @@ tajushin は、既存の Web サイトに後付けするビジュアル編集の
 CMS ではない。ページの配信・保存先・編集できる人の管理はサイトが持ったままで、tajushin が受け持つのは次のものだけ。
 
 - ページの内容の形（ブロックの木。JSON で保存する）
-- 内容を HTML に描くしくみ（描き方はサイトが書く。基本のブロックは tajushin が用意する）
+- 内容を描くしくみ（描き方はサイトが書く。HTML の文字列のほか、サイトの既存のコンポーネント（Vue・React・Svelte の部品）でも描ける。
+  基本のブロックは tajushin が用意する）
 - 編集画面（ブロックの追加・並べ替え・設定・その場での文字の編集・保存）
 
 ## 3 つの場所
@@ -115,6 +116,7 @@ Editor とプレビューは postMessage だけでやり取りする。プレビ
 | 型・Definition | ブロックの種類と、その props・slots・編集画面での名前の定義（`defineType`。[Definition を書く](/guide/definition)） |
 | Registry | 使う Definition を登録したもの。内容の検査・Node の作成に使う |
 | Renderer・描き方 | 型ごとに Node を HTML に描く関数（型ごとの関数を描き方、その表を Renderer と呼ぶ。[Renderer を書く](/guide/renderer)） |
+| Adapter | Vue・React・Svelte の部品を描き方に使う Renderer を作るもの（`tajushin/vue`・`tajushin/react`・`tajushin/svelte`。[Vue の部品で描く](/guide/vue)） |
 | Storage | 内容の読み書きをする保存先（`load`・`save`。[保存先と画像](/guide/storage)） |
 | ブロックセット | Definition・描き方・CSS をまとめた、ブロックの集まり。パレットでは見出しを付けて並べる |
 | 基本ブロックセット | tajushin が用意するブロックセット（[基本ブロックセット](/guide/blocks)） |

@@ -4,7 +4,7 @@ layout: home
 hero:
   name: tajushin
   text: 既存のサイトに後付けするビジュアル編集
-  tagline: サイトの Renderer と CSS をそのまま使って、ページの内容をプレビューの中で直接編集する
+  tagline: サイトの Renderer と CSS、既存のコンポーネントをそのまま使って、ページの内容をプレビューの中で直接編集する
   actions:
     - theme: brand
       text: tajushin とは
@@ -22,6 +22,8 @@ hero:
 features:
   - title: サイトの描画をそのまま使う
     details: 公開ページと編集画面のプレビューで同じ Renderer・同じ CSS を使う。編集画面のために別の見た目を作らない。
+  - title: 既存のコンポーネントで描く
+    details: Vue 3・React・Svelte 5 で作ったサイトなら、その部品をそのままブロックの描き方にできる（React と Svelte は experimental）。基本ブロックと混ぜて置け、同じ内容をどのフレームワークでも描ける。
   - title: プレビューの中で直接編集
     details: 見出し・本文・ボタンのラベルを、プレビューの中で（ProseMirror で）書き換えられる。重要（太字）・斜体・色・背景色・リンクも付けられ、形式と装飾はサイトが宣言で足せる。
   - title: プレビューの器を選べる
@@ -53,6 +55,10 @@ features:
 **同じ内容を、骨格の違うページに入れて編集する。**\
 お知らせ・特集・キャンペーンのように骨格の決まったページを、テンプレートで器を切り替えて編集できる。テンプレートだけのブロックも持てる。\
 → [骨格の違うページ](/usecases/templates)・<a href="../layouts.html" target="_self">デモの「テンプレート」のページ</a>
+
+**Vue・React・Svelte で作ったサイトの部品を、そのまま並べて組む。**\
+サイトのカード（特長・料金・お客様の声など）がパレットに並び、基本ブロックのグリッドの中にも置ける。編集のために部品を作り直さない。\
+→ [Vue の部品で描く](/guide/vue)・[React](/guide/react)・[Svelte](/guide/svelte)（experimental）・<a href="../vue-lp/" target="_self">デモの「Vue の LP」</a>・<a href="../react-lp/" target="_self">「React の LP」</a>・<a href="../svelte-lp/" target="_self">「Svelte の LP」</a>
 
 ### 守る・出し分ける … 編集する人が迷わず、間違えないようにする
 

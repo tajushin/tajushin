@@ -5,6 +5,12 @@ Framework-agnostic visual editing for existing web applications.
 編集できるのはサイトが型（Definition）で決めたブロックだけで、保存する内容は型に沿った JSON になる。
 バンドラもフレームワークも要らず、既存のページの 1 区画から組み込める（`docs/guide/quick-start.md`）。
 
+**既存のコンポーネントで描ける。** Vue 3・React・Svelte 5 で作ったサイトなら、その部品をそのままブロックの描き方にできる。
+部品はパレットに並び、プレビューの中で選ぶ・props を変える・その場で文字を直す・並べ替えるができる。基本ブロックと混ぜて置け、
+同じ内容をどのフレームワークでも描ける（`docs/guide/vue.md`・`react.md`・`svelte.md`。React と Svelte は experimental。
+Adapter はまだ配布物に入れておらず、リポジトリの `src/` から読む）。
+デモの「Vue の LP」「React の LP」「Svelte の LP」は、同じ LP を 3 つのフレームワークで作り、Definition と CSS を共通にしたもの。
+
 tajushin が担うのは、画面の構成（Composition）と編集画面まで。コンテンツの管理（保存先・版の履歴・認証・権限・
 公開の流れ・URL と階層）は持たない。それは別のリポジトリで作る予定の CMS が担い、tajushin とは保存の契約
 （`RootSnapshot`・`StorageAdapter`・`AssetDriver`）でつなぐ。
