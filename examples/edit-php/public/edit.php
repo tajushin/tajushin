@@ -280,9 +280,10 @@ function api_save(array $config): never
     [$status, $json] = locked("{$dir}/{$page['id']}.lock", function () use ($config, $page, $snapshot, $baseRevision, $html): array {
         $path = snapshot_path($config, $page['id']);
         $saved = @file_get_contents($path);
+        // 応答にはファイルの場所を入れない（data_dir は外に見せない）。場所はエラーログに書く
         $current = $saved === false
             ? null
-            : decode_json($saved, new HttpError(500, "保存してある内容（data/pages/{$page['id']}.json）が壊れているため、保存できません。"));
+            : decode_json($saved, new HttpError(500, '保存してある内容が壊れているため、保存できません（サーバのエラーログに場所を書きました）。'), "壊れた JSON: {$path}");
         $currentRevision = $current->revision ?? 0;
         if ($current !== null && $baseRevision !== $currentRevision) {
             return [409, $saved];
@@ -664,14 +665,17 @@ function redirect(string $url): never
 }
 
 /**
- * JSON を読む。読めなければ error を投げる。連想配列ではなくオブジェクトで読む
+ * JSON を読む。読めなければ error を投げる（log があれば、その文と理由をエラーログに書く）。連想配列ではなくオブジェクトで読む
  * （連想配列にすると、空のオブジェクト {} が [] になり、保存し直したときに内容が変わる）
  */
-function decode_json(string $json, HttpError $error): mixed
+function decode_json(string $json, HttpError $error, ?string $log = null): mixed
 {
     try {
         return json_decode($json, false, 512, JSON_THROW_ON_ERROR);
-    } catch (JsonException) {
+    } catch (JsonException $e) {
+        if ($log !== null) {
+            error_log("edit.php: {$log}（{$e->getMessage()}）");
+        }
         throw $error;
     }
 }
