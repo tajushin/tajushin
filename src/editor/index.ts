@@ -706,7 +706,15 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         setStatus(`画像を保存できませんでした: ${err instanceof Error ? err.message : String(err)}`);
         return false;
       }
-      const result = await storage.save(snap, snap.revision);
+      let result: Awaited<ReturnType<StorageAdapter["save"]>>;
+      try {
+        result = await storage.save(snap, snap.revision);
+      } catch (err) {
+        // 通信の失敗・ログインが切れたなど。内容は保存していないものとして残る（もう一度保存できる）
+        console.error(err);
+        setStatus(`保存できませんでした: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
+      }
       if (!result.ok) {
         setStatus("ほかの場所で更新されたため保存できませんでした。閉じて開き直してください。");
         return false;

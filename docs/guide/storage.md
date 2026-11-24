@@ -10,7 +10,10 @@
 interface StorageAdapter {
   /** 無ければ null */
   load(id: RootId): Promise<RootSnapshot | null>;
-  /** baseRevision が保存されている版と違えば保存せず、保存されている版を返す（楽観ロック） */
+  /**
+   * baseRevision が保存されている版と違えば保存せず、保存されている版を返す（楽観ロック）。
+   * 保存できなければ（通信の失敗・ログインが切れたなど）reject する。Editor はその理由を知らせ、内容は保存していないものとして残す
+   */
   save(snapshot: RootSnapshot, baseRevision: number): Promise<SaveResult>;
 }
 ```
