@@ -242,7 +242,14 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const status = h("span", { class: "status" });
   const saveButton = h("button", { type: "button", class: "primary" }, "保存");
   const closeButton = h("button", { type: "button" }, "閉じる");
-  const palette = h("aside", { class: "palette", id: "palette" }, h("h2", {}, "ブロックを追加"));
+  /**
+   * パレットの「〈端末〉だけに出す」（CORE_DESIGN.md 10.6.6）。入れていれば、足すブロックに、見せているプレビューの端末の条件を付ける。
+   * 見せているプレビューの文脈に、devices にある端末があるときだけ出す。保存せず、プレビューを切り替えたら外す
+   */
+  const onlyDeviceInput = h("input", { type: "checkbox" });
+  const onlyDeviceText = h("span", {});
+  const onlyDevice = h("label", { class: "checkbox only-device" }, onlyDeviceInput, onlyDeviceText);
+  const palette = h("aside", { class: "palette", id: "palette" }, h("h2", {}, "ブロックを追加"), onlyDevice);
   const inspector = h("aside", { class: "inspector", id: "inspector" });
   /** プレビューの iframe を重ねて置く場所。見せていないものは visibility: hidden にする（大きさとスクロールの位置を保つ） */
   const frameBox = h("div", { class: "frames" });
@@ -421,7 +428,25 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     active = frame;
     updateFrames();
     updateToolbar();
+    updateOnlyDevice();
     if (frame.ready) scheduleRender();
+  }
+
+  /** 見せているプレビューの端末（文脈の device のうち、devices にあるもの）。無ければ null */
+  function activeDevice(): DeviceOption | null {
+    const name = active.entry.context?.device;
+    return devices.find((d) => d.value === name) ?? null;
+  }
+
+  /**
+   * パレットの「〈端末〉だけに出す」を、見せているプレビューに合わせる。切り替えるたびに外す
+   * （切り替えた先の端末の条件を、気付かずに付けないように）
+   */
+  function updateOnlyDevice(): void {
+    const device = activeDevice();
+    onlyDevice.hidden = device === null;
+    onlyDeviceInput.checked = false;
+    onlyDeviceText.textContent = device ? `${device.label}${/[A-Za-z0-9]$/.test(device.label) ? " " : ""}だけに出す` : "";
   }
 
   function send(message: ToPreview): void {
@@ -580,8 +605,14 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       return false;
     }
     const node = registry.createNode(type);
+    // 「〈端末〉だけに出す」を入れていれば、その端末の条件を付けて足す（1 つの変更なので、取り消しも 1 回で済む）
+    const device = onlyDeviceInput.checked ? activeDevice() : null;
+    if (device) node.when = [{ kind: DEVICE_CONDITION.kind, in: [device.value] }];
     const ok = report(
-      session.apply({ ops: [{ op: "insert", ...target, node }], meta: { label: `${labels[type]}を追加` } }),
+      session.apply({
+        ops: [{ op: "insert", ...target, node }],
+        meta: { label: device ? `${labels[type]}を追加（${device.label}だけ）` : `${labels[type]}を追加` },
+      }),
     );
     if (ok) select(node.id, true);
     return ok;
@@ -1688,6 +1719,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   }
 
   updateToolbar();
+  updateOnlyDevice();
   renderInspector();
   return { close };
 }
