@@ -490,12 +490,12 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   }
 
   /**
-   * key の Node を示す位置の Node。畳んだブロックの中にあって描いていなければ、その畳んだブロック（行で示す）。
-   * そうでなければ key のまま
+   * key の Node を示す位置の Node。描いていない（範囲の無い）Node は、範囲のある最も近い祖先の中にあるとみなす
+   * （畳んだブロックの中、描き方が子を描かないブロックの中など）。描いたものが無ければ（描く前など）key のまま
    */
   function shownKeyOf(key: string | null): string | null {
-    if (key === null || ranges.has(key)) return key;
-    for (let at = parents.get(key); at !== undefined; at = parents.get(at)) if (collapsed.has(at)) return at;
+    if (key === null || ranges.size === 0 || ranges.has(key)) return key;
+    for (let at = parents.get(key); at !== undefined; at = parents.get(at)) if (ranges.has(at)) return at;
     return key;
   }
 
@@ -505,8 +505,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   }
 
   /**
-   * 選択中のブロックを ↑↓（ツールバーと Alt+↑↓）で動かせるか。その場で編集している間と、選択が畳んだブロックの中にあって
-   * 見えていない間は動かさない（動くのは見えていないブロックなので）
+   * 選択中のブロックを ↑↓（ツールバーと Alt+↑↓）で動かせるか。その場で編集している間と、選んでいるブロックを描いていない
+   * （畳んだブロックの中など）間は動かさない（動くのは見えていないブロックなので）
    */
   function shownMoves(): BlockMoves {
     return editing || shownKeyOf(selected) !== selected ? null : moves;
@@ -527,7 +527,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     // テンプレート固有ブロックの覆いは、その場で編集している間はそのブロックだけ外す（文字を見やすくする）
     const tints = templateKeys.flatMap((key) => (key === editing?.key ? [] : tintRects(key)));
     // 表示条件の印。選択中のブロックは、印の位置にツールバー（↑↓）を出すので、名札の中に出す
-    // 選択中のブロックが畳んだブロックの中なら、その行に選択の枠を出す（↑↓ は出さない。動くのは中のブロックなので）
+    // 選択中のブロックを描いていなければ（畳んだブロックの中など）、描いている祖先に枠を出す（↑↓ は出さない。動くのは見えていないブロックなので）
     const shown = shownKeyOf(selected);
     const inside = shown !== selected;
     const badges = conditionKeys.flatMap((key) => (key === shown ? [] : (rectOf(key) ?? [])));
@@ -536,7 +536,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     const gapOf = (point: InsertionPoint | null): Gap | null => (point ? (gaps().find((gap) => samePoint(gap.point, point)) ?? null) : null);
     const selectedGap = gapOf(insertion);
     const hoverGap = samePoint(hoveredGap, insertion) ? null : gapOf(hoveredGap);
-    // 畳んだブロックの中を選んでいれば、名札にどのブロックの中かを書く
+    // 描いていないブロックを選んでいれば、名札にどのブロックの中かを書く
     const label = inside ? `${labelOf(selected) ?? ""}（${labelOf(shown) ?? ""}の中）` : labelOf(selected);
     overlay.tint(tints);
     overlay.badges(badges);
@@ -834,7 +834,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     let command: PreviewCommand | null = null;
     if (mod && key === "z") command = e.shiftKey ? "redo" : "undo";
     else if (mod && key === "y") command = "redo";
-    // 消すのは見えているブロックだけ（選択が畳んだブロックの中にあれば、見えていないので消さない。↑↓ と同じ）
+    // 消すのは見えているブロックだけ（選んでいるブロックを描いていなければ、消さない。↑↓ と同じ）
     else if (!mod && (e.key === "Delete" || e.key === "Backspace")) command = shownKeyOf(selected) === selected ? "delete" : null;
     // Alt+↑・Alt+↓ で選択中のブロックを動かす（リストの項目と同じキー）
     else if (!mod && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !editing) {
