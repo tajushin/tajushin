@@ -15,18 +15,18 @@ interface Example {
   publicDir: string;
   /** 写さないもの（例を動かすと作られるもの。例のフォルダからのパス） */
   exclude?: readonly string[];
-  /** 動かし方（ビルドの最後に出す） */
-  run: string;
+  /** 動かし方（ビルドの最後に出す）。dir は、出した例の公開ディレクトリ（"dist/<名前>/<publicDir>"） */
+  run: (dir: string) => string;
 }
 
 const EXAMPLES: readonly Example[] = [
-  { name: "quick-start", importMap: "index.html", publicDir: "", run: "python3 -m http.server -d dist/quick-start" },
+  { name: "quick-start", importMap: "index.html", publicDir: "", run: (dir) => `python3 -m http.server -d ${dir}` },
   {
     name: "tajushin-php",
     importMap: "public/tajushin-head.html",
     publicDir: "public",
     exclude: ["data", "public/content", "public/media"],
-    run: "php -S localhost:8000 -t dist/tajushin-php/public",
+    run: (dir) => `php -S localhost:8000 -t ${dir}`,
   },
 ];
 
@@ -43,7 +43,8 @@ for (const example of EXAMPLES) {
     filter: (path) => !excluded.some((dir) => path === dir || path.startsWith(dir + sep)),
   });
   await cp(join(ROOT, "dist", PACKAGE_DIR), join(outDir, example.publicDir, base), { recursive: true });
-  console.log(`例 ${example.name} を dist/${example.name}/ に出した（${example.run} で開ける）`);
+  const servedDir = ["dist", example.name, example.publicDir].filter(Boolean).join("/");
+  console.log(`例 ${example.name} を dist/${example.name}/ に出した（${example.run(servedDir)} で開ける）`);
 }
 
 /**

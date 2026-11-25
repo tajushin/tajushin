@@ -7,9 +7,8 @@ declare(strict_types=1);
 //   tajushin.php?page=<ID>          そのページの編集画面（tajushin の mountEditor。editor.js）
 //   tajushin.php?api=load|save|asset|token   編集画面が呼ぶ API（ログインと CSRF のトークンが要る）
 //
-// 置いた後に、このファイルの名前を変えてよい（入口を見つけにくくするなど）。自分の URL はファイル名を書かずに要求
-// （SCRIPT_NAME）から求め、フォームの送り先・API の URL・Cookie のパスに使う。名前を変えたら、公開ページの「編集」の
-// リンク（index.php）だけを直す（docs/guide/tajushin-php.md の「名前を変える」）
+// 置いた後に、このファイルの名前を変えてよい（入口を見つけにくくするなど。自分を指す URL は self_url() から作る）。
+// 名前を変えたら、公開ページの「編集」のリンク（index.php）だけを直す（docs/guide/tajushin-php.md の「名前を変える」）
 //
 // 守っていること:
 // - 編集できる人は、設定（config.php）の ID とパスワードのハッシュで決める。ログインの失敗が続いたら、しばらく受け付けない
@@ -162,7 +161,7 @@ function self_url(): string
     return $_SERVER['SCRIPT_NAME'];
 }
 
-/** セッションの Cookie を送るパス（この PHP のあるフォルダ。名前を変えても、ログインはそのまま続く） */
+/** セッションの Cookie を送るパス（この PHP のあるフォルダ） */
 function cookie_path(): string
 {
     $dir = rtrim(dirname(self_url()), '/\\');

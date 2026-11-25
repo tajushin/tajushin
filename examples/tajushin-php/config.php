@@ -1,7 +1,6 @@
 <?php
 // tajushin.php の設定。公開ディレクトリ（public/）の外に置く（ブラウザから読めないように）。
-// tajushin.php は、自分のフォルダの 1 つ上にあるこのファイルを読む（置き場所を変えたら、tajushin.php の EDIT_CONFIG を直す）。
-// tajushin.php の名前を変えても、この設定は直さなくてよい
+// tajushin.php は、自分のフォルダの 1 つ上にあるこのファイルを読む（置き場所を変えたら、tajushin.php の EDIT_CONFIG を直す）
 
 return [
     // 編集できる人。ID => パスワードのハッシュ（password_hash() で作ったもの）。

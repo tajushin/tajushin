@@ -1,5 +1,5 @@
 // editor.js — 編集画面（tajushin.php?page=<ID> が読む）。tajushin.php の API を保存先にして、tajushin の編集画面を開く。
-// tajushin.php の URL は、tajushin.php が boot.api で渡す（tajushin.php の名前を変えても、ここは直さなくてよい）
+// tajushin.php の URL は、tajushin.php が boot.api で渡す
 import { basicBlockSet } from "tajushin/blocks";
 import { mountEditor } from "tajushin/editor";
 import { renderPublished } from "tajushin/renderer";
