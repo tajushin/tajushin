@@ -36,6 +36,7 @@ dist/
     package.json               サーバ（Node）や TypeScript から読むときに使う（npm install で入れる）。版と、作ったコミットも入る
     LICENSE・THIRD_PARTY_LICENSES.md
                                tajushin と、中に含めた ProseMirror などのライセンス
+    llms-full.txt              AI エージェントが読む、この版の組み込みの手引き（AI エージェントに頼むとき）
   index.html・site/・templates/ ほか
                                配布物を import map で読む、バンドラ無しのデモ。サイトには要らない（デモの使い方を参照）
   quick-start/                 クイックスタートのサンプル。配布物を /tajushin/0.1.0/ に置いた、そのまま開けるサイト
@@ -185,6 +186,19 @@ npm install <tajushin のリポジトリ>/dist/tajushin
 
 `npm run build:lib` は、配布物だけを置いたプロジェクト（`Bundler` と `NodeNext`）で、import する名前ごとに型が付くかを確かめる
 （`scripts/package-types-check.ts`）。型が付かなければ、ビルドが失敗する。
+
+## AI エージェントに頼むとき
+
+組み込みを AI エージェントに頼むときは、組み込みの手引き（`llms-full.txt`）を読ませる。始める前に決めること・
+読むページ（このドキュメントのパスと見出し）・間違えやすいところ（気を付けること）を、1 つの Markdown にまとめたもの。
+
+| 置き場所 | 中身 |
+| --- | --- |
+| 配布物の `llms-full.txt`（`/tajushin/0.1.0/llms-full.txt` など） | その配布物の版の手引き |
+| ドキュメントの `/docs/llms-full.txt` | このドキュメントと同じ版の手引き |
+| ドキュメントの `/docs/llms.txt` | 手引きとドキュメントのページへの案内（[llms.txt](https://llmstxt.org/) の形） |
+
+サイトに配布物を置いてあるなら、配布物の中の `llms-full.txt` を読ませる。ドキュメントのものは、置いた配布物より新しい版のことがある。
 
 ## コード例の読み方
 

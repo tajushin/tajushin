@@ -18,6 +18,7 @@ npm run dev      # http://localhost:5173/
 
 - `npm run check`（型の検査とテスト）が通ること
 - 振る舞いを変えたら、テストを足す。使い方が変わるなら `docs/` の該当するページも直す
+  （AI エージェントが読む組み込みの手引き `docs/public/llms-full.txt` に書いてあることなら、そこも）
 - 契約のテスト（`src/contract/`）が落ちたら、[版と互換性](docs/guide/compatibility.md)に照らして、壊す変更かを確かめる。
   保存した内容の見本（`src/contract/fixtures/tajushin-1.json`）は書き換えない
 - すべてのコミットに `Signed-off-by` を付ける（下の「DCO」）

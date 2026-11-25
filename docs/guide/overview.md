@@ -143,3 +143,5 @@ Editor とプレビューは postMessage だけでやり取りする。プレビ
 5. [編集画面](/guide/editor)（画面の構成・[操作](/guide/editing)・プレビューの読み込み方）
 
 コード例の多くは TypeScript で書いている。バンドラを使わないサイトでの読み替え方は[コード例の読み方](/guide/installation#コード例の読み方)にある。
+
+組み込みを AI エージェントに頼むときは、組み込みの手引き（`llms-full.txt`）を読ませる（[AI エージェントに頼むとき](/guide/installation#ai-エージェントに頼むとき)）。

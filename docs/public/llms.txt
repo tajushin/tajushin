@@ -1,0 +1,43 @@
+# tajushin
+
+> 既存の Web サイトに後付けするビジュアル編集のライブラリ。サイトの Renderer と CSS、既存のコンポーネントをそのまま使って、
+> ページの内容をプレビューの中で直接編集する。CMS ではなく、ページの配信・保存先・編集できる人の管理はサイトが持つ。
+
+サイトへの組み込みを頼まれた AI エージェントは、まず「組み込みの手引き」（llms-full.txt）を読む。決めることと読むページの案内、
+気を付けること（間違えやすいところ）を 1 つにまとめてある。とくに次のことを守る。
+
+- npm のレジストリにはまだ公開していない。`npm install tajushin` をしない。配布物は tajushin のリポジトリで `npm run build` して作る（`dist/tajushin/`）。
+- 配布物は版ごとのフォルダ（`/tajushin/0.1.0/`）に写し、URL にクエリを付けない。中のファイルは直さない。
+- API の正確な形は、配布物の `types/` の `.d.ts` で確かめる。無い API を推測で使わない。
+- 保存先の `save` は楽観ロック。受け取った内容は、知らないキーも含めてそのまま保存する。権限は保存の API で検査する。
+- 表示条件（期間・端末）は見た目の出し分けで、秘匿には使えない。
+
+## 手引き
+
+- [組み込みの手引き](llms-full.txt): しくみ・始める前に決めること・読むページ・気を付けること・組み込んだ後に確かめること
+
+## ドキュメント
+
+- [tajushin とは](guide/overview.html): しくみと用語
+- [インストール](guide/installation.html): 配布物の作り方・置き方・import map・TypeScript
+- [クイックスタート](guide/quick-start.html): バンドラ無しの最小の組み込み
+- [組み込みの流れ](guide/setup.html): サイトが用意するものの一覧
+- [Definition を書く](guide/definition.html): 型・props・slots・版
+- [Renderer を書く](guide/renderer.html): 描き方とエスケープ・その場の編集
+- [保存先と画像](guide/storage.html): StorageAdapter・AssetDriver・初めの内容
+- [公開ページで描く](guide/publish.html): ブラウザ・サーバ・保存するときに描く
+- [編集画面を開く](guide/open-editor.html): mountEditor・Preview Agent・プレビューの切り替え
+- [版と互換性](guide/compatibility.html): 版を上げたときに何を守るか
+- [PHP のサーバで使う（tajushin.php）](guide/tajushin-php.html): ログイン・保存の API・断片の書き出しまでそろえた例
+
+## Optional
+
+- [使いどころ](usecases/index.html): 場面ごとの例
+- [基本ブロックセット](guide/blocks.html): ブロックの一覧・CSS の変数
+- [カスタムブロック](guide/custom-blocks.html): サイトのブロック・派生のブロック
+- [表示条件](guide/conditions.html): 期間・端末での出し分け
+- [リッチテキストの形式](guide/richtext.html): 装飾・形式・権限
+- [プレビューの 4 つの方式](preview/index.html): ページ全体とテンプレート
+- [Vue の部品で描く](guide/vue.html): Vue 3 の Adapter
+- [React の部品で描く](guide/react.html): React の Adapter（experimental）
+- [Svelte の部品で描く](guide/svelte.html): Svelte 5 の Adapter（experimental）

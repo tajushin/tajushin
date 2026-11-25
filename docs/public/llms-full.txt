@@ -1,0 +1,189 @@
+# tajushin 組み込みの手引き（AI エージェント向け）
+
+> tajushin は、既存の Web サイトに後付けするビジュアル編集のライブラリ。サイトのページの一部（本文など）を、
+> ブロックを並べて作れるようにし、公開したときの見え方のまま編集できる画面を開く。CMS ではない。
+> ページの配信・保存先・編集できる人の管理は、サイトが持ったまま。
+
+この手引きの版: 0.1.0
+
+利用者のサイトに tajushin を組み込む AI エージェントのための文書。書き方はドキュメントにあるので、ここには、どのページを読むかと、
+間違えやすいところ（「気を付けること」）だけを書いた。
+
+- ドキュメントは、tajushin のリポジトリの `docs/` の Markdown（ドキュメントのサイトでは `/docs/` の下の、同じ名前の `.html`）。
+  ここでは `docs/guide/storage.md` の「画像を扱う」のように、パスと見出しで示す。
+- 版は、配布物の `package.json` の `version` と同じ。サイトに置いてある配布物と版が違えば、その配布物に入っている `llms-full.txt` を読み、
+  ドキュメントも、配布物の `package.json` の `build.commit` のコミットのものを読む。
+- API の正確な形（引数・オプション・型）は、配布物の `types/` の `.d.ts` で確かめる。ドキュメントにも `.d.ts` にも無い API を、推測で使わない。
+- 動くコードは、`examples/quick-start/`（バンドラ無しの最小の組み込み）・`examples/tajushin-php/`（PHP のサーバ）・`demo/site/`（デモのサイト）にある。
+
+## しくみ
+
+- 3 つの場所で、同じ Renderer（ブロックを HTML に描く関数の表）とサイトの CSS を使う。公開ページ（保存した内容を HTML にする）・
+  管理画面の編集画面（`mountEditor`）・編集画面の中のプレビューの iframe（Preview Agent。`startPreviewAgent`）。
+- サイトが書くのは、Definition（ブロックの型）・Renderer・Storage（保存先）と、公開ページで描く処理・編集画面を開く処理・
+  プレビューで Preview Agent を起動する処理。基本ブロックセットを使えば、Definition と Renderer はページ（ルート）の型の分だけでよい。
+- 保存する内容は、1 ページ分の Node の木を入れた `RootSnapshot`（JSON）。
+
+しくみと用語は `docs/guide/overview.md`、サイトが用意するものの一覧は `docs/guide/setup.md` にある。
+
+## 始める前に決めること
+
+利用者のサイトを読んで決める。分からなければ、利用者に確かめる。
+
+| 決めること | 選択肢と目安 | 読むページ |
+| --- | --- | --- |
+| 配布物の読み方 | バンドラが無いなら、配布物を写して import map で読む。Vue・React・Svelte の部品で描くなら、バンドラ（Vite など）でリポジトリの `src/` を読む | `docs/guide/installation.md` |
+| 公開ページで描く場所 | 試すならブラウザ。Node のサーバがあるならサーバ。PHP など Node が無いなら、編集画面で保存するとき（編集する人を信頼できるときだけ） | `docs/guide/publish.md` |
+| 保存先 | 試すだけなら localStorage。ふだんはサイトの API。PHP が動くレンタルサーバの静的なサイトなら、tajushin.php の例 | `docs/guide/storage.md`・`docs/guide/tajushin-php.md` |
+| プレビューに読み込むもの | 迷ったら、サイトのページそのもの（同じページに `?tajushin=preview` を付けたもの） | `docs/preview/index.md` |
+| 編集できる人 | サイトのログインと役割。保存の API で検査する | `docs/guide/definition.md` の「任意の HTML を出すブロック（capabilities）」 |
+| 期間・端末での出し分け | 使うなら、公開ページで描く場所によって評価の仕方が変わる | `docs/guide/conditions.md` |
+
+## 読むページ
+
+| すること | 読むページ |
+| --- | --- |
+| 配布物を作って置く・import map・CSS | `docs/guide/installation.md` |
+| 最小の組み込みを動かす | `docs/guide/quick-start.md`（コードは `examples/quick-start/`） |
+| ブロックの型を書く | `docs/guide/definition.md`（基本ブロックの一覧は `docs/guide/blocks.md`） |
+| 描き方を書く | `docs/guide/renderer.md`（リッチテキストは `docs/guide/richtext.md` の「描き方で使う」） |
+| サイトのブロック・基本ブロックの派生を作る | `docs/guide/custom-blocks.md` |
+| 保存先・画像の保存先・初めの内容 | `docs/guide/storage.md` |
+| 公開ページで描く | `docs/guide/publish.md` |
+| 編集画面を開く・Preview Agent を起動する | `docs/guide/open-editor.md`（プレビューの方式ごとのページは `docs/preview/index.md` から） |
+| 期間・端末で出し分ける | `docs/guide/conditions.md` |
+| PHP のサーバで使う | `docs/guide/tajushin-php.md`（例は `examples/tajushin-php/`） |
+| Vue・React・Svelte の部品で描く | `docs/guide/vue.md`・`docs/guide/react.md`・`docs/guide/svelte.md` |
+| tajushin の版を上げる | `docs/guide/compatibility.md` |
+
+## 気を付けること
+
+組み込む前に読む。どれも、守らなくても動いて見えるか、後から直しにくいもの。
+
+### 入れる・読み込む（`docs/guide/installation.md`）
+
+- **`npm install tajushin` をしない。** npm のレジストリにはまだ公開していない（レジストリから入るものは、この tajushin ではない）。
+  配布物は tajushin のリポジトリで `npm install`・`npm run build` をして作り、`dist/tajushin/` を使う。
+- **配布物は、版ごとのフォルダ（`/tajushin/0.1.0/`）に、構成を変えずに写す。** 同じフォルダに新しい版を上書きしない。
+  URL にクエリ（`?v=3`）を付けない。ファイルを別々のホストに分けない。どれも同じモジュールを 2 回読み込ませ、`Registry`・`SafeHtml`
+  などのクラスが二重になって、正しく動かなくなる。キャッシュ対策はフォルダの名前（版）で行う。
+- **配布物の中のファイルを直さない。** 圧縮したビルドの出力。直すなら、リポジトリで直してビルドし直す。
+- **import map は `<head>` の、どの `<script type="module">` よりも前に書く。** プレビューに URL で読み込むページ
+  （公開ページそのもの・テンプレートのページ）にも、同じものを書く。
+- **`tajushin.css` は、サイトの CSS より先に読み込む**（サイトの CSS で上書きできるように）。
+- **`file://` では動かない。** HTTP のサーバで開く。
+- **バンドラを使わないなら、相対の import に拡張子を付ける**（`./site.js`。ブラウザは補わない）。
+- **編集画面とプレビューの JS（`tajushin/editor`・`tajushin/preview`・`tajushin/richtext`）は、要るときに `import()` で読む。**
+  公開ページを見るだけの人に読み込ませない。
+
+### Definition（`docs/guide/definition.md`）
+
+- **型の名前は `"名前空間:名前"`（`"mysite:page"` など）にする。** `core:` と `tajushin:` は使わない。型の名前は保存した内容に
+  書き込まれるので、後から変えない。
+- **使う型をすべて `Registry` に登録し、同じ型の描き方を Renderer に入れる。** 描き方の無い型は、公開ページに何も出ない。
+  エラーにならないので気付きにくい（プレビューには「描き方が登録されていない型」の目印が出る）。
+- **ページ（ルート）の型は `groups: []`、ブロックの型は `groups: ["block"]` にする。** `"block"` の型がパレットに出て、基本ブロックの
+  入れ物（グリッドのマス・枠線など）の中にも置ける。
+- **props の名前に `slots`・`key`・`ref`・`class`・`style` を使わない**（`defineType` が例外を投げる）。
+- **`default` は、その props の定義に合う値にする**（合わないと `defineType` が例外を投げる）。
+- **保存した内容のある型の `version` は上げない。** 古いデータを新しい形に変える仕組み（Migration）は、まだ無い。props を足すときは、
+  既定値を「その props が無かったころと同じ描き方」になる値にする。名前や形を変えたいなら、別の型名の型を作る
+  （`docs/guide/definition.md` の「型を変えるとき（version）」）。
+- **描き方は、props の値が無い・合わないデータでも描けるようにする**（後から足した props は、古いデータに無い）。
+  `validValue(spec, value)`（`tajushin/core`）に通すと、無い値・合わない値が既定値になる。
+- **任意の HTML やスクリプトを出しうる型には、`capabilities` を書く**（`"raw-html"`・`"script"`）。プレビューがその型のあるページを
+  無害化し、`mountEditor` の `allowedCapabilities` で、編集できる人を絞れる。
+
+### Renderer（`docs/guide/renderer.md`）
+
+- **HTML は `` html`…` `` で組み立てる。** 差し込んだ値はエスケープされる。文字列をつないで HTML を作らない。`rawHtml()` で包むのは、
+  無害化した HTML と、自分で組み立てた HTML だけにする。
+- **リッチテキストは、`sanitizeText(値, 形式, ctx.mode)` に通してから `rawHtml()` で差し込む。** 形式は Definition の `format` に合わせる。
+  `ctx.mode` は省けない。サニタイザを自分で書かない。
+- **URL は `safeUrl`、画像の `src` は `safeImageUrl` に通す。** `safeImageUrl` は、編集中の仮の URL（`blob:`）も通す。
+- **その場で編集する要素には `editableProp(ctx, キー)` を付け、中身をその props の値だけにする。** 編集 UI が中身を差し替えるので、
+  ほかの要素を混ぜない。
+- **ページの型の描き方では、ブロックを並べる要素に `tajushin-slot` の class を付け、style に `commonMarginStyle(props, page)` を渡す**
+  （基本ブロックの余白が、これで効く）。
+- **カスタムブロックの描き方は `blockComponent(Definition, 描く関数)` で作る**（基本ブロックと同じ余白と区画が付く）。
+- **公開ページとプレビューで、同じ Renderer を使う。** ブロックを出す・出さないを描き方で決めない（表示条件で決める）。
+  空のブロックも、編集モード（`ctx.mode === "edit"`）では、選べるように要素を出す。
+- **Definition と Renderer のファイルは、読み込んだときに `document`・`window` を使わない。** サーバで描くときは、同じファイルを
+  サーバでも読むため。
+- **動き（開閉・タブ）は、公開ページで `enableBlocks(描く場所)`（`tajushin/blocks/client`）を 1 度呼んで付ける**（描き直しても効く）。
+  プレビューでは呼ばない（クリックはブロックの選択に使う）。
+
+### 保存（`docs/guide/storage.md`）
+
+- **`mountEditor` は、保存先にその `rootId` の内容が無いと開けない。** 先に `loadOrCreate(storage, rootId, 初めの Node を返す関数)`
+  （`tajushin/storage`）で作っておく。
+- **`save(snapshot, baseRevision)` は楽観ロック。** 保存してある版（`revision`）が `baseRevision` と違えば保存せず、
+  `{ ok: false, conflict: 保存してある RootSnapshot }` を返す。合えば（か、まだ無ければ）版を 1 つ上げて保存し、
+  `{ ok: true, revision: 新しい版 }` を返す。版を決めるのは保存先で、送られてきた `snapshot.revision` をそのまま使わない。
+  サーバでは、比べてから書くまでを、ほかの保存と重ならないようにする（ファイルのロック・トランザクション）。
+- **保存できなかったら（通信の失敗・ログイン切れ・権限が無い）reject する。** `{ ok: false }` は、版がぶつかったときだけに使う。
+- **受け取った `RootSnapshot` は、知らないキーも含めてそのまま保存し、`load` でそのまま返す。** 中身を作り直したり、知らないキーを
+  落としたりしない（`docs/guide/compatibility.md` の「保存した内容」）。無ければ `null` を返す。
+- **権限は、保存の API（サーバ）で検査する。** 編集画面で隠すのは見た目だけ。ページの ID も検査する（ファイルに保存するなら、
+  パスに使えない文字を断る）。
+- **`mountEditor` の `allowedCapabilities` を省くと、すべての型と装飾を許す。** 編集する人の役割で分けるなら渡し、サーバでも
+  `checkTextCapabilities`（`tajushin/renderer`）で同じ権限を検査する（`docs/guide/richtext.md` の「権限と、公開でだけ出す属性」）。
+- **画像の保存先（`AssetDriver`）の `put` は、置けなければ reject する**（そのときは、ページの内容も保存されない）。SVG はスクリプトを
+  持てるので、既定では受けない。受けるなら、配信の側で守る。
+
+### 公開ページ（`docs/guide/publish.md`・`docs/guide/conditions.md`）
+
+- **`renderPublished` は Promise を返す。** `await` する。
+- **表示条件の文脈の `now` は、時差つきの日時にする**（`new Date().toISOString()` など。形が違えば例外を投げる）。端末の名前
+  （`"pc"`・`"sp"` など）はサイトが決め、編集画面の `devices` と揃える。
+- **表示条件は、秘匿には使わない。** 描き方によっては、条件を満たさないブロックも HTML に残る（`<template>` に入る）。
+  公開前に見せてはいけないもの（解禁前の告知・価格など）は、その時刻まで HTML に入れない。
+- **文脈を渡さずに描いた HTML（保存するときに描いたもの・端末を渡さずにサーバで描いたもの）には、公開ページで `applyConditions`
+  （`tajushin/client`）を呼ぶ。** 呼ばないと、条件のあるブロックはどれも出ない。中身を描き直したら、もう一度呼ぶ。
+- **保存するときに描いた HTML・キャッシュした HTML は、期間の始まり・終わりを過ぎても変わらない。** 描き直す時刻は
+  `nextConditionChange`（`tajushin/core`）で求める。描き直しを予約する仕組みは、サイトで用意する。
+- **保存するときに描いた HTML は、検査されずにそのまま公開される。** 保存の API を呼べる人を信頼できるときだけ使う。Renderer や
+  Definition を直しても、ページを保存し直すまで古い HTML のまま。
+
+### 編集画面とプレビュー（`docs/guide/open-editor.md`・`docs/preview/index.md`）
+
+- **プレビューとして開かれたページでは、公開ページの描画をしない。** Preview Agent の描画とぶつかる。`?tajushin=preview` などで分け、
+  Preview Agent だけを起動する。編集のボタンなど、プレビューで要らないものは外す（`docs/preview/page.md` の「気をつけること」）。
+- **`startPreviewAgent` は、プレビューの iframe の中でだけ呼ぶ**（外で呼ぶと例外を投げる）。
+- **編集画面とプレビューは、同じ版の配布物を読む。** 版が違うと、編集画面は知らせを出し、プレビューを描かない。
+- **プレビューを管理画面と別のオリジンにするなら、`mountEditor` の `preview.origin` と `startPreviewAgent` の `parentOrigin` を合わせる。**
+  HTML の文字列で渡すテンプレートは、常に管理画面と同じオリジンで、相対 URL は管理画面のページが基準になる（絶対パスで書く）。
+- **TypeScript で `mountEditor` の設定を包む関数を書くなら、`MountEditorOptions` を `Omit` しない。** `MountEditorBaseOptions` と
+  `MountEditorPreviews` を組み合わせる（`docs/guide/open-editor.md` の「Editor を開く」）。
+- **保存したら、公開ページを描き直す。** `onClose({ saved })` の `saved` が `true` なら描き直す。
+
+### tajushin.php（`docs/guide/tajushin-php.md`）
+
+- **`config.php` と `data/` は、公開ディレクトリの外に置く。** `.htaccess` で読ませないようにするのは、Apache のサーバでだけ守れる
+  （nginx・`php -S` では読めてしまう）。
+- **送られてきた HTML は検査せず、編集する人の役割も分けない。** 下書き・承認・版の履歴も無い（保存するとすぐ公開される）。
+  編集する人を信頼できる、小さな現場にだけ使う（`docs/guide/tajushin-php.md` の「守っていないこと」）。
+- **書き出した断片は `readfile` で出す。** `include` は、中の `<?php` を PHP として動かしてしまう。
+- **`tajushin.php` の名前は、置いた後に変えてよい。** 直すのは、公開ページの「編集」のリンクだけ。名前を変えても、パスワード・
+  HTTPS の代わりにはならない。
+
+### Vue・React・Svelte の部品（`docs/guide/vue.md`・`docs/guide/react.md`・`docs/guide/svelte.md`）
+
+- **`tajushin/vue`・`tajushin/react`・`tajushin/svelte` は配布物に入っていない。** バンドラでリポジトリの `src/` を読む。
+  React と Svelte は experimental（API が変わることがある）で、React は 19.3 以上が要る。
+- **余白を付けるには、Vue は部品の一番外の要素を 1 つにし、React と Svelte は一番外の要素に `tj.block` を付ける。**
+- **プレビューの描く場所の中身は Preview Agent が持つ。** サイトのアプリからは、その要素の中を描かない。
+- **公開ページでは、`resolve`（`tajushin/core`）で表示条件を評価した木を `Content` に渡す。** 評価しなかった条件のブロックは描かれない。
+- **Svelte の `renderToString` はサーバでだけ動き、`capabilities` に `raw-html`・`script` のある型は Svelte の部品に割り当てられない。**
+
+## 組み込んだ後に確かめること
+
+1. HTTP のサーバで開き、ブラウザのコンソールにエラーが無い。tajushin の JS が、1 つのファイルにつき 1 回だけ読まれている
+   （ネットワークで、同じファイルを URL を変えて 2 回読んでいない）。
+2. 公開ページに内容が描かれ、ディスクロージャーの開閉・タブの切り替えが動く。
+3. 「編集」で編集画面が開き、プレビューがサイトの見た目（サイトの CSS）で描かれる。
+4. ブロックを足し、文字をその場で直して保存する。閉じると公開ページが描き直され、再読み込みしても残っている。
+5. 2 つのタブで同じページを開き、片方で保存してから、もう片方で保存すると断られる（楽観ロック）。
+6. 表示条件を使うなら、期間の外のブロックが公開ページに出ない。
+7. ログインしていない状態や、権限の無い人では、保存の API が断る。
+8. TypeScript のサイトなら、型の検査が通る。

@@ -18,6 +18,7 @@ import { CSS_FILES, PACKAGE_DIR, PACKAGE_FILES, ROOT, type PackageFile } from ".
 // - package.json の exports は import map と同じ名前にする。Node は import map を読まないので、サーバで描く
 //   （SSR）ときは npm install dist/tajushin でこれを入れ、ブラウザと同じ名前で読む
 // - LICENSE と、中に含めたパッケージのライセンスを置く（MIT は写しに表示を含めることを求める）
+// - AI エージェントが読む組み込みの手引き（docs/public/llms-full.txt）を置く。写した先でも、配布物と同じ版の手引きを読める
 // - 型（.d.ts）を types/ に置き、package.json の exports の types から import する名前ごとに指す（tsconfig.types.json）
 // - 版（ルートの package.json の version）と、作ったコミットを入れる（package.json の version・build と、各ファイルの先頭のコメント）。
 //   写した配布物がどの版・どのコミットのものかを、写した先で分かるようにする
@@ -303,6 +304,7 @@ await declarations;
 await addTypeExtensions();
 await writeFile(join(outDir, "package.json"), packageJson());
 await copyFile(join(ROOT, "LICENSE"), join(outDir, "LICENSE"));
+await copyFile(join(ROOT, "docs", "public", "llms-full.txt"), join(outDir, "llms-full.txt"));
 await writeFile(join(outDir, "THIRD_PARTY_LICENSES.md"), thirdPartyLicenses(built));
 await checkTypes();
 
