@@ -19,8 +19,9 @@ const apiNames = [...guide.matchAll(/`(\w+)(?:\([^`]*\))?`\s*（`(tajushin\/[\w/
 /** 示したリポジトリのパスと、添えた見出し（`docs/guide/storage.md` の「画像を扱う」） */
 const pointers = [...guide.matchAll(/`((?:docs|examples|src|demo|scripts)\/[^`\s]*)`(?:\s*の「([^」]+)」)?/g)].map((m) => ({ path: m[1]!, heading: m[2] }));
 
-/** Markdown の見出しの文字（末尾の {#id} を除く） */
-const headingsOf = (markdown: string): string[] => [...markdown.matchAll(/^#{1,6} (.+?)(?: \{#[^}]+\})?$/gm)].map((m) => m[1]!);
+/** Markdown の見出しの文字（末尾の {#id} を除く）。コード例の中の # の行（シェルのコメントなど）は見出しにしない */
+const headingsOf = (markdown: string): string[] =>
+  [...markdown.replace(/^(`{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, "").matchAll(/^#{1,6} (.+?)(?: \{#[^}]+\})?$/gm)].map((m) => m[1]!);
 
 describe("AI エージェント向けの文書（docs/public/llms.txt・llms-full.txt）", () => {
   it("手引きの版が今の版と同じ（版を上げたら、手引きを読み直して直す）", () => {

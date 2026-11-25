@@ -84,7 +84,8 @@
   エラーにならないので気付きにくい（プレビューには「描き方が登録されていない型」の目印が出る）。
 - **ページ（ルート）の型は `groups: []`、ブロックの型は `groups: ["block"]` にする。** `"block"` の型がパレットに出て、基本ブロックの
   入れ物（グリッドのマス・枠線など）の中にも置ける。
-- **props の名前に `slots`・`key`・`ref`・`class`・`style` を使わない**（`defineType` が例外を投げる）。
+- **props の名前に `slots`・`key`・`ref`・`class`・`style` を使わない**（`ref_for`・`ref_key`・`onVnode` で始まる名前も。
+  `defineType` が例外を投げる）。
 - **`default` は、その props の定義に合う値にする**（合わないと `defineType` が例外を投げる）。
 - **保存した内容のある型の `version` は上げない。** 古いデータを新しい形に変える仕組み（Migration）は、まだ無い。props を足すときは、
   既定値を「その props が無かったころと同じ描き方」になる値にする。名前や形を変えたいなら、別の型名の型を作る
@@ -98,8 +99,9 @@
 
 - **HTML は `` html`…` `` で組み立てる。** 差し込んだ値はエスケープされる。文字列をつないで HTML を作らない。`rawHtml()` で包むのは、
   無害化した HTML と、自分で組み立てた HTML だけにする。
-- **リッチテキストは、`sanitizeText(値, 形式, ctx.mode)` に通してから `rawHtml()` で差し込む。** 形式は Definition の `format` に合わせる。
-  `ctx.mode` は省けない。サニタイザを自分で書かない。
+- **リッチテキストは、`sanitizeText(値, 形式, ctx.mode)`（`tajushin/renderer`）に通してから `rawHtml()` で差し込む。** 形式は文字列では
+  なく、`HTML_BLOCK_FORMAT`（`tajushin/renderer`）などのオブジェクトで渡す（Definition の `format` が `"html-block"` なら
+  `HTML_BLOCK_FORMAT`）。`ctx.mode` は省けない。サニタイザを自分で書かない。
 - **URL は `safeUrl`、画像の `src` は `safeImageUrl` に通す。** `safeImageUrl` は、編集中の仮の URL（`blob:`）も通す。
 - **その場で編集する要素には `editableProp(ctx, キー)` を付け、中身をその props の値だけにする。** 編集 UI が中身を差し替えるので、
   ほかの要素を混ぜない。
