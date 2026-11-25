@@ -118,7 +118,9 @@ function send_security_headers(): void
     // 編集画面を、ほかのサイトの iframe に入れさせない（クリックジャッキング）
     header('X-Frame-Options: DENY');
     header("Content-Security-Policy: frame-ancestors 'none'");
-    header('Referrer-Policy: same-origin');
+    // ほかのページ（プレビューに読み込む公開ページなど）には、この PHP の URL を渡さず origin だけを渡す（名前を変えた入口を、
+    // 公開ページのアクセス解析などに残さない）。no-referrer にはしない（POST の Origin が null になり、check_request_origin が断る）
+    header('Referrer-Policy: strict-origin');
     header('Cache-Control: no-store');
 }
 
@@ -129,7 +131,7 @@ function start_session(array $config): void
     session_name('tajushin_edit');
     session_set_cookie_params([
         'lifetime' => 0,
-        'path' => cookie_path(),
+        'path' => self_dir(), // この PHP のあるフォルダ
         'secure' => is_https(),
         'httponly' => true,
         'samesite' => 'Strict',
@@ -158,14 +160,14 @@ function is_https(): bool
  */
 function self_url(): string
 {
-    return $_SERVER['SCRIPT_NAME'];
+    // SCRIPT_NAME はデコードした名前なので、区切りごとにエンコードし直す（名前の # ? % を、URL の記号として読ませない）
+    return implode('/', array_map('rawurlencode', explode('/', $_SERVER['SCRIPT_NAME'])));
 }
 
-/** セッションの Cookie を送るパス（この PHP のあるフォルダ） */
-function cookie_path(): string
+/** この PHP のあるフォルダの URL のパス（"/" で終わる）。同じフォルダの editor.js と、セッションの Cookie のパスに使う */
+function self_dir(): string
 {
-    $dir = rtrim(dirname(self_url()), '/\\');
-    return $dir . '/';
+    return rtrim(dirname(self_url()), '/\\') . '/';
 }
 
 function current_user(): ?string
@@ -593,6 +595,8 @@ function editor_page(array $config, array $page): never
     $json = json_encode($boot, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     $head = (string)file_get_contents(__DIR__ . '/tajushin-head.html');
     $title = h($page['label']);
+    // 相対の URL にしない（/tajushin.php/?page=… のように開かれると、/tajushin.php/editor.js を読みにいく）
+    $editorJs = h(self_dir() . 'editor.js');
     echo <<<HTML
     <!doctype html>
     <html lang="ja">
@@ -602,7 +606,7 @@ function editor_page(array $config, array $page): never
         <title>編集: {$title}</title>
         {$head}
         <script type="application/json" id="tajushin-edit">{$json}</script>
-        <script type="module" src="editor.js"></script>
+        <script type="module" src="{$editorJs}"></script>
       </head>
       <body>
         <div id="editor"></div>

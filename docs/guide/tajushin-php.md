@@ -77,6 +77,18 @@ Require all denied
   開いていた編集画面は、新しい名前で開き直す（古い名前の URL に保存しにいくため）。
 - 名前を変えても、見つけにくくなるだけで、守りの代わりにはならない。パスワード・ログインの失敗の上限・HTTPS は、そのまま要る。
 
+::: warning 入口の URL をほかに漏らさない
+名前を変えた入口は、URL を知っている人にしか見つからない。次のところから漏れないようにする。
+
+- **編集画面のページに、アクセス解析のタグを入れない。** `tajushin-head.html` は公開ページと編集画面（`tajushin.php` が出す
+  ページ）の両方が読むので、アクセス解析のタグはそこに書かず、公開ページ（`index.php` など）に書く。編集画面に入れると、
+  入口の URL がそのまま記録される。
+- **ほかのページに、入口の URL を渡さない。** `tajushin.php` は `Referrer-Policy: strict-origin` を送るので、編集画面から読み込む
+  プレビュー（公開ページ）の `document.referrer` には、サイトの origin（`https://example.com/`）だけが入り、公開ページの
+  アクセス解析にも入口は残らない。`tajushin.php` を直すときも、URL を渡す設定（`same-origin` など）にしない。
+  `no-referrer` にもしない（ログインと保存の要求の `Origin` が `null` になり、`tajushin.php` がほかのサイトからの要求として断る）。
+:::
+
 ## 編集する人を足す
 
 `config.php` の `users` に、ID とパスワードのハッシュを書く。1 人もいないうちに `tajushin.php` を開くと、ID とパスワードから
@@ -149,7 +161,8 @@ Require all denied
   `-` に、画像の公開パスは英数字と `.` `_` `-` の名前（`.` で始めない）と画像の拡張子に限る。
 - **画像。** 中身の先頭のバイトで種類（PNG・JPEG・GIF・WebP・AVIF）を確かめ、拡張子と合わなければ断る。SVG は受け付けない。
   すでに別の画像がある公開パスには置かない（上書きしない）。自動で決めた公開パスは、中身のハッシュと合うものだけを受け付ける。
-- **編集画面。** ほかのサイトの iframe に入れさせない（`X-Frame-Options`・`frame-ancestors`）。
+- **編集画面。** ほかのサイトの iframe に入れさせない（`X-Frame-Options`・`frame-ancestors`）。ほかのページには、編集画面の
+  URL を渡さず origin だけを渡す（`Referrer-Policy: strict-origin`。[名前を変える](#名前を変える)）。
 
 ## 守っていないこと
 

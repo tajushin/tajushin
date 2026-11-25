@@ -166,6 +166,9 @@
 - **書き出した断片は `readfile` で出す。** `include` は、中の `<?php` を PHP として動かしてしまう。
 - **`tajushin.php` の名前は、置いた後に変えてよい。** 直すのは、公開ページの「編集」のリンクだけ。名前を変えても、パスワード・
   HTTPS の代わりにはならない。
+- **編集画面のページに、アクセス解析のタグを入れない。** `tajushin-head.html` は公開ページと編集画面の両方が読むので、タグは公開ページに
+  書く。`tajushin.php` の `Referrer-Policy: strict-origin` は、URL を渡す設定にも `no-referrer` にもしない
+  （`docs/guide/tajushin-php.md` の「名前を変える」）。
 
 ### Vue・React・Svelte の部品（`docs/guide/vue.md`・`docs/guide/react.md`・`docs/guide/svelte.md`）
 
