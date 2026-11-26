@@ -35,7 +35,9 @@
 | 配布物の読み方 | バンドラが無いなら、配布物を写して import map で読む。Vue・React・Svelte の部品で描くなら、バンドラ（Vite など）でリポジトリの `src/` を読む | `docs/guide/installation.md` |
 | 公開ページで描く場所 | 試すならブラウザ。Node のサーバがあるならサーバ。PHP など Node が無いなら、編集画面で保存するとき（編集する人を信頼できるときだけ） | `docs/guide/publish.md` |
 | 保存先 | 試すだけなら localStorage。ふだんはサイトの API。PHP が動くレンタルサーバの静的なサイトなら、tajushin.php の例 | `docs/guide/storage.md`・`docs/guide/tajushin-php.md` |
+| 保存のしかた | 本文だけを保存して公開ページに出すなら、保存（既定）。本文とページの設定（URL・メタ情報など）を管理画面の保存でまとめて送るなら、反映（`saveMode: "apply"` と `createMemoryStorageAdapter`） | `docs/guide/open-editor.md` の「保存の使い方と文言」・`docs/guide/storage.md` の「保存先を呼び出し元のフォームにする」 |
 | プレビューに読み込むもの | 迷ったら、サイトのページそのもの（同じページに `?tajushin=preview` を付けたもの） | `docs/preview/index.md` |
+| 管理画面にプレビューを常に出すか | Editor を開く前から本文の見え方を見せるなら、見るだけのプレビュー（`mountPreview`）。Editor と同じプレビューのページを使う | `docs/guide/open-editor.md` の「見るだけのプレビュー」 |
 | 編集できる人 | サイトのログインと役割。保存の API で検査する | `docs/guide/definition.md` の「任意の HTML を出すブロック（capabilities）」 |
 | 期間・端末での出し分け | 使うなら、公開ページで描く場所によって評価の仕方が変わる | `docs/guide/conditions.md` |
 
