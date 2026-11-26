@@ -235,7 +235,7 @@ export async function startPreview(container?: HTMLElement): Promise<void> {
 | `parentOrigin` | Editor（管理画面）のオリジン。既定は同じオリジン |
 | `editors` | その場で編集する UI。後から `agent.addEditor()` で足してもよい |
 | `moveAnimation` | ↑↓ で並べ替えたときにブロックを滑らせて見せるか。`"auto"`（既定）は OS の「アニメーションを減らす」設定（`prefers-reduced-motion`）がオンなら動かさない。`"always"` は常に動かし、`"off"` は動かさない |
-| `onViewStart` | [見るだけのプレビュー](#見るだけのプレビュー)（`mountPreview`）として描き始める前に 1 度呼ぶ（引数は描く場所）。公開ページと同じ動き（`enableBlocks`）を付けるのに使う。Editor に開かれたときは呼ばない |
+| `onViewStart` | [見るだけのプレビュー](#見るだけのプレビュー)（`mountPreview`）として描き始める前に 1 度呼ぶ（引数は描く場所）。公開ページと同じ動き（`enableBlocks`）を付けるのに使う。片付ける関数を返せば、`destroy()` で呼ぶ。例外を投げても描画は続ける。Editor に開かれたときは呼ばない |
 | `csp` | プレビューの文書に入れる Content-Security-Policy（`"script-src 'self'; object-src 'none'; base-uri 'none'"` など）。最初に描く前に `<head>` に meta で入れる。描いた HTML の `on*` 属性などを止める、[無害化](/guide/definition#capabilities)から漏れたものへの備え。入れた後はページのほかのスクリプト（インラインのものなど）にも効き、外せない。`frame-ancestors` など meta では効かない指示は、ページの応答のヘッダーで送る |
 
 `createRichTextEditors()` は、`html-block`・`html-inline`・`html-list`・`html-dl`・装飾の無い文字（`string` の `inline: true`）の
@@ -277,8 +277,8 @@ document.querySelector("#show-sp")!.addEventListener("click", () => preview.sele
 
 | 返すものの関数 | 内容 |
 | --- | --- |
-| `show(snapshot)` | 描く。何度呼んでもよく、最後に渡したものを描く。読み込み中なら、読み込めたときに描く |
-| `select(name)` | 見せるプレビューを切り替える（`previews` の `name`）。2 度目からは読み込み直さない |
+| `show(snapshot)` | 描く。何度呼んでもよく、呼ぶたびに最後に渡したものを描き直す。読み込み中なら、読み込めたときに描く。読み込みに失敗していたら、読み込み直す |
+| `select(name)` | 見せるプレビューを切り替える（`previews` の `name`）。2 度目からは読み込み直さない（読み込みに失敗していたら、読み込み直す） |
 | `setZoom(zoom)` | 見せているプレビューの倍率を変える |
 | `destroy()` | 片付ける |
 

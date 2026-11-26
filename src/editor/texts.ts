@@ -79,7 +79,8 @@ export function editorTexts(saveMode: SaveMode | undefined, texts: Partial<Edito
   if (typeof texts !== "object" || texts === null) throw new Error("texts には、文言のオブジェクトを渡してください");
   const result: EditorTexts = { ...base };
   for (const [key, value] of Object.entries(texts)) {
-    if (!(key in base)) {
+    // in ではなく自分のキーで見る（toString など、Object のプロパティの名前をすり抜けさせない）
+    if (!Object.hasOwn(base, key)) {
       console.warn(`[tajushin] texts の ${key} は、知らない文言です（無視します）`);
       continue;
     }

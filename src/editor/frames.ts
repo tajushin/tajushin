@@ -110,7 +110,7 @@ export function createPreviewFrames<F extends PreviewFrame>(frames: readonly F[]
     frame.iframe = iframe;
     frame.origin = source.origin;
     frameBox.append(box);
-    applyZoom(frame);
+    applyZoom(frame, availableWidth());
     sendView(frame);
     showActive();
   }
@@ -141,8 +141,17 @@ export function createPreviewFrames<F extends PreviewFrame>(frames: readonly F[]
    * 枠に倍率を掛ける（幅に合わせるなら、今の枠の幅から求め直す）。書き込むだけで、配置は読まない
    * （いくつもの枠に掛けるときに、読み書きを交互にしてレイアウトの計算を重ねないように。見え方は後で sendView で送る）
    */
-  function applyZoom(frame: F, zoomChanged = false): void {
-    const scale = zoomScale(frame.zoom, frame.entry.width, frameBox.clientWidth);
+  /**
+   * 枠の幅（CSS の px）。幅に合わせるときに使う。整数に丸めた clientWidth では、切り上がって 1px 未満はみ出すことがあるので、
+   * 丸める前の幅を読む（zoomScale が切り捨てる）
+   */
+  function availableWidth(): number {
+    return frameBox.getBoundingClientRect().width;
+  }
+
+  /** available は枠の幅（availableWidth）。いくつもの枠に掛けるときは、1 度測って渡す */
+  function applyZoom(frame: F, available: number, zoomChanged = false): void {
+    const scale = zoomScale(frame.zoom, frame.entry.width, available);
     const changed = scale !== frame.scale || frame.box?.style.getPropertyValue("--scale") !== String(scale);
     if (changed) {
       frame.scale = scale;
@@ -174,7 +183,8 @@ export function createPreviewFrames<F extends PreviewFrame>(frames: readonly F[]
   // 枠の幅が変わったら（画面の大きさ・ドロワー）、幅に合わせているプレビューの倍率を求め直す。
   // 隠している枠の大きさも、枠の横のスクロールに効くので、どの枠にも掛ける
   const resizeObserver = new ResizeObserver(() => {
-    for (const frame of frames) applyZoom(frame);
+    const available = availableWidth();
+    for (const frame of frames) applyZoom(frame, available);
     sendView(active);
   });
   resizeObserver.observe(frameBox);
@@ -229,7 +239,7 @@ export function createPreviewFrames<F extends PreviewFrame>(frames: readonly F[]
     setZoom(frame, zoom) {
       frame.zoom = zoom;
       // 幅に合わせるかを切り替えても、掛ける倍率は変わらないことがある（幅の無いプレビュー）ので、いつも知らせる
-      applyZoom(frame, true);
+      applyZoom(frame, availableWidth(), true);
       sendView(frame);
     },
     destroy() {

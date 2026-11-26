@@ -49,7 +49,7 @@ export function mountPreview(options: MountPreviewOptions): PreviewHandle {
   const { registry } = options;
   const zoom = options.zoom ?? "fit";
   checkZoom(zoom);
-  const frames: ViewFrame[] = previewEntries(options, []).map((entry) => ({ ...newPreviewFrame(entry, zoom), shown: null }));
+  const frames: ViewFrame[] = previewEntries(options, [], "mountPreview").map((entry) => ({ ...newPreviewFrame(entry, zoom), shown: null }));
   /** 危ない出力を宣言した型。プレビューは、これらを描いた HTML を無害化してから入れる（Editor のプレビューと同じ） */
   const inertTypes = inertTypesOf(registry);
 
@@ -124,8 +124,14 @@ export function mountPreview(options: MountPreviewOptions): PreviewHandle {
 
   function activate(frame: ViewFrame): void {
     previews.activate(frame);
-    if (frame.iframe) scheduleShow();
-    else previews.load(frame).catch(report); // 読み込めば ready が来て、描かせる
+    ensureLoaded(frame);
+    scheduleShow(); // 読み込み中なら、ready が来てから描かせる
+  }
+
+  /** まだ読み込んでおらず、読み込み中でもなければ読み込む（前の読み込みに失敗していたら、やり直す） */
+  function ensureLoaded(frame: ViewFrame): void {
+    if (destroyed || frame.iframe || frame.loading) return;
+    previews.load(frame).catch(report); // 読み込めば ready が来て、描かせる
   }
 
   activate(frames[0]!);
@@ -133,12 +139,17 @@ export function mountPreview(options: MountPreviewOptions): PreviewHandle {
   return {
     show(next) {
       snapshot = next;
+      // 呼ばれたら描き直す（同じオブジェクトの中身を書き換えて渡されることもある）。隠しているプレビューも、見せるときに描き直す
+      for (const frame of frames) frame.shown = null;
+      ensureLoaded(previews.active);
       scheduleShow();
     },
     select(name) {
       const frame = frames.find((f) => f.entry.name === name);
       if (!frame) throw new Error(`プレビューがありません: ${name}`);
-      if (frame !== previews.active && !destroyed) activate(frame);
+      if (destroyed) return;
+      if (frame !== previews.active) activate(frame);
+      else ensureLoaded(frame);
     },
     setZoom(next) {
       checkZoom(next);

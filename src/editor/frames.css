@@ -45,6 +45,11 @@
   width: var(--frame-width);
 }
 
+/*
+ * 隠している枠は、枠の幅を超えて広げない（倍率を掛けた広いプレビューを隠したまま、枠の横のスクロールに効かないように）。
+ * 幅を決めたプレビューの iframe は自分の幅で描くので、隠している間に枠を狭めても中のページの並びは変わらない
+ */
 .frames .frame[data-hidden] {
   visibility: hidden;
+  max-width: 100%;
 }

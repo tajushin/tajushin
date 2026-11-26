@@ -1,3 +1,4 @@
+import { enableBlocks } from "tajushin/blocks/client";
 import { renderer } from "./renderer";
 
 // プレビュー iframe の中で Preview Agent を起動する。サイトのページ（?tajushin=preview）からも、
@@ -13,8 +14,8 @@ export async function startPreview(container?: HTMLElement): Promise<void> {
     renderer,
     // 並べ替えは、OS でアニメーションを減らす設定にしていても動かして見せる（既定の "auto" はその設定に従う）
     moveAnimation: "always",
-    // 見るだけのプレビュー（mountPreview）として開かれたら、公開ページと同じ動き（開閉・タブ）を付ける
-    onViewStart: (root) => void import("tajushin/blocks/client").then(({ enableBlocks }) => enableBlocks(root)),
+    // 見るだけのプレビュー（mountPreview）として開かれたら、公開ページと同じ動き（開閉・タブ）を付ける（返した関数で片付く）
+    onViewStart: (root) => enableBlocks(root),
   });
   for (const editor of (await richtext).createRichTextEditors()) agent.addEditor(editor);
   // renderer.ts を保存したら、編集中の内容を保ったまま描き直す

@@ -75,9 +75,10 @@ export interface MemoryStorageOptions {
   initial?: RootSnapshot | null;
   /**
    * 保存（mountEditor の saveMode: "apply" では反映）できたら、保存した内容で呼ぶ。管理画面は、受け取った RootSnapshot を
-   * フォームの値にし、管理画面の保存でそのまま送る。例外を投げたら、保存できなかったことになる（Editor は理由を知らせる）
+   * フォームの値にし、管理画面の保存でそのまま送る。例外を投げたら（Promise を返して reject したら）、保存できなかったことになる
+   * （Editor は理由を知らせる）
    */
-  onSave?: (snapshot: RootSnapshot) => void;
+  onSave?: (snapshot: RootSnapshot) => void | Promise<void>;
 }
 
 /**
@@ -100,7 +101,7 @@ export function createMemoryStorageAdapter(options: MemoryStorageOptions = {}): 
       const revision = (current?.revision ?? 0) + 1;
       const saved: RootSnapshot = { ...cloneJson(snapshot), revision };
       // 呼び出し元が受け取れなければ（例外を投げたら）、保存しなかったことにする
-      options.onSave?.(cloneJson(saved));
+      await options.onSave?.(cloneJson(saved));
       items.set(snapshot.id, saved);
       return { ok: true, revision };
     },

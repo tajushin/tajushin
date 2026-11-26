@@ -313,20 +313,6 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       previewSwitch.append(button);
     }
   }
-  /** プレビューの iframe（読み込み・版の検査・倍率の枠・見え方。frames.ts） */
-  const previews = createPreviewFrames(frames, {
-    frameBox,
-    stage,
-    page,
-    hostName: "編集画面",
-    onMessage: onPreviewMessage,
-    onMismatch: () => updateToolbar(),
-    onZoom: (frame) => {
-      if (frame === previews.active) updateZoom();
-    },
-  });
-  void previews.load(frames[0]!, firstSource);
-  updateFrames();
 
   for (const set of paletteSets()) {
     const list = h("div", { class: "palette-blocks" });
@@ -407,6 +393,24 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   screen.showModal();
   screen.tabIndex = -1;
   screen.focus();
+
+  /**
+   * プレビューの iframe（読み込み・版の検査・倍率の枠・見え方。frames.ts）。メッセージなどの listener を付けるので、
+   * 編集画面を開けてから作る（開けずに例外を投げたときに、listener を残さない）
+   */
+  const previews = createPreviewFrames(frames, {
+    frameBox,
+    stage,
+    page,
+    hostName: "編集画面",
+    onMessage: onPreviewMessage,
+    onMismatch: () => updateToolbar(),
+    onZoom: (frame) => {
+      if (frame === previews.active) updateZoom();
+    },
+  });
+  void previews.load(frames[0]!, firstSource);
+  updateFrames();
 
   // 編集中は下のページをスクロールさせない
   const previousOverflow = document.documentElement.style.overflow;
@@ -1767,6 +1771,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const drawerQueries = [matchMedia("(max-width: 960px)"), matchMedia("(max-width: 640px)")];
   const closeDrawer = (): void => setDrawer(null, false);
   for (const query of drawerQueries) query.addEventListener("change", closeDrawer);
+  // 640px 以下では倍率の操作を出さない（editor.css）ので、狭くなったら幅に合わせる（戻せない倍率のまま残さない）
+  const narrowQuery = drawerQueries[1]!;
+  const fitWhenNarrow = (): void => {
+    if (!narrowQuery.matches) return;
+    for (const frame of frames) if (frame.zoom !== "fit") previews.setZoom(frame, "fit");
+  };
+  narrowQuery.addEventListener("change", fitWhenNarrow);
   screen.addEventListener("cancel", (e) => {
     e.preventDefault();
     requestClose();
@@ -1795,6 +1806,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     removeEventListener("beforeunload", onBeforeUnload);
     previews.destroy();
     for (const query of drawerQueries) query.removeEventListener("change", closeDrawer);
+    narrowQuery.removeEventListener("change", fitWhenNarrow);
     document.documentElement.style.overflow = previousOverflow;
     screen.close();
     host.remove();

@@ -70,9 +70,10 @@ export interface PreviewAgentOptions {
   /**
    * 見るだけのプレビュー（tajushin/editor の mountPreview）として描き始める前に、1 度呼ぶ（CORE_DESIGN.md 10.8）。
    * 見るだけのプレビューは公開モードで描くので、ここで公開ページと同じ動き（tajushin/blocks/client の enableBlocks(container)）を付ける。
+   * 片付ける関数を返せば（enableBlocks の戻り値など）、destroy() で呼ぶ。例外を投げても描画は続け、親にエラーとして知らせる。
    * Editor のプレビューとして開かれたときは呼ばない
    */
-  onViewStart?: (container: HTMLElement) => void;
+  onViewStart?: (container: HTMLElement) => void | (() => void);
 }
 
 export interface PreviewAgent {
@@ -156,6 +157,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
    * "edit" は Editor のプレビュー（render）、"view" は見るだけのプレビュー（show）
    */
   let role: "edit" | "view" | null = null;
+  /** onViewStart が返した、片付ける関数 */
+  let offViewStart: (() => void) | undefined;
   /** 親が見せているプレビューの文脈。Renderer に RenderContext.context で渡す */
   let context: ConditionContext | undefined;
   /** 畳むブロック（キー → 名札と、満たさなかった条件）。Renderer に RenderContext.collapsed で渡す */
@@ -830,7 +833,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     const target = e.target;
     // 見るだけのプレビューでは、クリックはサイトのまま（タブ・ディスクロージャーが動く）。iframe がほかのページへ移らないよう、リンクの遷移だけ止める
     if (role === "view") {
-      if (target instanceof Element && target.closest("a, area")) e.preventDefault();
+      // Shadow DOM の中のリンク（Web Component）は、target が影の外の要素になるので、イベントの経路で探す
+      if (e.composedPath().some((node) => node instanceof Element && node.matches("a[href], area[href]"))) e.preventDefault();
       return;
     }
     if (editing && target instanceof Node && editing.element.contains(target)) {
@@ -934,7 +938,13 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         if (role === "edit") break;
         if (role === null) {
           role = "view";
-          options.onViewStart?.(container);
+          // サイトの処理が失敗しても、描画は続ける（動き（開閉・タブ）が付かないだけにする）
+          try {
+            const off = options.onViewStart?.(container);
+            if (typeof off === "function") offViewStart = off;
+          } catch (err) {
+            reportError(err);
+          }
         }
         acceptTree(message, message.tree);
         requestRender();
@@ -1044,6 +1054,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     },
     destroy() {
       destroyed = true;
+      offViewStart?.();
       abandonRender();
       for (const url of assetUrls.values()) URL.revokeObjectURL(url);
       cancelAnimationFrame(followFrame);

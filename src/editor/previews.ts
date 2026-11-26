@@ -36,15 +36,17 @@ export interface PreviewEntry {
 
 /**
  * preview・previews を検査し、プレビューの並びにする。正しくなければ例外を投げる。
- * deviceNames は mountEditor の devices の名前。空でなく、文脈の device がそこに無ければ、コンソールに知らせる（書き違いに気付けるように）
+ * deviceNames は mountEditor の devices の名前。空でなく、文脈の device がそこに無ければ、コンソールに知らせる（書き違いに気付けるように）。
+ * caller は、例外の文に出す呼び出し元の関数の名前
  */
 export function previewEntries(
   options: { preview?: PreviewSource; previews?: readonly PreviewOption[] },
   deviceNames: readonly string[],
+  caller = "mountEditor",
 ): PreviewEntry[] {
   const { preview, previews } = options;
   if ((preview === undefined) === (previews === undefined)) {
-    throw new Error("mountEditor には、preview か previews のどちらか一方を渡してください");
+    throw new Error(`${caller} には、preview か previews のどちらか一方を渡してください`);
   }
   if (preview !== undefined) return [{ label: "プレビュー", rootClass: rootClassOf(preview), source: preview }];
   if (previews!.length === 0) throw new Error("previews に、プレビューを 1 つ以上渡してください");

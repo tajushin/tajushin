@@ -663,7 +663,7 @@ input[type="range"]:focus {
     display: inline-flex;
   }
 
-  /* 倍率の操作は出さない（ツールバーに入らない）。プレビューは初めのまま、幅に合わせて見せる */
+  /* 倍率の操作は出さない（ツールバーに入らない）。プレビューは幅に合わせて見せる（狭くなったら Editor が幅に合わせ直す） */
   .zoom,
   .fit-toggle {
     display: none;

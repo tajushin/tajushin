@@ -90,6 +90,17 @@ describe("createMemoryStorageAdapter", () => {
     expect(await storage.load("home")).toEqual(snapshot("first", 1));
   });
 
+  it("onSave が返した Promise が reject したら、保存しなかったことにする", async () => {
+    const storage = createMemoryStorageAdapter({
+      initial: snapshot("first", 1),
+      onSave: async () => {
+        throw new Error("検査に通らない");
+      },
+    });
+    await expect(storage.save(snapshot("second", 1), 1)).rejects.toThrow("検査に通らない");
+    expect(await storage.load("home")).toEqual(snapshot("first", 1));
+  });
+
   it("新しいページは loadOrCreate で作る（作った内容でも onSave を呼ぶ）", async () => {
     const onSave = vi.fn();
     const storage = createMemoryStorageAdapter({ onSave });

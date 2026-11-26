@@ -27,6 +27,8 @@ describe("previewEntries", () => {
     expect(() => previewEntries({}, DEVICES)).toThrow(message);
     expect(() => previewEntries({ preview: { url: "/" }, previews: [{ name: "a", label: "A", url: "/" }] }, DEVICES)).toThrow(message);
     expect(() => previewEntries({ previews: [] }, DEVICES)).toThrow("1 つ以上");
+    // 呼び出し元の名前を、例外の文に出す
+    expect(() => previewEntries({}, [], "mountPreview")).toThrow("mountPreview には");
   });
 
   it("名前は空でなく、重ならないものにする", () => {

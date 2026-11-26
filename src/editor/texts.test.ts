@@ -47,3 +47,14 @@ describe("editorTexts", () => {
     expect(texts).toEqual(EDITOR_TEXTS.save);
   });
 });
+
+describe("editorTexts（Object のプロパティの名前）", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("toString・constructor など、Object のプロパティの名前も知らないキーとして扱う", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const texts = editorTexts("save", { toString: () => "x", constructor: "保存" } as never);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(Object.hasOwn(texts, "toString")).toBe(false);
+  });
+});
