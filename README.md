@@ -5,6 +5,8 @@ Framework-agnostic visual editing for existing web applications.
 編集できるのはサイトが型（Definition）で決めたブロックだけで、保存する内容は型に沿った JSON になる。
 バンドラもフレームワークも要らず、既存のページの 1 区画から組み込める（`docs/guide/quick-start.md`）。
 
+![デモサイトで見出しを書き換え、お知らせ枠を足して保存するまで](docs/public/demo/editing-readme.webp)
+
 **既存のコンポーネントで描ける。** Vue 3・React・Svelte 5 で作ったサイトなら、その部品をそのままブロックの描き方にできる。
 部品はパレットに並び、プレビューの中で選ぶ・props を変える・その場で文字を直す・並べ替えるができる。基本ブロックと混ぜて置け、
 同じ内容をどのフレームワークでも描ける（`docs/guide/vue.md`・`react.md`・`svelte.md`。React と Svelte は experimental。
