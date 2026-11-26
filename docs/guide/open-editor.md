@@ -38,7 +38,9 @@ async function openEditor(): Promise<void> {
 | `paletteGroups` | パレットに出す型のグループ。既定は `["block"]` |
 | `allowedCapabilities` | この編集画面で許す [capabilities](/guide/definition#capabilities)（`["raw-html"]` など）。許していないものを宣言した型は、追加・編集できない（移動・削除はできる）。リッチテキストの装飾・属性ごとの権限（[権限と、公開でだけ出す属性](/guide/richtext#権限と、公開でだけ出す属性)）もこれで判定する。編集する人の役割に合わせて渡す。省くと、すべて許す |
 | `devices` | インスペクタの[表示条件](/guide/conditions#編集画面)で選べる端末（`{ value, label }` の配列）。既定は PC（`pc`）とスマートフォン（`sp`）。`[]` で端末の欄を出さない |
-| `onClose` | 閉じたときに呼ぶ。`saved` は 1 度でも保存したか |
+| `saveMode` | 「保存」が何をするか。`"save"`（既定）は Storage に保存する。`"apply"` は本文を呼び出し元に返すだけ（反映）で、保存は呼び出し元が後で行う（[保存の使い方と文言](#保存の使い方と文言)） |
+| `texts` | 保存まわりの文言の差し替え（[保存の使い方と文言](#保存の使い方と文言)） |
+| `onClose` | 閉じたときに呼ぶ。`saved` は 1 度でも保存（`"apply"` では反映）したか |
 
 TypeScript で、`mountEditor` の設定の一部を受け取って包む関数を書くときは、`MountEditorOptions` を `Omit` などで崩さずに、
 `MountEditorBaseOptions`（プレビューのほかの設定）と `MountEditorPreviews`（`preview` か `previews` のどちらか一方）を組み合わせる。
@@ -52,8 +54,57 @@ function openEditor(options: Omit<MountEditorBaseOptions, "container"> & MountEd
 }
 ```
 
-`mountEditor` は `{ close() }` を返す。`close()` は未保存の変更があれば確認のダイアログを出してから閉じ、
-閉じたら `true` で解決する Promise を返す。
+`mountEditor` は `{ close() }` を返す。`close()` は未保存の変更があれば確認のダイアログ（保存して閉じる・破棄して閉じる・
+編集を続ける）を出してから閉じ、閉じたら `true`、閉じなかったら（編集を続けた・保存できなかった）`false` で解決する Promise を返す。
+
+## 保存の使い方と文言
+
+`saveMode` で、編集画面の「保存」が何をするかを選ぶ。
+
+| `saveMode` | 「保存」 | 向いているとき |
+| --- | --- | --- |
+| `"save"`（既定） | Storage に保存する（サイトの保存の API など） | 本文だけを保存する。保存したら公開ページに出る |
+| `"apply"` | 本文を呼び出し元に返すだけ（反映）。保存は呼び出し元が後で行う | 本文と、ページの設定（URL・メタ情報など）を、管理画面の保存でまとめて送る（[保存先を呼び出し元のフォームにする](/guide/storage#保存先を呼び出し元のフォームにする)） |
+
+`"apply"` では、ボタン・知らせ・閉じるときの確認が「反映」の言い方になる。版がぶつかったとき（Storage の `save` が `{ ok: false }` を
+返したとき）も、「ほかの場所で更新された」とは言わない（呼び出し元のメモリでは、ほかの場所での更新は起きない）。
+それ以外（画像を先に置く・保存できなければ内容を残す・Ctrl+S）は同じ。
+
+保存まわりの文言は、`texts` で 1 つずつ差し替えられる。省いたものは `saveMode` の既定（`EDITOR_TEXTS`）のまま。
+
+```ts
+import { EDITOR_TEXTS, mountEditor } from "tajushin/editor";
+
+await mountEditor({
+  // …
+  saveMode: "apply",
+  texts: {
+    save: "本文を反映",
+    saved: "本文を反映しました。ページの「保存する」で保存してください",
+    saveFailed: (reason) => `本文を反映できませんでした（${reason}）`,
+  },
+});
+```
+
+| キー | `"save"` の既定 | `"apply"` の既定 |
+| --- | --- | --- |
+| `save` | 保存（ボタン） | 反映 |
+| `dirty` | 未保存の変更があります（ツールバーの印） | 反映していない変更があります |
+| `saved` | 保存しました | 反映しました（まだ保存していません） |
+| `saveFailed` | 保存できませんでした: 理由 | 反映できませんでした: 理由 |
+| `assetsFailed` | 画像を保存できませんでした: 理由 | （同じ） |
+| `conflict` | ほかの場所で更新されたため保存できませんでした。閉じて開き直してください。 | 反映できませんでした。閉じて開き直してください。 |
+| `busy` | 保存が終わってから閉じてください | 反映が終わってから閉じてください |
+| `closeTitle` | 保存していない変更があります（閉じるときの確認の見出し） | 反映していない変更があります |
+| `closeMessage` | 保存せずに閉じると、変更は失われます。 | 反映せずに閉じると、変更は失われます。 |
+| `saveAndClose` | 保存して閉じる | 反映して閉じる |
+| `discardAndClose` | 破棄して閉じる | （同じ） |
+| `keepEditing` | 編集を続ける | （同じ） |
+
+- 理由を差し込む文言（`saveFailed`・`assetsFailed`）は、理由（例外のメッセージ）を受けて文言を返す関数にする。ほかは空でない文字列。
+  形が違えば `mountEditor` が例外を投げる。知らないキーは、書き違いに気付けるようコンソールに知らせる。
+- 既定は `EDITOR_TEXTS.save`・`EDITOR_TEXTS.apply` で読める。
+- 差し替えられるのは保存まわりの文言だけ。パレット・インスペクタなど、ほかの場所の文言は変えられない。
 
 ## プレビューを切り替える
 

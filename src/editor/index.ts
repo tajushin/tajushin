@@ -50,14 +50,16 @@ import {
 import type { AssetDriver, StorageAdapter } from "../storage/index";
 import { VERSION } from "../version";
 import { DEFAULT_IMAGE_ACCEPT, PendingAssets } from "./assets";
-import { confirmDialog, type ConfirmDialogOptions } from "./dialog";
+import { choiceDialog, confirmDialog, type ConfirmDialogOptions, type DialogChoice } from "./dialog";
 import editorCss from "./editor.css?inline";
 import { collapsedNotes, conditionNote, withParticle, type CollapseOptions } from "./collapse";
 import { nextZoomLevel, previewEntries, zoomScale, type PreviewEntry, type PreviewOption, type PreviewZoom } from "./previews";
 import { inheritedFromPage, resolvePreviewSource, type PreviewSource } from "./template";
+import { editorTexts, type EditorTexts, type SaveMode } from "./texts";
 
 export { alertDialog, confirmDialog, type AlertDialogOptions, type ConfirmDialogOptions } from "./dialog";
 export type { PreviewOption } from "./previews";
+export { EDITOR_TEXTS, type EditorTexts, type SaveMode } from "./texts";
 export type { PreviewHtml, PreviewSource, PreviewUrl } from "./template";
 
 // 管理画面に組み込む Editor（CORE_DESIGN.md 10.1・13 章）。
@@ -127,6 +129,15 @@ export interface MountEditorBaseOptions {
    * 画面で隠すだけなので、保存の API（サーバ）でも同じ権限を検査する
    */
   allowedCapabilities?: readonly string[];
+  /**
+   * 「保存」が何をするか（CORE_DESIGN.md 13.2）。"save"（既定）は Storage に保存する。"apply" は本文を呼び出し元に返すだけ（反映）で、
+   * 保存は呼び出し元が後で行う（Storage は呼び出し元のメモリ。tajushin/storage の createMemoryStorageAdapter など）。
+   * ボタン・知らせ・閉じるときの確認の文言が「反映」の言い方になり、版がぶつかったときに「ほかの場所で更新された」とは言わない
+   */
+  saveMode?: SaveMode;
+  /** 保存まわりの文言の差し替え。省いたものは saveMode の既定（EDITOR_TEXTS）のまま */
+  texts?: Partial<EditorTexts>;
+  /** 閉じたときに呼ぶ。saved は、1 度でも保存（"apply" では反映）したか */
   onClose?: (result: { saved: boolean }) => void;
 }
 
@@ -145,13 +156,18 @@ export const DEFAULT_DEVICES: readonly DeviceOption[] = [
 ];
 
 export interface EditorHandle {
-  /** 未保存の変更があれば確認のダイアログを出してから閉じる。閉じたら true で解決する */
+  /**
+   * 閉じる。未保存の変更があれば確認のダイアログ（保存して閉じる・破棄して閉じる・編集を続ける）を出す。
+   * 閉じたら true、閉じなかったら（編集を続ける・保存できなかった）false で解決する
+   */
   close(): Promise<boolean>;
 }
 
 export async function mountEditor(options: MountEditorOptions): Promise<EditorHandle> {
   const { registry, storage } = options;
   const devices = options.devices ?? DEFAULT_DEVICES;
+  /** 保存まわりの文言（保存の使い方の既定に、texts を上書きしたもの） */
+  const text = editorTexts(options.saveMode, options.texts);
   const frames: PreviewFrame[] = previewEntries(
     options,
     devices.map((d) => d.value),
@@ -253,7 +269,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   /** ドロワーを開いている間、プレビューに重ねる幕。押すとドロワーを閉じる */
   const scrim = h("div", { class: "scrim" });
   const status = h("span", { class: "status" });
-  const saveButton = h("button", { type: "button", class: "primary" }, "保存");
+  const saveButton = h("button", { type: "button", class: "primary" }, text.save);
   const closeButton = h("button", { type: "button" }, "閉じる");
   /**
    * パレットの「〈端末〉だけに出す」（CORE_DESIGN.md 10.6.6）。入れていれば、足すブロックに、見せているプレビューの端末の条件を付ける。
@@ -1015,7 +1031,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         await assets?.publish(snap);
       } catch (err) {
         console.error(err);
-        setStatus(`画像を保存できませんでした: ${err instanceof Error ? err.message : String(err)}`);
+        setStatus(text.assetsFailed(err instanceof Error ? err.message : String(err)));
         return false;
       }
       let result: Awaited<ReturnType<StorageAdapter["save"]>>;
@@ -1024,17 +1040,17 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       } catch (err) {
         // 通信の失敗・ログインが切れたなど。内容は保存していないものとして残る（もう一度保存できる）
         console.error(err);
-        setStatus(`保存できませんでした: ${err instanceof Error ? err.message : String(err)}`);
+        setStatus(text.saveFailed(err instanceof Error ? err.message : String(err)));
         return false;
       }
       if (!result.ok) {
-        setStatus("ほかの場所で更新されたため保存できませんでした。閉じて開き直してください。");
+        setStatus(text.conflict);
         return false;
       }
       // 保存を待つ間に変えた分は、保存していないものとして残す
       session.markSaved(result.revision, version);
       savedOnce = true;
-      setStatus("保存しました");
+      setStatus(text.saved);
       return true;
     } finally {
       saving = false;
@@ -1057,22 +1073,39 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     }
   }
 
+  /** 選択のダイアログを出し、答えを返す（ask と同じく、出している間は confirming にする） */
+  async function choose<T extends string>(title: string, message: string, choices: DialogChoice<T>[]): Promise<T | "cancel"> {
+    confirming = true;
+    try {
+      // Editor の中に置く（Editor を外したら一緒に消える）
+      return await choiceDialog({ title, message, choices, parent: shadow });
+    } finally {
+      confirming = false;
+    }
+  }
+
+  /**
+   * 閉じる。保存していない変更があれば、保存して閉じる・破棄して閉じる・編集を続けるを選ばせる（CORE_DESIGN.md 13.2.3）。
+   * 最初のフォーカスは「編集を続ける」（Enter をうっかり押しても、破棄も保存もしない。保存すると、すぐ公開されるサイトがある）
+   */
   async function close(): Promise<boolean> {
-    if (confirming) return false;
+    if (confirming || destroyed) return false;
     if (saving) {
-      setStatus("保存が終わってから閉じてください");
+      setStatus(text.busy);
       return false;
     }
     if (session.dirty) {
-      const discard = await ask({
-        title: "保存していない変更があります",
-        message: "閉じると、保存していない変更は失われます。",
-        confirmLabel: "破棄して閉じる",
-        cancelLabel: "編集を続ける",
-        danger: true,
-        parent: shadow, // Editor の中に置く（Editor を外したら一緒に消える）
-      });
-      if (!discard) return false;
+      const choice = await choose(text.closeTitle, text.closeMessage, [
+        { value: "discard", label: text.discardAndClose, variant: "danger", apart: true },
+        { value: "cancel", label: text.keepEditing, autofocus: true },
+        { value: "save", label: text.saveAndClose, variant: "primary" },
+      ]);
+      if (choice === "cancel" || destroyed) return false;
+      if (choice === "save") {
+        // 保存できなければ閉じない（理由はツールバーに出ている）。保存を待つ間に変えた分があれば、もう一度確かめる
+        if (!(await save())) return false;
+        if (session.dirty) return close();
+      }
     }
     destroy();
     options.onClose?.({ saved: savedOnce });
@@ -1100,7 +1133,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     saveButton.disabled = saving || !session.dirty;
     closeButton.disabled = saving;
     const message = notice ?? active.mismatch;
-    status.textContent = message ?? (session.dirty ? "未保存の変更があります" : "");
+    status.textContent = message ?? (session.dirty ? text.dirty : "");
     // 狭い画面では、保存しました・エラーなどの通知だけを出す（未保存かどうかは「保存」が押せるかで分かる）
     status.toggleAttribute("data-notice", message !== null);
   }

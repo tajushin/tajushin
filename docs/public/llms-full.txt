@@ -128,6 +128,12 @@
   `{ ok: true, revision: 新しい版 }` を返す。版を決めるのは保存先で、送られてきた `snapshot.revision` をそのまま使わない。
   サーバでは、比べてから書くまでを、ほかの保存と重ならないようにする（ファイルのロック・トランザクション）。
 - **保存できなかったら（通信の失敗・ログイン切れ・権限が無い）reject する。** `{ ok: false }` は、版がぶつかったときだけに使う。
+- **本文とページの設定（URL・メタ情報など）を管理画面の保存でまとめて送るなら、`mountEditor` に `saveMode: "apply"` を渡し、
+  Storage を `createMemoryStorageAdapter`（`tajushin/storage`）にする**（`docs/guide/storage.md` の「保存先を呼び出し元のフォームにする」）。
+  Editor の「保存」が「反映」になり、本文を `onSave` で返すだけになる。版はその Storage の中だけの数で、ページの版とは別。
+  反映した後は、管理画面で保存するまで、どこにも保存していない。管理画面に「更新されています」などを出し、保存しないまま画面を離れる
+  ときは確かめる（下の「編集画面とプレビュー」の `confirmDialog()`）。Storage を自分で書いて `saveMode` を省くと、
+  「保存しました」と出て、使う人が保存が済んだと思いかねない。
 - **受け取った `RootSnapshot` は、知らないキーも含めてそのまま保存し、`load` でそのまま返す。** 中身を作り直したり、知らないキーを
   落としたりしない（`docs/guide/compatibility.md` の「保存した内容」）。無ければ `null` を返す。
 - **権限は、保存の API（サーバ）で検査する。** 編集画面で隠すのは見た目だけ。ページの ID も検査する（ファイルに保存するなら、
@@ -140,46 +146,46 @@
 ### 公開ページ（`docs/guide/publish.md`・`docs/guide/conditions.md`）
 
 - **`renderPublished` は Promise を返す。** `await` する。
+- **テンプレートのブロック（Definition に `template` を書いた型）を使うなら、`renderPublished`・`resolve` に `template` を渡す。**
+  省くと、テンプレートのブロックはどれも描かない。エラーにならないので気付きにくい
+  （`docs/preview/template-blocks.md` の「公開ページで描く」）。
 - **表示条件の文脈の `now` は、時差つきの日時にする**（`new Date().toISOString()` など。形が違えば例外を投げる）。端末の名前
   （`"pc"`・`"sp"` など）はサイトが決め、編集画面の `devices` と揃える。
 - **表示条件は、秘匿には使わない。** 描き方によっては、条件を満たさないブロックも HTML に残る（`<template>` に入る）。
   公開前に見せてはいけないもの（解禁前の告知・価格など）は、その時刻まで HTML に入れない。
 - **文脈を渡さずに描いた HTML（保存するときに描いたもの・端末を渡さずにサーバで描いたもの）には、公開ページで `applyConditions`
   （`tajushin/client`）を呼ぶ。** 呼ばないと、条件のあるブロックはどれも出ない。中身を描き直したら、もう一度呼ぶ。
-- **テンプレートのブロック（Definition に `template` を書いた型）を使うなら、`renderPublished`・`resolve` に `template` を渡す。**
-  省くと、テンプレートのブロックはどれも描かない。エラーにならないので気付きにくい
-  （`docs/preview/template-blocks.md` の「公開ページで描く」）。
 - **保存するときに描いた HTML・キャッシュした HTML は、期間の始まり・終わりを過ぎても変わらない。** 描き直す時刻は
   `nextConditionChange`（`tajushin/core`）で求める。描き直しを予約する仕組みは、サイトで用意する。
+- **`renderPublished` の結果を管理画面などで見せるときは、プレビューの無害化が効かない。** 無害化するのは Preview Agent だけ。
+  `capabilities` に `raw-html`・`script` のある型を使うなら、CSP（`script-src` を絞る）を付けたページか、sandbox の iframe で見せる
+  （`docs/guide/definition.md` の「任意の HTML を出すブロック（capabilities）」）。
 - **保存するときに描いた HTML は、検査されずにそのまま公開される。** 保存の API を呼べる人を信頼できるときだけ使う。Renderer や
   Definition を直しても、ページを保存し直すまで古い HTML のまま。
 
 ### 編集画面とプレビュー（`docs/guide/open-editor.md`・`docs/preview/index.md`）
 
 - **プレビューとして開かれたページでは、公開ページの描画をしない。** Preview Agent の描画とぶつかる。`?tajushin=preview` などで分け、
-- **`renderPublished` の結果を管理画面などで見せるときは、プレビューの無害化が効かない。** 無害化するのは Preview Agent だけ。
-  `capabilities` に `raw-html`・`script` のある型を使うなら、CSP（`script-src` を絞る）を付けたページか、sandbox の iframe で見せる
-  （`docs/guide/definition.md` の「任意の HTML を出すブロック（capabilities）」）。
   Preview Agent だけを起動する。編集のボタンなど、プレビューで要らないものは外す（`docs/preview/page.md` の「気をつけること」）。
 - **`startPreviewAgent` は、プレビューの iframe の中でだけ呼ぶ**（外で呼ぶと例外を投げる）。
 - **編集画面とプレビューは、同じ版の配布物を読む。** 版が違うと、編集画面は知らせを出し、プレビューを描かない。
 - **プレビューを管理画面と別のオリジンにするなら、`mountEditor` の `preview.origin` と `startPreviewAgent` の `parentOrigin` を合わせる。**
   HTML の文字列で渡すテンプレートは、常に管理画面と同じオリジンで、相対 URL は管理画面のページが基準になる（絶対パスで書く）。
-- **TypeScript で `mountEditor` の設定を包む関数を書くなら、`MountEditorOptions` を `Omit` しない。** `MountEditorBaseOptions` と
-  `MountEditorPreviews` を組み合わせる（`docs/guide/open-editor.md` の「Editor を開く」）。
-- **保存したら、公開ページを描き直す。** `onClose({ saved })` の `saved` が `true` なら描き直す。
-
-### tajushin.php（`docs/guide/tajushin-php.md`）
-
 - **HTML の文字列で渡すテンプレートは srcdoc の文書になり、`location` が `about:srcdoc` になる。** `location.search` でプレビューかどうか・
   端末を見分けるコードや、`location` を基準にした URL は動かない。プレビューごとの違いは `previews` の `bodyClass` で渡す
   （`docs/guide/open-editor.md` の「プレビューを切り替える」）。sandbox の中など、URL のページを srcdoc で開く環境でも同じ。
-- **`config.php` と `data/` は、公開ディレクトリの外に置く。** `.htaccess` で読ませないようにするのは、Apache のサーバでだけ守れる
-  （nginx・`php -S` では読めてしまう）。
-- **送られてきた HTML は検査せず、編集する人の役割も分けない。** 下書き・承認・版の履歴も無い（保存するとすぐ公開される）。
+- **TypeScript で `mountEditor` の設定を包む関数を書くなら、`MountEditorOptions` を `Omit` しない。** `MountEditorBaseOptions` と
+  `MountEditorPreviews` を組み合わせる（`docs/guide/open-editor.md` の「Editor を開く」）。
+- **保存したら、公開ページを描き直す。** `onClose({ saved })` の `saved` が `true` なら描き直す。
 - **サイトの側の確認・お知らせには `confirmDialog()`・`alertDialog()`（`tajushin/editor`）を使える**（画面を離れる前の確認など）。
   `<dialog>` で出すので、`window.confirm()` が使えない環境（sandbox の iframe など。常に `false` を返す）でも動く
   （`docs/guide/open-editor.md` の「確認・お知らせのダイアログ」）。
+
+### tajushin.php（`docs/guide/tajushin-php.md`）
+
+- **`config.php` と `data/` は、公開ディレクトリの外に置く。** `.htaccess` で読ませないようにするのは、Apache のサーバでだけ守れる
+  （nginx・`php -S` では読めてしまう）。
+- **送られてきた HTML は検査せず、編集する人の役割も分けない。** 下書き・承認・版の履歴も無い（保存するとすぐ公開される）。
   編集する人を信頼できる、小さな現場にだけ使う（`docs/guide/tajushin-php.md` の「守っていないこと」）。
 - **書き出した断片は `readfile` で出す。** `include` は、中の `<?php` を PHP として動かしてしまう。
 - **`tajushin.php` の名前は、置いた後に変えてよい。** 直すのは、公開ページの「編集」のリンクだけ。名前を変えても、パスワード・

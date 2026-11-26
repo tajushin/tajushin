@@ -50,6 +50,48 @@ export const storage: StorageAdapter = {
 };
 ```
 
+### 保存先を呼び出し元のフォームにする
+
+本文と、ページの設定（URL・メタ情報など）を、管理画面の「保存する」で 1 回の API 呼び出しにまとめて送るときは、
+Editor の「保存」では保存せず、本文を管理画面に返すだけにする（反映）。`mountEditor` に `saveMode: "apply"` を渡し、
+Storage は呼び出し元のメモリに置く `createMemoryStorageAdapter` にする。
+
+```ts
+import { mountEditor } from "tajushin/editor";
+import { createMemoryStorageAdapter, loadOrCreate } from "tajushin/storage";
+
+// form は管理画面のフォームの値（body はページの本文。保存した RootSnapshot をそのまま入れておく）
+const storage = createMemoryStorageAdapter({
+  initial: form.body, // 新しいページなら null
+  onSave: (snapshot) => {
+    form.body = snapshot; // 受け取った RootSnapshot を、そのままフォームの値にする
+    form.dirty = true; // 管理画面に「更新されています」を出す
+  },
+});
+await loadOrCreate(storage, "body", () => registry.createNode("mysite:page")); // 新しいページなら作る
+
+await mountEditor({
+  container,
+  registry,
+  storage,
+  rootId: "body",
+  preview,
+  saveMode: "apply",
+});
+```
+
+- **`saveMode: "apply"` では、ボタンが「反映」になり、押した後の知らせは「反映しました（まだ保存していません）」になる。**
+  閉じるときの確認も「反映して閉じる・破棄して閉じる・編集を続ける」になる。文言は `texts` で 1 つずつ変えられる
+  （[保存の使い方と文言](/guide/open-editor#保存の使い方と文言)）。
+- **版は Storage の中だけの数。** `createMemoryStorageAdapter` は反映するたびに版（`revision`）を 1 つ上げる。ページの版
+  （管理画面の楽観ロック）とは別のもので、管理画面は気にしなくてよい。版がぶつかるかは、管理画面の保存で分かる。
+  `RootSnapshot` は、`revision` も知らないキーも含めてそのまま保存し、次に開くときに `initial` に渡す。
+- **反映した後の未保存は、管理画面が見る。** Editor で反映しても、管理画面で保存するまでは、どこにも保存していない。
+  管理画面に「更新されています」などを出し、保存しないまま画面を離れるときは確かめる（`confirmDialog`。[確認・お知らせのダイアログ](/guide/open-editor#確認・お知らせのダイアログ)）。
+- 新しいページで `loadOrCreate` を使うと、作った内容でも `onSave` が呼ばれる（本文が入ったことになる）。
+- 画像（`assets`）は反映のときに置く。管理画面でページを保存しなくても、置いた画像は残る。
+- `onSave` が例外を投げると、反映できなかったことになる（Editor は理由を知らせ、内容は反映していないものとして残す）。
+
 ## 画像を扱う
 
 `kind: "image"` の props の値は、画像を**公開する URL** の文字列。画像は次の流れで保存する。

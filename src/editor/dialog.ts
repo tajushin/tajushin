@@ -38,6 +38,37 @@ export async function confirmDialog(options: ConfirmDialogOptions): Promise<bool
   return (await showDialog(options, [cancel, confirm])) === "confirm";
 }
 
+/** 選択のダイアログ（choiceDialog）のボタン 1 つ */
+export interface DialogChoice<T extends string> {
+  /** 押したときに解決する値。"cancel" は、Esc・枠の外のクリックと同じ扱い */
+  value: T;
+  label: string;
+  /** 見た目。primary は緑、danger は赤（取り消せない操作）。既定は secondary */
+  variant?: "primary" | "danger" | "secondary";
+  /** ほかのボタンから離して、左に置く（破棄など、うっかり押したくないもの） */
+  apart?: boolean;
+  /** 最初のフォーカスを置く（どれにも無ければ、最後のボタン） */
+  autofocus?: boolean;
+}
+
+/**
+ * ボタンを並べた選択のダイアログを出し、押したボタンの value で解決する。Esc・枠の外のクリックは "cancel"。
+ * Editor が閉じるときの確認（保存して閉じる・破棄して閉じる・編集を続ける）に使う。サイトにはまだ公開しない（CORE_DESIGN.md 13.2.3）
+ */
+export async function choiceDialog<T extends string>(
+  options: DialogBaseOptions & { choices: readonly DialogChoice<T>[] },
+): Promise<T | "cancel"> {
+  const buttons = options.choices.map((choice) => {
+    const b = button(choice.label, choice.value, choice.variant ?? "secondary");
+    if (choice.apart) b.classList.add("apart");
+    if (choice.autofocus) b.autofocus = true;
+    return b;
+  });
+  if (!buttons.some((b) => b.autofocus)) buttons.at(-1)!.autofocus = true;
+  // ボタンが 3 つ以上なら、1 行に並ぶよう広くする
+  return (await showDialog(options, buttons, buttons.length > 2 ? "wide" : undefined)) as T | "cancel";
+}
+
 /** お知らせのダイアログを出し、閉じたら解決する。Esc・枠の外のクリックでも閉じる */
 export async function alertDialog(options: AlertDialogOptions): Promise<void> {
   const ok = button(options.okLabel ?? "OK", "ok", "primary");
@@ -105,6 +136,7 @@ const DIALOG_CSS = `
     font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
     box-shadow: 0 1px 3px rgb(31 35 40 / 0.12), 0 16px 48px rgb(31 35 40 / 0.24);
   }
+  dialog.wide { width: min(500px, calc(100vw - 32px)); }
   dialog[open] { animation: dialog-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   dialog::backdrop {
     background: rgb(31 35 40 / 0.45);
@@ -115,7 +147,9 @@ const DIALOG_CSS = `
   h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; line-height: 1.4; }
   p { margin: 0; color: #59636e; white-space: pre-wrap; overflow-wrap: anywhere; }
   .error h2 { color: #cf222e; }
-  .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  /* ボタンが多くて入らなければ折り返す。離して置くもの（.apart）は左に寄せる */
+  .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  .actions .apart { margin-right: auto; }
   button {
     padding: 6px 14px;
     border: 1px solid #d1d9e0;
