@@ -91,7 +91,7 @@ await mountEditor({
 | `name` | プレビューの名前。重ならないものにする |
 | `label` | 切り替えのボタンに出す名前 |
 | `url`・`origin` か `html`・`scripts`・`stylesheets` | 読み込むもの。`preview` と同じ（[4 つの方式](/preview/)） |
-| `width` | iframe の幅（px）。省くと枠の幅いっぱい。枠より広ければ、枠を横にスクロールする |
+| `width` | iframe の幅（px）。省くと枠の幅いっぱい。枠より広ければ、初めは枠の幅に収まるまで縮めて見せる（50% まで。[倍率](/guide/editor#倍率)） |
 | `context` | 表示条件を評価する文脈（`{ now: "2026-12-28T00:00+09:00" }`・`{ device: "sp" }` など。`resolve` に渡すものと同じ形）。描き方に `ctx.context` で渡る（[Renderer を書く](/guide/renderer)）。JSON の値に限る。省くと渡さない |
 | `bodyClass` | `<body>` に足す class（空白で区切って複数）。`html` で読み込むときだけ。プレビューの文書を作るときに足すので、サイトの CSS と JS は初めからその class で動く |
 | `rootClass` | 中身を描く場所（`data-tajushin-root` の要素か、`startPreviewAgent` の `container`）に足す class。Preview Agent が描く前に足す |

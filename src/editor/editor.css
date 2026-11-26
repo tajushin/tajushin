@@ -38,8 +38,11 @@
   position: relative;
   display: grid;
   grid-template-rows: 48px minmax(0, 1fr);
-  /* パレットは、ブロックセットの見出しで字下げしても「ディスクロージャー」が 1 行に収まる幅にする */
-  grid-template-columns: 220px minmax(0, 1fr) 300px;
+  /*
+   * パレットは、プレビューに幅を譲るため、ブロックセットの見出しで字下げしても「ディスクロージャー」がちょうど 1 行に収まる幅にする
+   * （ボタンの文字を小さくし、余白を詰めてある。下の .palette）
+   */
+  grid-template-columns: 192px minmax(0, 1fr) 300px;
   height: 100%;
 }
 
@@ -123,6 +126,7 @@ input:disabled {
 }
 
 .palette {
+  padding-inline: 10px;
   border-right: 1px solid #d0d7de;
 }
 
@@ -150,8 +154,8 @@ h2 {
 }
 
 .palette-blocks {
-  margin-left: 4px;
-  padding-left: 8px;
+  margin-left: 2px;
+  padding-left: 6px;
   border-left: 2px solid #d0d7de;
 }
 
@@ -168,13 +172,15 @@ h2 {
   display: block;
   width: 100%;
   margin-bottom: 8px;
+  padding-inline: 8px;
+  font-size: 13px;
   text-align: left;
 }
 
 .stage {
   min-width: 0;
   padding: 16px;
-  /* プレビューの幅（previews の width）が枠より広ければ、横にスクロールする */
+  /* 倍率を掛けたプレビューの幅（previews の width）が枠より広ければ、横にスクロールする */
   overflow: auto;
 }
 
@@ -199,20 +205,42 @@ h2 {
   display: block;
 }
 
-.frames iframe {
+/*
+ * プレビュー 1 つの枠。倍率（--scale）を掛けた後の大きさにし、中の iframe を transform で縮める・広げる（CORE_DESIGN.md 10.7）。
+ * transform は描く大きさを変えるだけで、並べる大きさは変えないので、枠で決める。はみ出す iframe の元の大きさは切る
+ */
+.frames .frame {
   grid-area: 1 / 1;
-  display: block;
-  /* 幅を決めたプレビューは、style で幅を入れる。枠より狭ければ中央に置き、広ければ左に寄せて横にスクロールする */
   width: 100%;
   height: 100%;
+  /* 幅を決めたプレビューは、枠より狭ければ中央に置き、広ければ左に寄せて横にスクロールする */
   margin-inline: auto;
-  border: 0;
+  overflow: clip;
   border-radius: 4px;
   background: #fff;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
 }
 
-.frames iframe[data-hidden] {
+.frames .frame[data-width] {
+  width: calc(var(--frame-width) * var(--scale, 1));
+}
+
+/* 幅を決めていないプレビューは、倍率で割った幅で描く（縮めると、ページは広い画面のように並ぶ。ブラウザの拡大縮小と同じ） */
+.frames iframe {
+  display: block;
+  width: calc(100% / var(--scale, 1));
+  height: calc(100% / var(--scale, 1));
+  border: 0;
+  transform: scale(var(--scale, 1));
+  transform-origin: 0 0;
+}
+
+/* 幅を決めたプレビューは、その幅のまま描く（割り戻すと端数が出て、メディアクエリの境目がずれうる） */
+.frames .frame[data-width] iframe {
+  width: var(--frame-width);
+}
+
+.frames .frame[data-hidden] {
   visibility: hidden;
 }
 
@@ -224,6 +252,33 @@ h2 {
   border: 1px solid #3d444d;
   border-radius: 6px;
   overflow: hidden;
+}
+
+/* プレビューの倍率（縮小・今の倍率・拡大）。プレビューの切り替えと同じく、ボタンをつなげて並べる */
+.zoom {
+  display: inline-flex;
+  flex: none;
+  margin-left: 8px;
+  border: 1px solid #3d444d;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.toolbar .zoom button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 4px 8px;
+}
+
+.toolbar .zoom button + button {
+  border-left: 1px solid #3d444d;
+}
+
+/* 倍率の数字は、桁が変わってもボタンの幅を変えない */
+.toolbar .zoom .zoom-value {
+  min-width: 4.5em;
+  font-variant-numeric: tabular-nums;
 }
 
 .toolbar .preview-switch button {
@@ -240,7 +295,8 @@ h2 {
   border-left: 1px solid #3d444d;
 }
 
-.toolbar .preview-switch button:not([aria-pressed="true"]):hover {
+.toolbar .preview-switch button:not([aria-pressed="true"]):hover,
+.toolbar .zoom button:hover:not(:disabled) {
   background: #3d444d;
 }
 
@@ -658,6 +714,12 @@ input[type="range"]:focus {
 
   .inspector-toggle {
     display: inline-flex;
+  }
+
+  /* 倍率の操作は出さない（ツールバーに入らない）。プレビューは初めのまま、幅に合わせて見せる */
+  .zoom,
+  .fit-toggle {
+    display: none;
   }
 
   .toolbar {

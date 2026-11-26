@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { previewEntries, type PreviewOption } from "./previews";
+import { MIN_FIT_SCALE, nextZoomLevel, previewEntries, zoomScale, type PreviewOption } from "./previews";
 
 const DEVICES = ["pc", "sp"];
 
@@ -62,5 +62,44 @@ describe("previewEntries", () => {
     expect(warn.mock.calls[0]![0]).toContain("タブレット");
     previewEntries({ previews }, []);
     expect(warn).toHaveBeenCalledOnce();
+  });
+});
+
+describe("倍率（zoomScale・nextZoomLevel）", () => {
+  it("幅に合わせると、枠より広いプレビューだけを枠の幅まで縮める（大きくはしない）", () => {
+    expect(zoomScale("fit", 1120, 840)).toBe(0.75);
+    expect(zoomScale("fit", 375, 1200)).toBe(1);
+    // 幅を決めていないプレビューは、iframe が枠の幅になるので等倍
+    expect(zoomScale("fit", undefined, 300)).toBe(1);
+    // 端数の px は切り捨てる（縮めた幅が枠をはみ出して、横のスクロールバーが出ないように）
+    expect(1120 * zoomScale("fit", 1120, 840.9)).toBeLessThanOrEqual(840.9);
+  });
+
+  it("幅に合わせても、MIN_FIT_SCALE より小さくはしない。枠の幅が測れなければ等倍", () => {
+    expect(zoomScale("fit", 1120, 100)).toBe(MIN_FIT_SCALE);
+    expect(MIN_FIT_SCALE).toBe(0.5);
+    expect(zoomScale("fit", 1120, 0)).toBe(1);
+  });
+
+  it("倍率を決めたら、そのまま使う", () => {
+    expect(zoomScale(1.5, 1120, 300)).toBe(1.5);
+    expect(zoomScale(0.5, undefined, 300)).toBe(0.5);
+  });
+
+  it("縮小・拡大は、表の段を 1 つずつ動く。幅に合わせた半端な倍率からは、その次の段へ", () => {
+    expect(nextZoomLevel(1, 1)).toBe(1.1);
+    expect(nextZoomLevel(1, -1)).toBe(0.9);
+    expect(nextZoomLevel(0.64, 1)).toBe(0.67);
+    expect(nextZoomLevel(0.64, -1)).toBe(0.5);
+    // 百分率で同じ段（0.666… は 67%）にいるなら、その段の隣へ
+    expect(nextZoomLevel(2 / 3, 1)).toBe(0.75);
+    expect(nextZoomLevel(2 / 3, -1)).toBe(0.5);
+  });
+
+  it("50〜200% の外へは動かない", () => {
+    expect(nextZoomLevel(2, 1)).toBeNull();
+    expect(nextZoomLevel(0.5, -1)).toBeNull();
+    expect(nextZoomLevel(0.3, -1)).toBeNull();
+    expect(nextZoomLevel(0.3, 1)).toBe(0.5);
   });
 });

@@ -53,7 +53,7 @@ import { DEFAULT_IMAGE_ACCEPT, PendingAssets } from "./assets";
 import { confirmDialog, type ConfirmDialogOptions } from "./dialog";
 import editorCss from "./editor.css?inline";
 import { collapsedNotes, conditionNote, withParticle, type CollapseOptions } from "./collapse";
-import { previewEntries, type PreviewEntry, type PreviewOption } from "./previews";
+import { nextZoomLevel, previewEntries, zoomScale, type PreviewEntry, type PreviewOption, type PreviewZoom } from "./previews";
 import { inheritedFromPage, resolvePreviewSource, type PreviewSource } from "./template";
 
 export { alertDialog, confirmDialog, type AlertDialogOptions, type ConfirmDialogOptions } from "./dialog";
@@ -155,7 +155,20 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const frames: PreviewFrame[] = previewEntries(
     options,
     devices.map((d) => d.value),
-  ).map((entry) => ({ entry, iframe: null, origin: "", loading: null, ready: false, mismatch: null, sentAssets: -1, reveal: false }));
+  ).map((entry) => ({
+    entry,
+    box: null,
+    iframe: null,
+    origin: "",
+    loading: null,
+    ready: false,
+    mismatch: null,
+    sentAssets: -1,
+    reveal: false,
+    zoom: "fit",
+    scale: 1,
+    sentView: "",
+  }));
   /** 見せているプレビュー */
   let active = frames[0]!;
   /** プレビューを切り替えられるか（2 つ以上あるか）。ツールバーの切り替えと、プレビューの呼び方を決める */
@@ -253,6 +266,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const inspector = h("aside", { class: "inspector", id: "inspector" });
   /** プレビューの iframe を重ねて置く場所。見せていないものは visibility: hidden にする（大きさとスクロールの位置を保つ） */
   const frameBox = h("div", { class: "frames" });
+  /** プレビューの枠。倍率を掛けたプレビューが枠より広ければ、横にスクロールする */
+  const stage = h("main", { class: "stage" }, frameBox);
   /** プレビューの切り替え（2 つ以上あるときだけ出す） */
   const previewSwitch = h("div", { class: "preview-switch", role: "group", "aria-label": "プレビュー" });
   /**
@@ -260,6 +275,20 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    * ツールバーで切り替える（条件の付け忘れを探すときなどに、すべてをそのまま描く）。保存せず、プレビューを切り替えても保つ
    */
   let collapseUnshown = true;
+  /**
+   * プレビューの倍率（CORE_DESIGN.md 10.7）。縮小・今の倍率（押すと 100%）・拡大と、幅に合わせるかの切り替え。
+   * 倍率はプレビューごとに持ち、保存しない。初めは幅に合わせる
+   */
+  const zoomOutButton = h("button", { type: "button", title: "縮小", "aria-label": "縮小" }, "−");
+  const zoomValue = h("button", { type: "button", class: "zoom-value", title: "100% にする" }, "100%");
+  const zoomInButton = h("button", { type: "button", title: "拡大", "aria-label": "拡大" }, "＋");
+  const zoomGroup = h("div", { class: "zoom", role: "group", "aria-label": "プレビューの倍率" }, zoomOutButton, zoomValue, zoomInButton);
+  const fitToggle = toolbarButton("fit", "幅に合わせる", "プレビューの幅が枠より広ければ、枠の幅に収まるまで縮める（50% まで）");
+  fitToggle.classList.add("fit-toggle");
+  zoomOutButton.addEventListener("click", () => stepZoom(-1));
+  zoomInButton.addEventListener("click", () => stepZoom(1));
+  zoomValue.addEventListener("click", () => setZoom(active, 1));
+  fitToggle.addEventListener("click", () => setZoom(active, active.zoom === "fit" ? 1 : "fit"));
   /** 畳むかの切り替え。文脈を持つプレビューがあるときだけ出す */
   const collapseToggle = toolbarButton("collapse", "出ないブロックを畳む", "今のプレビューで表示条件を満たさないブロックを、名札だけの行に畳む");
   collapseToggle.setAttribute("aria-pressed", "true");
@@ -338,6 +367,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       paletteToggle,
       ...(switchable ? [previewSwitch] : []),
       ...(hasContext ? [collapseToggle] : []),
+      zoomGroup,
+      fitToggle,
       h("span", { class: "spacer" }),
       status,
       inspectorToggle,
@@ -347,7 +378,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       closeButton,
     ),
     palette,
-    h("main", { class: "stage" }, frameBox),
+    stage,
     inspector,
     scrim,
   );
@@ -365,15 +396,24 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   // ───────────── プレビューとのやり取り ─────────────
 
-  /** プレビューの iframe を作って読み込む（プレビューを初めて見せるとき） */
+  /**
+   * プレビューの iframe を作って読み込む（プレビューを初めて見せるとき）。iframe は、倍率を掛けた大きさの枠（box）に入れる
+   * （transform は描く大きさを変えるだけなので、並べる大きさは枠で決める。editor.css）
+   */
   function createFrame(frame: PreviewFrame, source: ResolvedPreviewSource): void {
     const iframe = h("iframe", { title: previewName(frame) });
-    if (frame.entry.width !== undefined) iframe.style.width = `${frame.entry.width}px`;
+    const box = h("div", { class: "frame" }, iframe);
+    if (frame.entry.width !== undefined) {
+      box.dataset.width = "";
+      box.style.setProperty("--frame-width", `${frame.entry.width}px`);
+    }
     if ("src" in source) iframe.src = source.src;
     else iframe.srcdoc = source.srcdoc;
+    frame.box = box;
     frame.iframe = iframe;
     frame.origin = source.origin;
-    frameBox.append(iframe);
+    frameBox.append(box);
+    applyZoom(frame);
     updateFrames();
   }
 
@@ -395,7 +435,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   function updateFrames(): void {
     frames.forEach((frame, i) => {
       // 隠した iframe は visibility: hidden（editor.css）。Tab でも入らず、読み上げにも出ない
-      frame.iframe?.toggleAttribute("data-hidden", frame !== active);
+      frame.box?.toggleAttribute("data-hidden", frame !== active);
       previewSwitch.children[i]?.setAttribute("aria-pressed", String(frame === active));
     });
   }
@@ -427,6 +467,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   function activate(frame: PreviewFrame): void {
     active = frame;
     updateFrames();
+    updateZoom();
     updateToolbar();
     updateOnlyDevice();
     scheduleRender(); // 読み込み中なら、scheduleRender は送らずに、ready の描画に持ち越す
@@ -468,8 +509,79 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   }
 
   function send(message: ToPreview): void {
-    if (active.ready) active.iframe?.contentWindow?.postMessage(message, active.origin);
+    sendTo(active, message);
   }
+
+  function sendTo(frame: PreviewFrame, message: ToPreview): void {
+    if (frame.ready) frame.iframe?.contentWindow?.postMessage(message, frame.origin);
+  }
+
+  // ───────────── 倍率（CORE_DESIGN.md 10.7） ─────────────
+
+  /** プレビューの倍率を変える（幅に合わせるなら "fit"） */
+  function setZoom(frame: PreviewFrame, zoom: PreviewZoom): void {
+    frame.zoom = zoom;
+    applyZoom(frame);
+  }
+
+  /** 見せているプレビューを、縮小・拡大の次の段にする */
+  function stepZoom(direction: -1 | 1): void {
+    const next = nextZoomLevel(active.scale, direction);
+    if (next !== null) setZoom(active, next);
+  }
+
+  /** プレビューの枠に倍率を掛ける（幅に合わせるなら、今の枠の幅から求め直す）。プレビューに見え方を知らせる */
+  function applyZoom(frame: PreviewFrame): void {
+    frame.scale = zoomScale(frame.zoom, frame.entry.width, frameBox.clientWidth);
+    frame.box?.style.setProperty("--scale", String(frame.scale));
+    sendView(frame);
+    if (frame === active) updateZoom();
+  }
+
+  /**
+   * プレビューに、編集画面での見え方（倍率と、枠に見えている横の範囲）を知らせる。変わったときだけ送る。
+   * プレビューは、自分の UI を倍率の逆数で描いて画面での大きさを保ち、ツールバーを見えている範囲に置く
+   */
+  function sendView(frame: PreviewFrame): void {
+    if (!frame.ready || !frame.box) return;
+    const { scale } = frame;
+    const box = frame.box.getBoundingClientRect();
+    const viewLeft = stage.getBoundingClientRect().left + stage.clientLeft;
+    const viewRight = viewLeft + stage.clientWidth;
+    // 文書の座標（iframe の左端から、倍率を掛ける前の px）にする
+    const left = Math.floor((Math.max(box.left, viewLeft) - box.left) / scale);
+    const right = Math.ceil((Math.min(box.right, viewRight) - box.left) / scale);
+    const key = `${scale} ${left} ${right}`;
+    if (key === frame.sentView) return;
+    frame.sentView = key;
+    sendTo(frame, { protocol: PROTOCOL, type: "view", scale, left, right });
+  }
+
+  /** ツールバーの倍率の表示を、見せているプレビューに合わせる */
+  function updateZoom(): void {
+    zoomValue.textContent = `${Math.round(active.scale * 100)}%`;
+    zoomOutButton.disabled = nextZoomLevel(active.scale, -1) === null;
+    zoomInButton.disabled = nextZoomLevel(active.scale, 1) === null;
+    fitToggle.setAttribute("aria-pressed", String(active.zoom === "fit"));
+  }
+
+  // 枠の幅が変わったら（画面の大きさ・ドロワー）、幅に合わせているプレビューの倍率を求め直す
+  const frameBoxObserver = new ResizeObserver(() => {
+    for (const frame of frames) if (frame.box) applyZoom(frame);
+  });
+  frameBoxObserver.observe(frameBox);
+  // 枠を横にスクロールしたら、見えている範囲を知らせ直す（フレームごとにまとめる）
+  let viewFrame = 0;
+  stage.addEventListener(
+    "scroll",
+    () => {
+      cancelAnimationFrame(viewFrame);
+      viewFrame = requestAnimationFrame(() => {
+        for (const frame of frames) sendView(frame);
+      });
+    },
+    { passive: true },
+  );
 
   let renderFrame = 0;
   /** 次に送る描画に入る変更が、すべてプレビューからのものか */
@@ -546,6 +658,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         frame.ready = true;
         frame.mismatch = null;
         frame.sentAssets = -1;
+        // 見え方は、隠しているプレビューにも送る（Agent は等倍・全体が見えているとして起動する）
+        frame.sentView = "";
+        sendView(frame);
         // 隠しているプレビューには、見せるときに送る
         if (frame === active) {
           updateToolbar();
@@ -1763,6 +1878,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     removeEventListener("message", onMessage);
     removeEventListener("keydown", onKeyDown);
     removeEventListener("beforeunload", onBeforeUnload);
+    frameBoxObserver.disconnect();
+    cancelAnimationFrame(viewFrame);
     for (const query of drawerQueries) query.removeEventListener("change", closeDrawer);
     document.documentElement.style.overflow = previousOverflow;
     screen.close();
@@ -1780,6 +1897,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 /** 編集画面のプレビュー 1 つと、その iframe の状態 */
 interface PreviewFrame {
   entry: PreviewEntry;
+  /** iframe を入れる、倍率を掛けた大きさの枠。初めて見せるまでは null */
+  box: HTMLElement | null;
   /** 初めて見せるまでは null */
   iframe: HTMLIFrameElement | null;
   /** プレビューのオリジン（iframe を作るときに決まる） */
@@ -1794,6 +1913,12 @@ interface PreviewFrame {
   sentAssets: number;
   /** 次の描画で、選んでいるブロックを画面内に出してもらうか（切り替えて見せたとき） */
   reveal: boolean;
+  /** 倍率（幅に合わせるなら "fit"）。プレビューごとに持つ */
+  zoom: PreviewZoom;
+  /** 今掛けている倍率（zoom が "fit" なら、枠の幅から求めたもの） */
+  scale: number;
+  /** プレビューに最後に知らせた見え方（倍率と見えている範囲）。同じなら送らない。読み込み直したら空にする */
+  sentView: string;
 }
 
 type ResolvedPreviewSource = Awaited<ReturnType<typeof resolvePreviewSource>>;
@@ -1823,6 +1948,8 @@ const TOOLBAR_ICONS = {
   redo: strokeIcon('<path d="m10.5 4 3 3-3 3"/><path d="M13.25 7H6a3.25 3.25 0 0 0 0 6.5h2"/>', { strokeWidth: 1.75, size: "16" }),
   /** 出ないブロックを畳む（表示条件の印と同じ目） */
   collapse: CONDITION_ICON,
+  /** 幅に合わせる（両端の縦線の間に、左右の矢印） */
+  fit: strokeIcon('<path d="M2 3v10M14 3v10"/><path d="M4.75 8h6.5"/><path d="m6.5 6-2 2 2 2M9.5 6l2 2-2 2"/>', { strokeWidth: 1.5, size: "16" }),
 };
 
 /** ツールバーのボタン。狭い画面では文字を隠してアイコンだけにする（aria-label で読み上げは同じ）。title はポインタを載せたときの説明 */

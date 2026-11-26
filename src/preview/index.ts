@@ -12,7 +12,16 @@ import {
   type Renderer,
 } from "../renderer/index";
 import { CONDITION_ICON, MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, type BlockKind } from "./icons";
-import { UI_ATTRIBUTE, createUiHost, type InlineAnchor, type InlineEditor, type InlineEditorPlugin } from "./inline";
+import {
+  UI_ATTRIBUTE,
+  createUiHost,
+  onPreviewView,
+  previewView,
+  setPreviewView,
+  type InlineAnchor,
+  type InlineEditor,
+  type InlineEditorPlugin,
+} from "./inline";
 import {
   PROTOCOL,
   isProtocolMessage,
@@ -25,8 +34,8 @@ import {
 } from "./protocol";
 
 export { BLOCK_ICON, CONDITION_ICON, TEMPLATE_ICON, blockIcon, strokeIcon, type BlockKind } from "./icons";
-export { UI_ATTRIBUTE, createUiHost } from "./inline";
-export type { InlineAnchor, InlineEditor, InlineEditorOptions, InlineEditorPlugin } from "./inline";
+export { UI_ATTRIBUTE, createUiHost, onPreviewView, previewView } from "./inline";
+export type { InlineAnchor, InlineEditor, InlineEditorOptions, InlineEditorPlugin, PreviewView } from "./inline";
 export { PROTOCOL, isProtocolMessage } from "./protocol";
 export type { FromPreview, ToPreview } from "./protocol";
 
@@ -91,9 +100,9 @@ interface NodeRange {
   elements(): Element[];
 }
 
-/** ブロックの間を、それを示す線から上下に何 px まで拾うか */
+/** ブロックの間を、それを示す線から上下に何 px まで拾うか（画面の px。プレビューの倍率で割って使う） */
 const GAP_REACH = 7;
-/** ブロックの間が狭い（余白 0 で並ぶ）とき、隣のブロックの端の何 px までを間として拾うか */
+/** ブロックの間が狭い（余白 0 で並ぶ）とき、隣のブロックの端の何 px までを間として拾うか（画面の px） */
 const GAP_EDGE = 3;
 
 /** ブロックの間（ブロックを入れる場所）と、それを示す線の位置（画面の座標） */
@@ -614,6 +623,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
    */
   function gaps(): Gap[] {
     if (gapCache) return gapCache;
+    const { scale } = previewView();
     const found: Gap[] = [];
     for (const node of nodes.values()) {
       for (const [slot, max] of Object.entries(blockSlots[node.type] ?? {})) {
@@ -623,15 +633,15 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         rects.forEach((next, i) => {
           const prev = i > 0 ? rects[i - 1] : null;
           if (!next) return;
-          const y = prev ? (prev.bottom + next.top) / 2 : next.top - 4;
+          const y = prev ? (prev.bottom + next.top) / 2 : next.top - 4 / scale;
           found.push({
             point: { parent: node.id, slot, after: i > 0 ? children[i - 1]!.id : null },
             left: Math.min(prev?.left ?? next.left, next.left),
             right: Math.max(prev?.right ?? next.right, next.right),
             y,
             // 線の上下 GAP_REACH px のうち、ブロックの中は端の GAP_EDGE px まで（ブロックの中のクリックは、ブロックを選ぶ）
-            top: Math.max(y - GAP_REACH, prev ? prev.bottom - GAP_EDGE : -Infinity),
-            bottom: Math.min(y + GAP_REACH, next.top + GAP_EDGE),
+            top: Math.max(y - GAP_REACH / scale, prev ? prev.bottom - GAP_EDGE / scale : -Infinity),
+            bottom: Math.min(y + GAP_REACH / scale, next.top + GAP_EDGE / scale),
             above: prev ? { key: children[i - 1]!.key, edge: prev.bottom } : null,
             below: { key: children[i]!.key, edge: next.top },
           });
@@ -917,6 +927,10 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         else requestRender();
         break;
       }
+      case "view":
+        // 編集画面での見え方（倍率・見えている範囲）。UI（Overlay・ツールバー）を描き直す（previewView を見るものに知らせる）
+        setPreviewView(message);
+        break;
       case "suspend":
         // 隠す。その場の編集を終え（打った値は送ってある）、ポインタの下の表示を消す
         stopEditing();
@@ -934,6 +948,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     }
   };
 
+  const offView = onPreviewView(layoutChanged);
   const resizeObserver = new ResizeObserver(layoutChanged);
   resizeObserver.observe(container);
   // クライアントで描くとき、部品が自分で描き直したら（非同期に読んだデータなど）、マーカーと枠を集め直す
@@ -979,6 +994,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       editing = null;
       session?.editor?.destroy();
       cancelAnimationFrame(frame);
+      offView();
       resizeObserver.disconnect();
       domObserver.disconnect();
       handle?.destroy();
@@ -1229,11 +1245,13 @@ function syncChildren(
 /**
  * 選択とホバーの枠と、テンプレート固有ブロックの覆いと、表示条件のあるブロックの印（Overlay）。
  * サイトの CSS（body > :last-child など）に影響させず、サイトの CSS にも影響されないよう、createUiHost に置く。
- * どれもサイトの要素には触らず、ブロックの位置に重ねて描くだけ（クリックは下へ通す）
+ * どれもサイトの要素には触らず、ブロックの位置に重ねて描くだけ（クリックは下へ通す）。
+ * 編集画面がプレビューを縮めて見せているときは、全体を倍率の逆数で描き（名札・ボタン・線の太さを画面の大きさのままにする）、
+ * 位置と大きさは文書の座標に倍率を掛けて置く（CORE_DESIGN.md 10.7）
  */
 function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
   const { host, shadow } = createUiHost(document, "tajushin-overlay", {
-    style: "inset:0;pointer-events:none;",
+    style: "inset:0;pointer-events:none;transform-origin:0 0;",
     css: `
       :host { --block: #0969da; --template: #8250df; --condition: #9a6700; }
       [hidden] { display: none !important; }
@@ -1330,12 +1348,20 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
     selected: shadow.querySelector<HTMLElement>(".gap.selected")!,
   };
   let labelKind: BlockKind | null = null;
+  let scale = 1;
+  const applyScale = (next: number): void => {
+    scale = next;
+    host.style.transform = next === 1 ? "" : `scale(${1 / next})`;
+  };
+  applyScale(previewView().scale);
+  // 置き直すのは Agent（見え方が変わると、測り直して描き直す）
+  const offView = onPreviewView((view) => applyScale(view.scale));
 
   function setRect(box: HTMLElement, rect: DOMRect): void {
-    box.style.left = `${rect.left}px`;
-    box.style.top = `${rect.top}px`;
-    box.style.width = `${rect.width}px`;
-    box.style.height = `${Math.max(rect.height, 4)}px`;
+    box.style.left = `${rect.left * scale}px`;
+    box.style.top = `${rect.top * scale}px`;
+    box.style.width = `${rect.width * scale}px`;
+    box.style.height = `${Math.max(rect.height * scale, 4)}px`;
   }
 
   return {
@@ -1377,9 +1403,9 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
       const line = gapLines[which];
       line.hidden = gap === null;
       if (!gap) return;
-      line.style.left = `${gap.left}px`;
-      line.style.top = `${gap.y - 1}px`;
-      line.style.width = `${gap.right - gap.left}px`;
+      line.style.left = `${gap.left * scale}px`;
+      line.style.top = `${gap.y * scale - 1}px`;
+      line.style.width = `${(gap.right - gap.left) * scale}px`;
     },
     /** テンプレート固有ブロックの覆いを、渡した位置に置き直す */
     tint(rects: readonly DOMRect[]): void {
@@ -1392,12 +1418,13 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
         rects,
         () => Object.assign(document.createElement("span"), { className: "badge", innerHTML: CONDITION_BADGE }),
         (badge, rect) => {
-          badge.style.left = `${rect.right}px`;
-          badge.style.top = `${rect.top}px`;
+          badge.style.left = `${rect.right * scale}px`;
+          badge.style.top = `${rect.top * scale}px`;
         },
       );
     },
     destroy(): void {
+      offView();
       host.remove();
     },
   };

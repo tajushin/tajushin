@@ -92,6 +92,12 @@ export type ToPreview =
     >
   | Message<"select", { key: string | null; reveal: boolean; moves: BlockMoves; insertion: InsertionPoint | null }>
   /**
+   * 編集画面での見え方（CORE_DESIGN.md 10.7）。scale はこの iframe に掛けている倍率（CSS の transform。1 が等倍）、
+   * left・right は枠に見えている横の範囲（文書の座標）。読み込んだとき（ready）と、変わったとき（倍率・枠の大きさ・枠の横の
+   * スクロール）に来る。プレビューは、自分の UI（Overlay・ツールバー）を倍率の逆数で描き、ツールバーを見えている範囲に置く
+   */
+  | Message<"view", { scale: number; left: number; right: number }>
+  /**
    * 親がほかのプレビューに切り替えて、このプレビューを隠す。その場の編集を終え（打った値は送ってある）、ポインタの下の表示を消す。
    * 隠している間は描画のメッセージが来ない。また見せるときに、今の木で描画のメッセージが来る
    */

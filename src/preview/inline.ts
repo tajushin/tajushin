@@ -49,6 +49,45 @@ export interface InlineEditor {
  */
 export const UI_ATTRIBUTE = "data-tajushin-ui";
 
+/** 編集画面でのプレビューの見え方（CORE_DESIGN.md 10.7） */
+export interface PreviewView {
+  /**
+   * 編集画面がプレビューの iframe に掛けている倍率（1 が等倍）。プレビューの文書に置く UI（createUiHost）は、
+   * この逆数で描いて、画面での大きさを倍率によらず同じにする。位置は、文書の座標に倍率を掛けた値で置く（UI の要素の中は、画面の px になる）
+   */
+  scale: number;
+  /**
+   * 編集画面の枠に見えている、横の範囲（文書の座標。getBoundingClientRect と同じ）。iframe が枠より広く、枠を横にスクロールして
+   * 見ているときは、iframe の一部だけが見える。UI はこの中に置く
+   */
+  left: number;
+  right: number;
+}
+
+/** 編集画面から受けた見え方。見えている範囲を受けていなければ、iframe の全体が見えているとみなす */
+let view = { scale: 1, left: -Infinity, right: Infinity };
+const viewListeners = new Set<(view: PreviewView) => void>();
+
+/** 編集画面でのプレビューの見え方（倍率と、見えている横の範囲） */
+export function previewView(): PreviewView {
+  return { scale: view.scale, left: Math.max(0, view.left), right: Math.min(innerWidth, view.right) };
+}
+
+/** 見え方（previewView）が変わったら呼ぶ。外す関数を返す */
+export function onPreviewView(listener: (view: PreviewView) => void): () => void {
+  viewListeners.add(listener);
+  return () => viewListeners.delete(listener);
+}
+
+/** 見え方を変える（Preview Agent が、編集画面から受けたときに呼ぶ） */
+export function setPreviewView(next: { scale: number; left: number; right: number }): void {
+  if (!(Number.isFinite(next.scale) && next.scale > 0) || !(next.left <= next.right)) return;
+  if (next.scale === view.scale && next.left === view.left && next.right === view.right) return;
+  view = { scale: next.scale, left: next.left, right: next.right };
+  const current = previewView();
+  for (const listener of viewListeners) listener(current);
+}
+
 /**
  * プレビューの文書に、tajushin の UI（Overlay・ツールバーなど）を置く要素を作る。
  * サイトの CSS が届かないよう Shadow DOM に入れ、<body> の外（<html> の直下）に、いちばん手前に置く。
