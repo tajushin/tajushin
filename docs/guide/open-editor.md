@@ -235,6 +235,7 @@ export async function startPreview(container?: HTMLElement): Promise<void> {
 | `parentOrigin` | Editor（管理画面）のオリジン。既定は同じオリジン |
 | `editors` | その場で編集する UI。後から `agent.addEditor()` で足してもよい |
 | `moveAnimation` | ↑↓ で並べ替えたときにブロックを滑らせて見せるか。`"auto"`（既定）は OS の「アニメーションを減らす」設定（`prefers-reduced-motion`）がオンなら動かさない。`"always"` は常に動かし、`"off"` は動かさない |
+| `onViewStart` | [見るだけのプレビュー](#見るだけのプレビュー)（`mountPreview`）として描き始める前に 1 度呼ぶ（引数は描く場所）。公開ページと同じ動き（`enableBlocks`）を付けるのに使う。Editor に開かれたときは呼ばない |
 | `csp` | プレビューの文書に入れる Content-Security-Policy（`"script-src 'self'; object-src 'none'; base-uri 'none'"` など）。最初に描く前に `<head>` に meta で入れる。描いた HTML の `on*` 属性などを止める、[無害化](/guide/definition#capabilities)から漏れたものへの備え。入れた後はページのほかのスクリプト（インラインのものなど）にも効き、外せない。`frame-ancestors` など meta では効かない指示は、ページの応答のヘッダーで送る |
 
 `createRichTextEditors()` は、`html-block`・`html-inline`・`html-list`・`html-dl`・装飾の無い文字（`string` の `inline: true`）の
@@ -243,3 +244,58 @@ export async function startPreview(container?: HTMLElement): Promise<void> {
 
 `startPreviewAgent` は iframe の外で呼ぶと例外を投げる。どのページ（テンプレート）からこの関数を呼ぶかは、
 プレビューの方式ごとに違う。次は [プレビューの 4 つの方式](/preview/) を読む。
+
+## 見るだけのプレビュー
+
+管理画面に、Editor を開かずにプレビューだけを出す（本文とメタ情報を一緒に直す画面で、本文の見え方を常に見せるなど）。
+`mountPreview` は、Editor のプレビューと同じページを iframe に読み込み、渡した内容を**公開したときの見え方**で描く。
+サイトの CSS・入れ物・[無害化](/guide/definition#capabilities)は、Editor のプレビューと同じになる。
+
+```ts
+import { mountPreview } from "tajushin/editor";
+
+const preview = mountPreview({
+  container: document.querySelector<HTMLElement>("#body-preview")!, // 大きさ（高さ）はサイトの CSS で決める
+  registry,
+  previews: [
+    { name: "pc", label: "PC", url: "/preview?target=PC", width: 1120, context: { device: "pc" } },
+    { name: "sp", label: "SP", url: "/preview?target=SP", width: 375, context: { device: "sp" } },
+  ],
+});
+preview.show(body); // 描く（本文が変わるたびに呼ぶ）
+document.querySelector("#show-sp")!.addEventListener("click", () => preview.select("sp"));
+```
+
+| オプション | 内容 |
+| --- | --- |
+| `container` | 置く場所。中に Shadow DOM を作り、iframe をこの要素の大きさに合わせる |
+| `registry` | Definition を登録した Registry |
+| `preview`・`previews` | `mountEditor` と同じ形（同じ設定を渡せる）。どちらか一方を渡す |
+| `template` | `mountEditor` と同じ |
+| `zoom` | 倍率。`"fit"`（既定）は、`width` のあるプレビューが枠より広ければ、枠の幅に収まるまで縮める（50% まで）。数（`0.75` など）ならその倍率 |
+| `onError` | 読み込めない・版が違う・描けないときに呼ぶ。省くとコンソールに出す |
+
+| 返すものの関数 | 内容 |
+| --- | --- |
+| `show(snapshot)` | 描く。何度呼んでもよく、最後に渡したものを描く。読み込み中なら、読み込めたときに描く |
+| `select(name)` | 見せるプレビューを切り替える（`previews` の `name`）。2 度目からは読み込み直さない |
+| `setZoom(zoom)` | 見せているプレビューの倍率を変える |
+| `destroy()` | 片付ける |
+
+- 表示条件は、見せているプレビューの `context` で評価する。`context` に `now` が無ければ、`show` を呼んだときの日時を使う。
+  評価できない条件のブロック（`context` に `device` が無いなど）は出さない。期間の始まり・終わりを過ぎても描き直さないので、
+  要るなら `show` を呼び直す。
+- 切り替え・倍率のボタンは出さない。管理画面のボタンから `select`・`setZoom` を呼ぶ。切り替えるたびに `mountPreview` を
+  呼び直さない（隠したプレビューの iframe は残る）。PC と SP を並べて同時に見せるなら、`mountPreview` を 2 つ置く。
+- プレビューのページは Editor のものと同じでよい。Preview Agent は、Editor から開かれたか `mountPreview` から開かれたかを、
+  受け取るメッセージで見分ける。開閉・タブを動かすには、`startPreviewAgent` の `onViewStart` で `enableBlocks` を呼ぶ。
+
+  ```ts
+  import { enableBlocks } from "tajushin/blocks/client";
+
+  startPreviewAgent({ renderer, onViewStart: (root) => enableBlocks(root) });
+  ```
+
+- クリックはサイトのまま動く（タブ・開閉）。リンクの遷移とフォームの送信だけ止める。枠・名札・選択は出さない。
+- `renderPublished` の結果を自分で iframe や要素に入れると、無害化が効かない（任意の HTML を出す型のブロックが、そのまま動く）。
+  管理画面でプレビューを出すときは、`mountPreview` を使う。

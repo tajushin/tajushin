@@ -122,6 +122,17 @@ export interface RenderContext {
    * 文字列で描いたときに Agent がページ全体にかける無害化と同じ規則（CORE_DESIGN.md 10.4）
    */
   inert?: (content: DocumentFragment) => void;
+  /**
+   * 公開モードでも、Node の前後にマーカーを出す（編集モードでは常に出す）。見るだけのプレビュー（mountPreview）で、Preview Agent が
+   * 無害化するブロックの範囲を知るために入れる（CORE_DESIGN.md 10.8.2）。Renderer の側（createHtmlRenderer・フレームワークの Adapter）が従い、
+   * 描き方は気にしなくてよい
+   */
+  markers?: boolean;
+}
+
+/** Node の前後にマーカーを出すか（編集モードか、RenderContext.markers） */
+export function wantsMarkers(ctx: RenderContext): boolean {
+  return ctx.mode === "edit" || ctx.markers === true;
 }
 
 /** 編集モードで畳む Node の行に出すもの */
@@ -404,7 +415,7 @@ function checkKey(key: string): string {
 
 /**
  * 型名 → HtmlComponent の対応表から Renderer を作る。
- * 編集モードでは各 Node の前後にコメントのマーカーを出す（CORE_DESIGN.md 9.3）。
+ * 編集モード（と RenderContext.markers）では各 Node の前後にコメントのマーカーを出す（CORE_DESIGN.md 9.3）。
  * 公開モードでは、評価しなかった表示条件（ResolvedNode.when）のある Node を <template> に入れて描く（conditionalHtml）。
  * 編集モードでは条件にかかわらず描く（隠すと選べない・直せない）
  */
@@ -431,8 +442,8 @@ export function createHtmlRenderer(components: Readonly<Record<TypeName, HtmlCom
     const component = components[node.type];
     const args = { node, props: node.props, slots, ctx, ...place };
     const html = component ? String(await component(args)) : unknownNode(node, ctx);
-    if (ctx.mode === "edit") return markerStart(node.key) + html + markerEnd(node.key);
-    return node.when?.length ? conditionalHtml(node.when, html) : html;
+    const out = ctx.mode === "publish" && node.when?.length ? conditionalHtml(node.when, html) : html;
+    return wantsMarkers(ctx) ? markerStart(node.key) + out + markerEnd(node.key) : out;
   }
   return {
     renderToString: (tree, ctx) => render(tree, ctx),
@@ -483,8 +494,16 @@ export function conditionalHtml(when: readonly Condition[], html: string): strin
  */
 export async function renderPublished(snapshot: RootSnapshot, options: ResolveOptions & { renderer: Renderer }): Promise<string> {
   const { renderer, ...resolveOptions } = options;
-  const tree = resolve(readSnapshot(snapshot).node, resolveOptions);
+  const tree = resolvePublished(snapshot, resolveOptions);
   return renderer.renderToString(tree, { mode: "publish", ...(options.context ? { context: options.context } : {}) });
+}
+
+/**
+ * 保存した内容（RootSnapshot）を、公開ページで描く木にする（renderPublished が描く前にすること。見るだけのプレビュー mountPreview も使う）。
+ * 読めない形（後の版の tajushin が保存した形など）なら例外を投げる
+ */
+export function resolvePublished(snapshot: RootSnapshot, options: ResolveOptions): ResolvedNode {
+  return resolve(readSnapshot(snapshot).node, options);
 }
 
 /**

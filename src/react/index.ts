@@ -23,6 +23,7 @@ import {
   editablePropAttrs,
   markerOf,
   markerText,
+  wantsMarkers,
   nodeFrameAttrs,
   parseHtmlPart,
   prepareFrameworkTree,
@@ -162,7 +163,7 @@ export function createReactRenderer(options: ReactRendererOptions): ReactRendere
    */
   function framed(state: State, nodeKey: string, content: ReactNode): ReactNode {
     const key = `n:${nodeKey}`;
-    if (state.ctx.mode !== "edit") return h(Fragment, { key }, content);
+    if (!wantsMarkers(state.ctx)) return h(Fragment, { key }, content);
     if (state.ssr) {
       return h(Fragment, { key }, raw(state.ssr, `<!--${markerText(nodeKey)}-->`), content, raw(state.ssr, `<!--${markerText(nodeKey, true)}-->`));
     }

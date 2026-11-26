@@ -1,0 +1,50 @@
+/* プレビューの iframe の枠（frames.ts）。mountEditor と mountPreview の Shadow DOM に入れる */
+
+/*
+ * プレビューの iframe を同じマスに重ねる。見せていないものは visibility: hidden にし、大きさを保つ
+ * （display: none にすると、中の文書の大きさが 0 になり、スクロールの位置を失いうる）
+ */
+.frames {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100%;
+}
+
+/*
+ * プレビュー 1 つの枠。倍率（--scale）を掛けた後の大きさにし、中の iframe を transform で縮める・広げる（CORE_DESIGN.md 10.7）。
+ * transform は描く大きさを変えるだけで、並べる大きさは変えないので、枠で決める。はみ出す iframe の元の大きさは切る
+ */
+.frames .frame {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  /* 幅を決めたプレビューは、枠より狭ければ中央に置き、広ければ左に寄せて横にスクロールする */
+  margin-inline: auto;
+  overflow: clip;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+
+.frames .frame[data-width] {
+  width: calc(var(--frame-width) * var(--scale, 1));
+}
+
+/* 幅を決めていないプレビューは、倍率で割った幅で描く（縮めると、ページは広い画面のように並ぶ。ブラウザの拡大縮小と同じ） */
+.frames iframe {
+  display: block;
+  width: calc(100% / var(--scale, 1));
+  height: calc(100% / var(--scale, 1));
+  border: 0;
+  transform: scale(var(--scale, 1));
+  transform-origin: 0 0;
+}
+
+/* 幅を決めたプレビューは、その幅のまま描く（割り戻すと端数が出て、メディアクエリの境目がずれうる） */
+.frames .frame[data-width] iframe {
+  width: var(--frame-width);
+}
+
+.frames .frame[data-hidden] {
+  visibility: hidden;
+}

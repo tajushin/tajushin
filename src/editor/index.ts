@@ -37,9 +37,6 @@ import {
 import { CONDITION_ICON, MOVE_DOWN_ICON, MOVE_UP_ICON, blockIcon, strokeIcon } from "../preview/icons";
 import {
   PROTOCOL,
-  isProtocolMessage,
-  otherProtocolVersion,
-  versionLabel,
   type BlockMoves,
   type FromPreview,
   type BlockSlots,
@@ -52,14 +49,18 @@ import { VERSION } from "../version";
 import { DEFAULT_IMAGE_ACCEPT, PendingAssets } from "./assets";
 import { choiceDialog, confirmDialog, type ConfirmDialogOptions, type DialogChoice } from "./dialog";
 import editorCss from "./editor.css?inline";
+import framesCss from "./frames.css?inline";
 import { collapsedNotes, conditionNote, withParticle, type CollapseOptions } from "./collapse";
-import { nextZoomLevel, previewEntries, zoomScale, type PreviewEntry, type PreviewOption, type PreviewZoom } from "./previews";
+import { createPreviewFrames, newPreviewFrame, type PreviewFrame as BasePreviewFrame } from "./frames";
+import { nextZoomLevel, previewEntries, type PreviewOption, type PreviewZoom } from "./previews";
 import { inheritedFromPage, resolvePreviewSource, type PreviewSource } from "./template";
 import { editorTexts, type EditorTexts, type SaveMode } from "./texts";
 
 export { alertDialog, confirmDialog, type AlertDialogOptions, type ConfirmDialogOptions } from "./dialog";
 export type { PreviewOption } from "./previews";
 export { EDITOR_TEXTS, type EditorTexts, type SaveMode } from "./texts";
+export { mountPreview, type MountPreviewBaseOptions, type MountPreviewOptions, type PreviewHandle } from "./mount-preview";
+export type { PreviewZoom } from "./previews";
 export type { PreviewHtml, PreviewSource, PreviewUrl } from "./template";
 
 // 管理画面に組み込む Editor（CORE_DESIGN.md 10.1・13 章）。
@@ -171,20 +172,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const frames: PreviewFrame[] = previewEntries(
     options,
     devices.map((d) => d.value),
-  ).map((entry) => ({
-    entry,
-    box: null,
-    iframe: null,
-    origin: "",
-    loading: null,
-    ready: false,
-    mismatch: null,
-    sentAssets: -1,
-    reveal: false,
-    zoom: "fit",
-    scale: 1,
-    sentView: "",
-  }));
+  ).map((entry) => ({ ...newPreviewFrame(entry), sentAssets: -1, reveal: false }));
   /** 見せているプレビュー */
   let active = frames[0]!;
   /** プレビューを切り替えられるか（2 つ以上あるか）。ツールバーの切り替えと、プレビューの呼び方を決める */
@@ -260,7 +248,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   host.className = "tajushin-editor";
   const shadow = host.attachShadow({ mode: "open" });
   const style = document.createElement("style");
-  style.textContent = editorCss;
+  style.textContent = framesCss + editorCss;
 
   const undoButton = toolbarButton("undo", "元に戻す", "元に戻す (Ctrl+Z)");
   const redoButton = toolbarButton("redo", "やり直す", "やり直す (Ctrl+Shift+Z)");
@@ -324,7 +312,23 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       previewSwitch.append(button);
     }
   }
-  createFrame(active, firstSource);
+  /** プレビューの iframe（読み込み・版の検査・倍率の枠・見え方。frames.ts） */
+  const previews = createPreviewFrames(frames, {
+    frameBox,
+    stage,
+    page,
+    title: previewName,
+    mismatchMessage: (version) =>
+      `プレビューの tajushin の版（${version}）が編集画面の版（${VERSION}）と違うため、プレビューに描けません。` +
+      "プレビューのページが読む tajushin を、編集画面と同じ版にしてください",
+    onMessage: onPreviewMessage,
+    onMismatch: () => updateToolbar(),
+    onZoom: (frame) => {
+      if (frame === active) updateZoom();
+    },
+  });
+  previews.create(active, firstSource);
+  updateFrames();
 
   for (const set of paletteSets()) {
     const list = h("div", { class: "palette-blocks" });
@@ -412,48 +416,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   // ───────────── プレビューとのやり取り ─────────────
 
-  /**
-   * プレビューの iframe を作って読み込む（プレビューを初めて見せるとき）。iframe は、倍率を掛けた大きさの枠（box）に入れる
-   * （transform は描く大きさを変えるだけなので、並べる大きさは枠で決める。editor.css）
-   */
-  function createFrame(frame: PreviewFrame, source: ResolvedPreviewSource): void {
-    const iframe = h("iframe", { title: previewName(frame) });
-    const box = h("div", { class: "frame" }, iframe);
-    if (frame.entry.width !== undefined) {
-      box.dataset.width = "";
-      box.style.setProperty("--frame-width", `${frame.entry.width}px`);
-    }
-    if ("src" in source) iframe.src = source.src;
-    else iframe.srcdoc = source.srcdoc;
-    frame.box = box;
-    frame.iframe = iframe;
-    frame.origin = source.origin;
-    frameBox.append(box);
-    applyZoom(frame);
-    updateFrames();
-  }
-
-  /** プレビューの読み込み方を決めて（html の関数はここで呼ぶ）、iframe を作る。失敗したら、次に見せるときにやり直す */
-  function loadFrame(frame: PreviewFrame): Promise<void> {
-    frame.loading ??= resolvePreviewSource(frame.entry.source, location.href, page).then(
-      (source) => {
-        if (!destroyed) createFrame(frame, source);
-      },
-      (err: unknown) => {
-        frame.loading = null;
-        throw err;
-      },
-    );
-    return frame.loading;
-  }
-
-  /** 見せているプレビューに合わせて、iframe の見せ方と切り替えのボタンを変える */
+  /** 見せているプレビューに合わせて、切り替えのボタンを変える */
   function updateFrames(): void {
-    frames.forEach((frame, i) => {
-      // 隠した iframe は visibility: hidden（editor.css）。Tab でも入らず、読み上げにも出ない
-      frame.box?.toggleAttribute("data-hidden", frame !== active);
-      previewSwitch.children[i]?.setAttribute("aria-pressed", String(frame === active));
-    });
+    frames.forEach((frame, i) => previewSwitch.children[i]?.setAttribute("aria-pressed", String(frame === active)));
   }
 
   /**
@@ -471,7 +436,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     activate(next);
     if (next.iframe) return;
     try {
-      await loadFrame(next); // 読み込めば ready が来て、描画を送る
+      await previews.load(next); // 読み込めば ready が来て、描画を送る
     } catch (err) {
       console.error(err);
       setStatus(`${previewName(next)}を読み込めませんでした: ${err instanceof Error ? err.message : String(err)}`);
@@ -482,6 +447,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   /** frame を見せる（iframe の見せ方・ボタン・ツールバーを合わせ、読み込んであれば今の木で描かせる。まだなら ready で描かせる） */
   function activate(frame: PreviewFrame): void {
     active = frame;
+    previews.activate(frame);
     updateFrames();
     updateZoom();
     updateToolbar();
@@ -525,52 +491,20 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   }
 
   function send(message: ToPreview): void {
-    sendTo(active, message);
-  }
-
-  function sendTo(frame: PreviewFrame, message: ToPreview): void {
-    if (frame.ready) frame.iframe?.contentWindow?.postMessage(message, frame.origin);
+    previews.send(message);
   }
 
   // ───────────── 倍率（CORE_DESIGN.md 10.7） ─────────────
 
   /** プレビューの倍率を変える（幅に合わせるなら "fit"） */
   function setZoom(frame: PreviewFrame, zoom: PreviewZoom): void {
-    frame.zoom = zoom;
-    applyZoom(frame);
+    previews.setZoom(frame, zoom);
   }
 
   /** 見せているプレビューを、縮小・拡大の次の段にする */
   function stepZoom(direction: -1 | 1): void {
     const next = nextZoomLevel(active.scale, direction);
     if (next !== null) setZoom(active, next);
-  }
-
-  /** プレビューの枠に倍率を掛ける（幅に合わせるなら、今の枠の幅から求め直す）。プレビューに見え方を知らせる */
-  function applyZoom(frame: PreviewFrame): void {
-    frame.scale = zoomScale(frame.zoom, frame.entry.width, frameBox.clientWidth);
-    frame.box?.style.setProperty("--scale", String(frame.scale));
-    sendView(frame);
-    if (frame === active) updateZoom();
-  }
-
-  /**
-   * プレビューに、編集画面での見え方（倍率と、枠に見えている横の範囲）を知らせる。変わったときだけ送る。
-   * プレビューは、自分の UI を倍率の逆数で描いて画面での大きさを保ち、ツールバーを見えている範囲に置く
-   */
-  function sendView(frame: PreviewFrame): void {
-    if (!frame.ready || !frame.box) return;
-    const { scale } = frame;
-    const box = frame.box.getBoundingClientRect();
-    const viewLeft = stage.getBoundingClientRect().left + stage.clientLeft;
-    const viewRight = viewLeft + stage.clientWidth;
-    // 文書の座標（iframe の左端から、倍率を掛ける前の px）にする
-    const left = Math.floor((Math.max(box.left, viewLeft) - box.left) / scale);
-    const right = Math.ceil((Math.min(box.right, viewRight) - box.left) / scale);
-    const key = `${scale} ${left} ${right}`;
-    if (key === frame.sentView) return;
-    frame.sentView = key;
-    sendTo(frame, { protocol: PROTOCOL, type: "view", scale, left, right });
   }
 
   /** ツールバーの倍率の表示を、見せているプレビューに合わせる */
@@ -580,24 +514,6 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     zoomInButton.disabled = nextZoomLevel(active.scale, 1) === null;
     fitToggle.setAttribute("aria-pressed", String(active.zoom === "fit"));
   }
-
-  // 枠の幅が変わったら（画面の大きさ・ドロワー）、幅に合わせているプレビューの倍率を求め直す
-  const frameBoxObserver = new ResizeObserver(() => {
-    for (const frame of frames) if (frame.box) applyZoom(frame);
-  });
-  frameBoxObserver.observe(frameBox);
-  // 枠を横にスクロールしたら、見えている範囲を知らせ直す（フレームごとにまとめる）
-  let viewFrame = 0;
-  stage.addEventListener(
-    "scroll",
-    () => {
-      cancelAnimationFrame(viewFrame);
-      viewFrame = requestAnimationFrame(() => {
-        for (const frame of frames) sendView(frame);
-      });
-    },
-    { passive: true },
-  );
 
   let renderFrame = 0;
   /** 次に送る描画に入る変更が、すべてプレビューからのものか */
@@ -650,33 +566,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     });
   }
 
-  function onMessage(e: MessageEvent): void {
-    const frame = frames.find((f) => f.iframe !== null && e.source === f.iframe.contentWindow);
-    if (!frame || e.origin !== frame.origin) return;
-    const other = otherProtocolVersion(e.data);
-    if (other !== null) {
-      // メッセージの中身は版ごとに違うので、やり取りしない（docs/guide/compatibility.md）
-      frame.ready = false;
-      const label = versionLabel(other);
-      if (frame.mismatch === null) console.error(`[tajushin] プレビューの tajushin が ${label}、編集画面が ${VERSION} で、版が違います`);
-      frame.mismatch =
-        `プレビューの tajushin の版（${label}）が編集画面の版（${VERSION}）と違うため、プレビューに描けません。` +
-        "プレビューのページが読む tajushin を、編集画面と同じ版にしてください";
-      updateToolbar();
-      return;
-    }
-    if (!isProtocolMessage(e.data)) return;
-    const message = e.data as FromPreview;
+  /** プレビューからのメッセージ（版の検査と、読み込みの状態・見え方は frames.ts が済ませてある） */
+  function onPreviewMessage(frame: PreviewFrame, message: FromPreview): void {
     // 見せていないプレビューからは、読み込みの知らせ・その場の編集（隠す前に打った値と、編集の区切り）・エラーだけを受ける
     if (frame !== active && !FROM_HIDDEN_PREVIEW.has(message.type)) return;
     switch (message.type) {
       case "ready": // iframe を読み込み直したとき（HMR の全体再読み込みなど）にも来る
-        frame.ready = true;
-        frame.mismatch = null;
         frame.sentAssets = -1;
-        // 見え方は、隠しているプレビューにも送る（Agent は等倍・全体が見えているとして起動する）
-        frame.sentView = "";
-        sendView(frame);
         // 隠しているプレビューには、見せるときに送る
         if (frame === active) {
           updateToolbar();
@@ -1899,7 +1795,6 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   redoButton.addEventListener("click", () => session.redo());
   saveButton.addEventListener("click", () => void save());
   closeButton.addEventListener("click", () => void close());
-  addEventListener("message", onMessage);
   addEventListener("keydown", onKeyDown);
   addEventListener("beforeunload", onBeforeUnload);
 
@@ -1908,11 +1803,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     cancelAnimationFrame(renderFrame);
     clearTimeout(noticeTimer);
     unsubscribe();
-    removeEventListener("message", onMessage);
     removeEventListener("keydown", onKeyDown);
     removeEventListener("beforeunload", onBeforeUnload);
-    frameBoxObserver.disconnect();
-    cancelAnimationFrame(viewFrame);
+    previews.destroy();
     for (const query of drawerQueries) query.removeEventListener("change", closeDrawer);
     document.documentElement.style.overflow = previousOverflow;
     screen.close();
@@ -1928,33 +1821,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 }
 
 /** 編集画面のプレビュー 1 つと、その iframe の状態 */
-interface PreviewFrame {
-  entry: PreviewEntry;
-  /** iframe を入れる、倍率を掛けた大きさの枠。初めて見せるまでは null */
-  box: HTMLElement | null;
-  /** 初めて見せるまでは null */
-  iframe: HTMLIFrameElement | null;
-  /** プレビューのオリジン（iframe を作るときに決まる） */
-  origin: string;
-  /** 読み込み方を決めている途中か、決めたもの（失敗したら null に戻し、次に見せるときにやり直す） */
-  loading: Promise<void> | null;
-  /** Agent が起動して、メッセージを受け付けるか */
-  ready: boolean;
-  /** プレビューの tajushin が違う版のときの知らせ。消さずにツールバーに出し続ける（プレビューには描かない） */
-  mismatch: string | null;
+interface PreviewFrame extends BasePreviewFrame {
   /** 送った画像の版（PendingAssets.version）。プレビューを読み込み直したら送り直す */
   sentAssets: number;
   /** 次の描画で、選んでいるブロックを画面内に出してもらうか（切り替えて見せたとき） */
   reveal: boolean;
-  /** 倍率（幅に合わせるなら "fit"）。プレビューごとに持つ */
-  zoom: PreviewZoom;
-  /** 今掛けている倍率（zoom が "fit" なら、枠の幅から求めたもの） */
-  scale: number;
-  /** プレビューに最後に知らせた見え方（倍率と見えている範囲）。同じなら送らない。読み込み直したら空にする */
-  sentView: string;
 }
-
-type ResolvedPreviewSource = Awaited<ReturnType<typeof resolvePreviewSource>>;
 
 /**
  * 見せていないプレビューから受けるメッセージ。隠す前にその場の編集で打った値と、編集の区切りは、切り替えた後に届くことがある。

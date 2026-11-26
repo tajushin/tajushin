@@ -1028,6 +1028,120 @@ defineType({
   しているとき、ブロックの右端に揃えると、枠の外に出てしまうため。
 - 親の UI（iframe の外）に、プレビューの座標を出すものは今は無い。出すときは、倍率と枠の位置で換算する。
 
+### 10.8 見るだけのプレビュー（mountPreview）
+
+管理画面に、Editor を開く前から本文のプレビューを出しておきたい場面がある（本文とメタ情報を一緒に直す画面で、本文の見え方を
+常に見せる。まだ保存していない本文も見せる。13.2 の反映と組み合わせる）。今は Preview Agent が親を Editor と決めているので、
+サイトはプレビューのページを自分で iframe に開き、`renderPublished` で描くことになる。そうすると次のことが起きる。
+
+- 無害化（10.4）が効かない。`raw-html`・`script` の型のブロックが、プレビューの文書でそのまま動く（CSP だけが頼りになる）。
+- サイトの CSS・入れ物の用意・倍率（10.7）を、Editor のプレビューと別に書くことになり、見え方がずれうる。
+
+そこで、Editor を開かずにプレビューだけを出す `mountPreview` を `tajushin/editor` に用意する。プレビューのページは
+Editor のものと同じでよく（同じ `startPreviewAgent`）、Agent は親から来るメッセージで、見るだけの描画をする。
+
+- 無害化の関数を公開する案と、`renderPublished` に無害化のオプションを付ける案は採らない。`renderPublished` は DOM を使わず
+  文字列で描くので、無害化も文字列の解析になり、ブラウザの解析とずれてすり抜けうる（10.4 で避けたもの）。無害化の関数だけを
+  公開しても、CSS・入れ物・倍率はサイトが書くことになる。
+- プレビューのページが、Editor に開かれたのか `mountPreview` に開かれたのかを知る仕組み（URL に頼らずに知る）は作らない。
+  プレビューごとの違いは、今のまま URL のクエリか、`html`・`stylesheets`・`bodyClass` で渡す（10.6.1）。
+
+#### 10.8.1 形
+
+```ts
+function mountPreview(options: {
+  container: HTMLElement;            // 置く場所。中に Shadow DOM を作り、iframe をその大きさに合わせる（高さはサイトの CSS で決める）
+  registry: Registry;
+  template?: string;                 // mountEditor と同じ
+  preview?: PreviewSource;           // mountEditor と同じ形。どちらか一方を渡す
+  previews?: readonly PreviewOption[];
+  zoom?: "fit" | number;             // 倍率（10.7）。既定は "fit"
+  onError?: (error: Error) => void;  // 読み込めない・版が違う・描けない。省くとコンソールに出す
+}): PreviewHandle;
+
+interface PreviewHandle {
+  /** 描く。何度呼んでもよく、最後に渡したものを描く（読み込み中なら、読み込めたときに描く） */
+  show(snapshot: RootSnapshot): void;
+  /** 見せるプレビューを切り替える（previews の name） */
+  select(name: string): void;
+  /** 倍率を変える */
+  setZoom(zoom: "fit" | number): void;
+  destroy(): void;
+}
+```
+
+- `preview`・`previews` は `mountEditor` と同じ形にし、管理画面は同じ設定を両方に渡せるようにする。
+- 切り替えと倍率のボタンは出さない（管理画面の中の小さな枠に置くので、操作は管理画面が自分の UI で出し、`select`・`setZoom` を呼ぶ）。
+- 切り替えるたびに `mountPreview` を呼び直さない。PC と SP などを `previews` に並べて 1 度呼び、`select` で切り替える。
+  `show` で渡した内容は、見せているプレビューに描き、隠しているプレビューには見せるときに描く（10.6.2 と同じ）。
+  PC と SP を並べて同時に見せたいときは、`mountPreview` を 2 つ置く。
+- iframe はプレビューごとに持ち、初めて見せるときに読み込む（10.6.2 と同じ）。読み込み方（URL・HTML のテンプレートと import map の引き継ぎ）、
+  版の違いの検査、倍率の枠と `view` のメッセージは、`mountEditor` と同じ処理を使う（実装では、プレビューの iframe を扱う部分を
+  `mountEditor` から切り出して、両方で使う）。
+
+#### 10.8.2 描き方
+
+見るだけのプレビューは、**公開したときの見え方**で描く（そのプレビューの文脈で、公開ページに出るもの）。
+
+- 親が、プレビューの文脈で Resolve する。文脈に `now` が無ければ、`show` を呼んだときの日時を入れる。評価できない条件のブロック
+  （文脈に値が無いもの）は、`applyConditions` と同じく出さない（`withoutPendingConditions`）。木には条件を残さない。
+- Agent は公開モード（`mode: "publish"`）で描く。空の入れ物の目印・畳んだ行・開いたままのディスクロージャーなど、
+  編集モードだけのものは出ない。`RenderContext.context` には、プレビューの文脈が渡る。
+- 無害化は編集モードと同じ規則（10.4）で、同じ経路を通す（`<template>` で解析し、無害化してから入れる。`csp` も同じ）。
+  ブロックの中の埋め込みを目印に置き換えるには、ブロックの範囲が要る。公開モードではマーカーを出さないので、
+  `RenderContext` に `markers`（公開モードでも Node の前後にマーカーを出す）を足し、Agent が見るだけの描画で入れる。
+  - `createHtmlRenderer` と、フレームワークの Adapter（Vue・React・Svelte。React はクライアントで描くとき `locate` で位置を知らせる）が
+    これに従う。サイトの描き方は変えなくてよい（マーカーは Renderer の側が足す）。
+  - 範囲が分からないブロックが残ったら（マーカーを出せない Renderer など）、描いた中の埋め込みをすべて目印に置き換える（安全な側に倒す）。
+- 公開ページの動き（ディスクロージャーの開閉・タブ）は、サイトが付ける。`startPreviewAgent` に `onViewStart(container)` を足し、
+  Agent は見るだけの描画を始める前に 1 度呼ぶ。サイトはそこで `enableBlocks(container)` を呼ぶ（描き直しても効く）。
+  Editor に開かれたときは呼ばない（編集モードでは呼ばない、という今の決まりのまま）。
+
+#### 10.8.3 プレビューの中の振る舞い
+
+| | Editor のプレビュー | 見るだけのプレビュー |
+| --- | --- | --- |
+| 描き方 | 編集モード。表示条件にかかわらず描く | 公開モード。文脈で評価し、出るものだけを描く |
+| 枠・名札・ブロックの間・表示条件の印 | 出す | 出さない |
+| クリック | ブロックの選択に使う | サイトのまま（タブ・ディスクロージャーが動く）。リンクの遷移とフォームの送信だけ止める |
+| キー（Ctrl+Z など） | 親に送る | 送らない |
+| その場の編集 | する | しない（`editors` は使わない） |
+| 無害化・`csp` | する | 同じ |
+
+- リンクの遷移を止めるのは、iframe がサイトのページへ移ってしまうため。ページ内のリンク（`#…`）も止める（今と同じ）。
+- Agent は、最初に受けたメッセージで振る舞いを決める（`render` なら Editor、`show` なら見るだけ）。1 つの iframe を
+  両方から使うことはないので、途中で切り替える手順は持たない。
+
+#### 10.8.4 メッセージ
+
+| 向き | メッセージ |
+| --- | --- |
+| 親 → iframe | `show`（木・文脈・中身を描く場所の class・無害化する型）、`view`（倍率と見えている範囲。10.7.2） |
+| iframe → 親 | `ready`、`rendered`、`error` |
+
+- `ready` が来たら、親は `view` と、最後に渡された内容の `show` を送る（Editor の `render` と同じ順）。
+- 版が違えば描かない（10.3）。`onError` に知らせる。
+
+#### 10.8.5 持たないもの
+
+- 無害化の関数の公開と、`renderPublished` の無害化のオプション（上のとおり）。
+- 切り替え・倍率のボタン（管理画面が出す）。
+- 高さを中身に合わせて伸ばすこと（iframe の中身の高さを親に知らせる仕組みが要る。今は、枠の高さの中で iframe の中がスクロールする）。
+- 期間の始まり・終わりの時刻を過ぎたときに、ひとりでに描き直すこと（`show` を呼び直す。時刻は `nextConditionChange` で求められる）。
+- 見るだけのプレビューで、編集の見え方（すべてのブロックを描く）を選ぶこと。要る場面が出たら、`show` のオプションで足す。
+
+#### 10.8.6 進める順
+
+1. プレビューの iframe を扱う部分（読み込み・版の検査・倍率の枠・`view`）を `mountEditor` から切り出す（振る舞いは変えない）。
+2. `RenderContext.markers` と、それに従う `createHtmlRenderer`・Vue・React・Svelte の Adapter。範囲が分からないときの無害化。
+3. Agent の見るだけの描画（`show`・`onViewStart`・クリックとキーの扱い）。
+4. `mountPreview` と、ドキュメント（`docs/guide/open-editor.md` に節を足し、`docs/guide/storage.md` の「保存先を呼び出し元のフォームにする」から、
+   反映した本文を `show` で見せる例を案内する）。組み込みの手引き（`llms-full.txt`）の「`renderPublished` の結果を管理画面で見せると、
+   無害化が効かない」を、`mountPreview` の案内に置き換える。
+
+1〜4 は実装した（利用者向けの説明は `docs/guide/open-editor.md` の「見るだけのプレビュー」）。保存した内容から公開する木を作る処理は、
+`tajushin/renderer` の `resolvePublished` にした（`renderPublished` と `mountPreview` で同じものを使う）。
+
 ## 11. Storage
 
 ```ts

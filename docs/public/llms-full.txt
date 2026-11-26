@@ -157,9 +157,6 @@
   （`tajushin/client`）を呼ぶ。** 呼ばないと、条件のあるブロックはどれも出ない。中身を描き直したら、もう一度呼ぶ。
 - **保存するときに描いた HTML・キャッシュした HTML は、期間の始まり・終わりを過ぎても変わらない。** 描き直す時刻は
   `nextConditionChange`（`tajushin/core`）で求める。描き直しを予約する仕組みは、サイトで用意する。
-- **`renderPublished` の結果を管理画面などで見せるときは、プレビューの無害化が効かない。** 無害化するのは Preview Agent だけ。
-  `capabilities` に `raw-html`・`script` のある型を使うなら、CSP（`script-src` を絞る）を付けたページか、sandbox の iframe で見せる
-  （`docs/guide/definition.md` の「任意の HTML を出すブロック（capabilities）」）。
 - **保存するときに描いた HTML は、検査されずにそのまま公開される。** 保存の API を呼べる人を信頼できるときだけ使う。Renderer や
   Definition を直しても、ページを保存し直すまで古い HTML のまま。
 
@@ -177,6 +174,10 @@
 - **TypeScript で `mountEditor` の設定を包む関数を書くなら、`MountEditorOptions` を `Omit` しない。** `MountEditorBaseOptions` と
   `MountEditorPreviews` を組み合わせる（`docs/guide/open-editor.md` の「Editor を開く」）。
 - **保存したら、公開ページを描き直す。** `onClose({ saved })` の `saved` が `true` なら描き直す。
+- **管理画面に、Editor の外でプレビューを出すなら `mountPreview`（`tajushin/editor`）を使う**（`docs/guide/open-editor.md` の「見るだけのプレビュー」）。
+  `renderPublished` の結果を自分で iframe や要素に入れると、プレビューの無害化が効かず、`capabilities` に `raw-html`・`script` のある型の
+  ブロックがそのまま動く。開閉・タブを動かすには、プレビューのページの `startPreviewAgent` に `onViewStart` を渡して `enableBlocks` を呼ぶ。
+  PC・SP の切り替えは `select` で行い、`mountPreview` を呼び直さない。
 - **サイトの側の確認・お知らせには `confirmDialog()`・`alertDialog()`（`tajushin/editor`）を使える**（画面を離れる前の確認など）。
   `<dialog>` で出すので、`window.confirm()` が使えない環境（sandbox の iframe など。常に `false` を返す）でも動く
   （`docs/guide/open-editor.md` の「確認・お知らせのダイアログ」）。

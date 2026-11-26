@@ -67,6 +67,12 @@ export interface PreviewAgentOptions {
    * meta では効かない指示（frame-ancestors・report-uri・sandbox）は、ページの応答のヘッダーで送る
    */
   csp?: string;
+  /**
+   * 見るだけのプレビュー（tajushin/editor の mountPreview）として描き始める前に、1 度呼ぶ（CORE_DESIGN.md 10.8）。
+   * 見るだけのプレビューは公開モードで描くので、ここで公開ページと同じ動き（tajushin/blocks/client の enableBlocks(container)）を付ける。
+   * Editor のプレビューとして開かれたときは呼ばない
+   */
+  onViewStart?: (container: HTMLElement) => void;
 }
 
 export interface PreviewAgent {
@@ -145,6 +151,11 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   if (options.csp) addCsp(options.csp);
 
   let tree: ResolvedNode | null = null;
+  /**
+   * このプレビューの役目。最初に受けた描画のメッセージで決まり、変わらない（CORE_DESIGN.md 10.8.3）。
+   * "edit" は Editor のプレビュー（render）、"view" は見るだけのプレビュー（show）
+   */
+  let role: "edit" | "view" | null = null;
   /** 親が見せているプレビューの文脈。Renderer に RenderContext.context で渡す */
   let context: ConditionContext | undefined;
   /** 畳むブロック（キー → 名札と、満たさなかった条件）。Renderer に RenderContext.collapsed で渡す */
@@ -252,21 +263,26 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       const keys = inertKeys;
       // 描き始めたときの畳むもの（描き終えるまでに次の描画のメッセージで変わっても、この描画の HTML に合わせる）
       const hasCollapsed = collapsed.size > 0;
-      const ctx: RenderContext = {
-        mode: "edit",
-        ...(context ? { context } : {}),
-        ...(collapsed.size > 0 ? { collapsed } : {}),
-        view: {
-          get: (key, initial) => {
-            const value = view.get(key);
-            shown.set(key, value ?? initial);
-            return value;
-          },
-        },
-        // クライアントで描く Renderer が、HTML の描き方の部分を解析した直後に通す（文字列で描くときと同じ無害化）。
-        // 畳んだ行の組み立ては、その後で parseHtmlPart がする
-        inert: (content) => void makeInert(content, keys),
-      };
+      // クライアントで描く Renderer が、HTML の描き方の部分を解析した直後に通す（文字列で描くときと同じ無害化）。
+      // 畳んだ行の組み立ては、その後で parseHtmlPart がする
+      const inert = (content: DocumentFragment): void => void makeInert(content, keys);
+      const ctx: RenderContext =
+        role === "view"
+          ? // 見るだけのプレビューは公開モードで描く。無害化するブロックの範囲を知るため、マーカーは出させる
+            { mode: "publish", markers: true, ...(context ? { context } : {}), inert }
+          : {
+              mode: "edit",
+              ...(context ? { context } : {}),
+              ...(collapsed.size > 0 ? { collapsed } : {}),
+              view: {
+                get: (key, initial) => {
+                  const value = view.get(key);
+                  shown.set(key, value ?? initial);
+                  return value;
+                },
+              },
+              inert,
+            };
       // DOM に反映する関数（反映した後のマーカーを返す）。クライアントで描く Renderer はそれ自身が、文字列で描くならここで作る
       const mount = mountHandle();
       let commit: () => Promise<Map<string, NodeRange>>;
@@ -295,7 +311,9 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
           // 畳んだ行の <template> を、置き場所に合う要素にして取り出す（マーカーはそのまま）。畳むものが無ければ探さない。
           // 無害化より前に取り出す（無害化は <template> の中身を見ないので、取り出した中身も無害化する）
           if (hasCollapsed) expandCollapsed(template.content);
-          const scanned = makeInert(template.content, keys);
+          // 見るだけのプレビューでは、木のブロックはどれも描かれるはずなので、無害化するブロックの範囲が見つからなければ
+          // （マーカーを出せない Renderer など）、埋め込みをすべて置き換える。編集モードでは、畳んだ行・閉じたタブの中は描かないので、こうしない
+          const scanned = makeInert(template.content, keys, role === "view");
           container.replaceChildren(template.content);
           // 無害化で集めたマーカーは、文書に移しても同じ Comment なので、そのまま使う
           return findRanges(scanned);
@@ -547,6 +565,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
 
   /** Overlay（選択・ホバーの枠、名札、テンプレート固有ブロックの覆い）を、いまの位置で描く */
   function drawOverlay(): void {
+    // 見るだけのプレビューには、枠・名札・印を出さない
+    if (role === "view") return;
     // 位置をすべて読んでから書く（読み書きを交互にすると、そのたびにレイアウトの計算が走る）。
     // テンプレート固有ブロックの覆いは、その場で編集している間はそのブロックだけ外す（文字を見やすくする）
     const tints = templateKeys.flatMap((key) => (key === editing?.key ? [] : tintRects(key)));
@@ -803,6 +823,11 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   const onClick = (e: MouseEvent): void => {
     if (isOwnUi(e)) return;
     const target = e.target;
+    // 見るだけのプレビューでは、クリックはサイトのまま（タブ・ディスクロージャーが動く）。iframe がほかのページへ移らないよう、リンクの遷移だけ止める
+    if (role === "view") {
+      if (target instanceof Element && target.closest("a, area")) e.preventDefault();
+      return;
+    }
     if (editing && target instanceof Node && editing.element.contains(target)) {
       // 編集中の要素の中はエディタに任せる。リンクの遷移だけ止める
       if (target instanceof Element && target.closest("a")) e.preventDefault();
@@ -837,6 +862,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   };
   const onSubmit = (e: Event): void => e.preventDefault();
   const onPointerMove = (e: PointerEvent): void => {
+    if (role === "view") return;
     // ブロックの間の上では、ブロックではなく間を示す
     const gap = editing || isOwnUi(e) ? null : (gapAt(e.clientX, e.clientY)?.point ?? null);
     const key = gap ? null : hitTest(e.target);
@@ -852,6 +878,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     updateOverlay();
   };
   const onKeyDown = (e: KeyboardEvent): void => {
+    // 見るだけのプレビューのキーは、サイトのまま（親に送らない）
+    if (role === "view") return;
     // エディタが処理したキー（Enter で編集を終えたときなど）と、サイトの入力欄でのキーは扱わない
     if (e.defaultPrevented || isOwnUi(e) || isEditable(e.target)) return;
     const mod = e.ctrlKey || e.metaKey;
@@ -885,7 +913,24 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     if (e.source !== window.parent || e.origin !== parentOrigin || !isProtocolMessage(e.data)) return;
     const message = e.data as ToPreview;
     switch (message.type) {
+      case "show": {
+        if (role === "edit") break;
+        if (role === null) {
+          role = "view";
+          options.onViewStart?.(container);
+        }
+        if (message.rootClass?.length) container.classList.add(...message.rootClass);
+        tree = message.tree;
+        context = message.context;
+        ({ nodes, parents } = collectNodes(message.tree));
+        const inertTypes = new Set(message.inertTypes);
+        inertKeys = [...nodes].flatMap(([key, node]) => (inertTypes.has(node.type) ? [key] : []));
+        requestRender();
+        break;
+      }
       case "render": {
+        if (role === "view") break;
+        role = "edit";
         if (message.assets) syncAssets(message.assets); // 省いたときは前に受け取ったもののまま
         // 中身を描く場所の class は、描く前に足す（足すだけ。同じプレビューでは変わらない）
         if (message.rootClass?.length) container.classList.add(...message.rootClass);
@@ -1032,7 +1077,7 @@ const URL_ATTRIBUTES = new Set(["href", "src", "action", "formaction", "xlink:hr
  * INERT_REMOVED を外し、そのブロックの中の埋め込みを目印に置き換える。ページ全体から外すのは、表の中に置いた要素が
  * 解析で表の前へ出されるなど、ブロックの範囲の外へ動くことがあるため。無害化するブロックが無ければ、スクリプトだけを外す
  */
-function makeInert(root: DocumentFragment, inertKeys: readonly string[]): Map<string, MarkerRange> | null {
+function makeInert(root: DocumentFragment, inertKeys: readonly string[], whole = false): Map<string, MarkerRange> | null {
   if (inertKeys.length === 0) {
     for (const el of root.querySelectorAll(ALWAYS_REMOVED)) el.remove();
     return null;
@@ -1049,8 +1094,11 @@ function makeInert(root: DocumentFragment, inertKeys: readonly string[]): Map<st
   }
   const ranges = scanMarkers(root);
   const inert = inertKeys.flatMap((key) => ranges.get(key) ?? []);
+  // whole（木のブロックがどれも描かれているはずのもの）で、範囲の分からないブロックがあれば、埋め込みをすべて置き換える
+  // （安全な側に倒す）。HTML の部分ごとに通すときは、そのブロックが部分の外にあるだけのことがあるので、こうしない
+  const all = whole && inertKeys.some((key) => !ranges.has(key));
   for (const el of root.querySelectorAll(INERT_EMBEDS)) {
-    if (inert.some((range) => inRange(range, el))) el.replaceWith(embedPlaceholder(el));
+    if (all || inert.some((range) => inRange(range, el))) el.replaceWith(embedPlaceholder(el));
   }
   return ranges;
 }

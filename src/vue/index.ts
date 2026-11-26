@@ -25,6 +25,7 @@ import {
   createRenderHandle,
   editablePropAttrs,
   markerText,
+  wantsMarkers,
   nodeFrameAttrs,
   parseHtmlPart,
   prepareFrameworkTree,
@@ -198,7 +199,7 @@ export function createVueRenderer(options: VueRendererOptions): VueRenderer {
         const slots: Record<string, () => VNodeChild[]> = {};
         for (const [name, children] of Object.entries(node.slots)) slots[name] = () => children.map((c) => child(current, c.key));
         const vnode = h(block.component, passed, slots);
-        if (current.ctx.mode !== "edit") return vnode;
+        if (!wantsMarkers(current.ctx)) return vnode;
         return [h(Comment, markerText(node.key)), vnode, h(Comment, markerText(node.key, true))];
       };
     },
