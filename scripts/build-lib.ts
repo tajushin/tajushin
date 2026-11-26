@@ -54,7 +54,11 @@ interface BuiltFile {
   licenses: License[];
 }
 
-const rootPackage = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { name: string; version: string };
+const rootPackage = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+  name: string;
+  version: string;
+  repository: { type: string; url: string };
+};
 
 /**
  * 配布物を作ったコミット。dirty は、作業ツリーにコミットしていない変更があったか（追跡していないファイルは見ない）。
@@ -202,6 +206,8 @@ function packageJson(): string {
     version: rootPackage.version,
     description: "既存の Web アプリケーションに後付けするビジュアル編集",
     license: "MIT",
+    // ソースのリポジトリ。ルートの package.json と同じにする
+    repository: rootPackage.repository,
     private: true, // npm にはまだ公開しない（dist/tajushin/ で npm publish してしまわないように）
     type: "module",
     exports,

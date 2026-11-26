@@ -2,6 +2,10 @@
   "name": "tajushin",
   "private": true,
   "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tajushin/tajushin.git"
+  },
   "type": "module",
   "scripts": {
     "predev": "npm run docs:build",
