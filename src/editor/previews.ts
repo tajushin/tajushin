@@ -24,6 +24,8 @@ export type PreviewOption = PreviewSource & {
 
 /** 検査したプレビュー */
 export interface PreviewEntry {
+  /** previews の name（preview（1 つだけ）のときは無い） */
+  name?: string;
   label: string;
   width?: number;
   context?: ConditionContext;
@@ -65,6 +67,7 @@ export function previewEntries(
       }
     }
     return {
+      name,
       label,
       ...(width !== undefined ? { width } : {}),
       ...(context !== undefined ? { context } : {}),
@@ -117,10 +120,22 @@ export function zoomScale(zoom: PreviewZoom, width: number | undefined, availabl
   return Math.min(1, Math.max(MIN_FIT_SCALE, Math.floor(available) / width));
 }
 
+/** 倍率を、表に出す百分率（四捨五入した整数）にする */
+export function zoomPercent(scale: number): number {
+  return Math.round(scale * 100);
+}
+
 /** 縮小（-1）・拡大（1）のボタンで次に選ぶ倍率。今の倍率の次の段（幅に合わせた半端な倍率からも、その次の段）。無ければ null */
 export function nextZoomLevel(scale: number, direction: -1 | 1): number | null {
-  // 表に出す百分率（四捨五入）が同じものは、同じ倍率とみなす（幅に合わせた 0.666… は 67% の段にいる）
-  const percent = Math.round(scale * 100);
+  // 表に出す百分率が同じものは、同じ倍率とみなす（幅に合わせた 0.666… は 67% の段にいる）
+  const percent = zoomPercent(scale);
   const levels = direction > 0 ? ZOOM_LEVELS : [...ZOOM_LEVELS].reverse();
-  return levels.find((level) => (Math.round(level * 100) - percent) * direction > 0) ?? null;
+  return levels.find((level) => (zoomPercent(level) - percent) * direction > 0) ?? null;
+}
+
+/** 倍率が "fit" か正の数でなければ、例外を投げる */
+export function checkZoom(zoom: PreviewZoom): void {
+  if (zoom !== "fit" && !(typeof zoom === "number" && Number.isFinite(zoom) && zoom > 0)) {
+    throw new Error(`zoom は "fit" か正の数にしてください: ${String(zoom)}`);
+  }
 }

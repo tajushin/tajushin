@@ -1,3 +1,4 @@
+import { hasInertOutput, type Registry } from "../core/index";
 import {
   PROTOCOL,
   isProtocolMessage,
@@ -42,7 +43,7 @@ export function newPreviewFrame(entry: PreviewEntry, zoom: PreviewZoom = "fit"):
   return { entry, box: null, iframe: null, origin: "", loading: null, ready: false, mismatch: null, zoom, scale: 1, sentView: "" };
 }
 
-export type ResolvedPreviewSource = Awaited<ReturnType<typeof resolvePreviewSource>>;
+type ResolvedPreviewSource = Awaited<ReturnType<typeof resolvePreviewSource>>;
 
 export interface PreviewFramesOptions<F extends PreviewFrame> {
   /** iframe の枠を重ねて置く要素（.frames） */
@@ -51,16 +52,24 @@ export interface PreviewFramesOptions<F extends PreviewFrame> {
   stage: HTMLElement;
   /** このページの import map と nonce。HTML のテンプレートに引き継ぐ */
   page: InheritedFromPage;
-  /** iframe の title */
-  title(frame: F): string;
-  /** 版の違いの知らせの文（version はプレビューの版の表し方） */
-  mismatchMessage(version: string): string;
+  /** このページの呼び方（版の違いの知らせに入れる。「編集画面」など） */
+  hostName: string;
   /** プレビューからのメッセージ（ready は、読み込みの状態と見え方を合わせてから渡す） */
   onMessage(frame: F, message: FromPreview): void;
   /** 版の違いが分かったとき（frame.mismatch に知らせを入れてある） */
   onMismatch(frame: F): void;
-  /** 倍率を掛け直したとき */
+  /** 倍率（zoom か、掛けている倍率）が変わったとき */
   onZoom?(frame: F): void;
+}
+
+/** 危ない出力を宣言した型（capabilities）。プレビューは、これらを描いた HTML を無害化してから入れる */
+export function inertTypesOf(registry: Registry): string[] {
+  return registry.list().flatMap((d) => (hasInertOutput(d) ? [d.type] : []));
+}
+
+/** プレビューの呼び方（知らせ・iframe の名前）。プレビューが 1 つだけなら名前を付けない */
+export function previewName(frame: PreviewFrame, frames: readonly PreviewFrame[]): string {
+  return frames.length > 1 ? `プレビュー「${frame.entry.label}」` : "プレビュー";
 }
 
 export interface PreviewFrames<F extends PreviewFrame> {
@@ -68,13 +77,13 @@ export interface PreviewFrames<F extends PreviewFrame> {
   readonly active: F;
   /** frame を見せる（ほかは visibility: hidden にする。大きさとスクロールの位置を保つ） */
   activate(frame: F): void;
-  /** 読み込み方を決めて iframe を作る（html の関数はここで呼ぶ）。失敗したら、次に呼んだときにやり直す */
-  load(frame: F): Promise<void>;
-  /** 読み込み方を決めてある iframe を作る */
-  create(frame: F, source: ResolvedPreviewSource): void;
+  /**
+   * 読み込み方を決めて iframe を作る（html の関数はここで呼ぶ）。失敗したら、次に呼んだときにやり直す。
+   * 読み込み方を先に決めてあれば（ほかの読み込みと並べて決めたとき）、source で渡す
+   */
+  load(frame: F, source?: ResolvedPreviewSource): Promise<void>;
   /** 見せているプレビューに送る（読み込み中なら送らない） */
   send(message: ToPreview): void;
-  sendTo(frame: F, message: ToPreview): void;
   setZoom(frame: F, zoom: PreviewZoom): void;
   destroy(): void;
 }
@@ -87,7 +96,7 @@ export function createPreviewFrames<F extends PreviewFrame>(frames: readonly F[]
   function create(frame: F, source: ResolvedPreviewSource): void {
     // iframe は、倍率を掛けた大きさの枠（box）に入れる（transform は描く大きさを変えるだけなので、並べる大きさは枠で決める。frames.css）
     const iframe = document.createElement("iframe");
-    iframe.title = options.title(frame);
+    iframe.title = previewName(frame, frames);
     const box = document.createElement("div");
     box.className = "frame";
     box.append(iframe);
@@ -102,11 +111,12 @@ export function createPreviewFrames<F extends PreviewFrame>(frames: readonly F[]
     frame.origin = source.origin;
     frameBox.append(box);
     applyZoom(frame);
+    sendView(frame);
     showActive();
   }
 
-  function load(frame: F): Promise<void> {
-    frame.loading ??= resolvePreviewSource(frame.entry.source, location.href, options.page).then(
+  function load(frame: F, source?: ResolvedPreviewSource): Promise<void> {
+    frame.loading ??= (source ? Promise.resolve(source) : resolvePreviewSource(frame.entry.source, location.href, options.page)).then(
       (source) => {
         if (!destroyed) create(frame, source);
       },
@@ -127,20 +137,27 @@ export function createPreviewFrames<F extends PreviewFrame>(frames: readonly F[]
     if (frame.ready) frame.iframe?.contentWindow?.postMessage(message, frame.origin);
   }
 
-  /** 枠に倍率を掛ける（幅に合わせるなら、今の枠の幅から求め直す）。プレビューに見え方を知らせる */
-  function applyZoom(frame: F): void {
-    frame.scale = zoomScale(frame.zoom, frame.entry.width, frameBox.clientWidth);
-    frame.box?.style.setProperty("--scale", String(frame.scale));
-    sendView(frame);
-    options.onZoom?.(frame);
+  /**
+   * 枠に倍率を掛ける（幅に合わせるなら、今の枠の幅から求め直す）。書き込むだけで、配置は読まない
+   * （いくつもの枠に掛けるときに、読み書きを交互にしてレイアウトの計算を重ねないように。見え方は後で sendView で送る）
+   */
+  function applyZoom(frame: F, zoomChanged = false): void {
+    const scale = zoomScale(frame.zoom, frame.entry.width, frameBox.clientWidth);
+    const changed = scale !== frame.scale || frame.box?.style.getPropertyValue("--scale") !== String(scale);
+    if (changed) {
+      frame.scale = scale;
+      frame.box?.style.setProperty("--scale", String(scale));
+    }
+    if (changed || zoomChanged) options.onZoom?.(frame);
   }
 
   /**
-   * プレビューに、見え方（倍率と、枠に見えている横の範囲）を知らせる。変わったときだけ送る。
-   * プレビューは、自分の UI を倍率の逆数で描いて画面での大きさを保ち、ツールバーを見えている範囲に置く
+   * 見せているプレビューに、見え方（倍率と、枠に見えている横の範囲）を知らせる。変わったときだけ送る。
+   * プレビューは、自分の UI を倍率の逆数で描いて画面での大きさを保ち、ツールバーを見えている範囲に置く。
+   * 隠しているプレビューには送らず、見せるときに送る（隠している間の計測と、プレビューの描き直しを省く）
    */
   function sendView(frame: F): void {
-    if (!frame.ready || !frame.box) return;
+    if (frame !== active || !frame.ready || !frame.box) return;
     const { scale } = frame;
     const box = frame.box.getBoundingClientRect();
     const viewLeft = stage.getBoundingClientRect().left + stage.clientLeft;
@@ -154,18 +171,18 @@ export function createPreviewFrames<F extends PreviewFrame>(frames: readonly F[]
     sendTo(frame, { protocol: PROTOCOL, type: "view", scale, left, right });
   }
 
-  // 枠の幅が変わったら（画面の大きさ・ドロワー）、幅に合わせているプレビューの倍率を求め直す
+  // 枠の幅が変わったら（画面の大きさ・ドロワー）、幅に合わせているプレビューの倍率を求め直す。
+  // 隠している枠の大きさも、枠の横のスクロールに効くので、どの枠にも掛ける
   const resizeObserver = new ResizeObserver(() => {
-    for (const frame of frames) if (frame.box) applyZoom(frame);
+    for (const frame of frames) applyZoom(frame);
+    sendView(active);
   });
   resizeObserver.observe(frameBox);
   // 枠を横にスクロールしたら、見えている範囲を知らせ直す（フレームごとにまとめる）
   let viewFrame = 0;
   const onScroll = (): void => {
     cancelAnimationFrame(viewFrame);
-    viewFrame = requestAnimationFrame(() => {
-      for (const frame of frames) sendView(frame);
-    });
+    viewFrame = requestAnimationFrame(() => sendView(active));
   };
   stage.addEventListener("scroll", onScroll, { passive: true });
 
@@ -177,8 +194,10 @@ export function createPreviewFrames<F extends PreviewFrame>(frames: readonly F[]
       // メッセージの中身は版ごとに違うので、やり取りしない（docs/guide/compatibility.md）
       frame.ready = false;
       const label = versionLabel(other);
-      if (frame.mismatch === null) console.error(`[tajushin] プレビューの tajushin が ${label}、このページが ${VERSION} で、版が違います`);
-      frame.mismatch = options.mismatchMessage(label);
+      if (frame.mismatch === null) console.error(`[tajushin] プレビューの tajushin が ${label}、${options.hostName}が ${VERSION} で、版が違います`);
+      frame.mismatch =
+        `プレビューの tajushin の版（${label}）が${options.hostName}の版（${VERSION}）と違うため、プレビューに描けません。` +
+        `プレビューのページが読む tajushin を、${options.hostName}と同じ版にしてください`;
       options.onMismatch(frame);
       return;
     }
@@ -188,7 +207,7 @@ export function createPreviewFrames<F extends PreviewFrame>(frames: readonly F[]
       // iframe を読み込み直したとき（HMR の全体再読み込みなど）にも来る
       frame.ready = true;
       frame.mismatch = null;
-      // 見え方は、隠しているプレビューにも送る（Agent は等倍・全体が見えているとして起動する）
+      // Agent は等倍・全体が見えているとして起動するので、送り直す（隠しているプレビューには、見せるときに送る）
       frame.sentView = "";
       sendView(frame);
     }
@@ -203,14 +222,15 @@ export function createPreviewFrames<F extends PreviewFrame>(frames: readonly F[]
     activate(frame) {
       active = frame;
       showActive();
+      sendView(frame);
     },
     load,
-    create,
     send: (message) => sendTo(active, message),
-    sendTo,
     setZoom(frame, zoom) {
       frame.zoom = zoom;
-      applyZoom(frame);
+      // 幅に合わせるかを切り替えても、掛ける倍率は変わらないことがある（幅の無いプレビュー）ので、いつも知らせる
+      applyZoom(frame, true);
+      sendView(frame);
     },
     destroy() {
       destroyed = true;

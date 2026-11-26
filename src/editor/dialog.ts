@@ -31,11 +31,16 @@ export interface AlertDialogOptions extends DialogBaseOptions {
  * Esc・枠の外のクリック・やめるボタンは、どれも「やめる」として扱う
  */
 export async function confirmDialog(options: ConfirmDialogOptions): Promise<boolean> {
-  const cancel = button(options.cancelLabel ?? "キャンセル", "cancel", "secondary");
-  const confirm = button(options.confirmLabel ?? "OK", "confirm", options.danger ? "danger" : "primary");
-  // 取り消せない操作では、Enter をうっかり押しても続かないよう、やめる側に最初のフォーカスを置く
-  (options.danger ? cancel : confirm).autofocus = true;
-  return (await showDialog(options, [cancel, confirm])) === "confirm";
+  const danger = options.danger === true;
+  const choice = await choiceDialog({
+    ...options,
+    choices: [
+      // 取り消せない操作では、Enter をうっかり押しても続かないよう、やめる側に最初のフォーカスを置く
+      { value: "cancel", label: options.cancelLabel ?? "キャンセル", autofocus: danger },
+      { value: "confirm", label: options.confirmLabel ?? "OK", variant: danger ? "danger" : "primary", autofocus: !danger },
+    ],
+  });
+  return choice === "confirm";
 }
 
 /** 選択のダイアログ（choiceDialog）のボタン 1 つ */

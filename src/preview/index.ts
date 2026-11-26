@@ -268,8 +268,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       const inert = (content: DocumentFragment): void => void makeInert(content, keys);
       const ctx: RenderContext =
         role === "view"
-          ? // 見るだけのプレビューは公開モードで描く。無害化するブロックの範囲を知るため、マーカーは出させる
-            { mode: "publish", markers: true, ...(context ? { context } : {}), inert }
+          ? // 見るだけのプレビューは公開モードで描く。無害化するブロックがあれば、その範囲を知るためにマーカーを出させる
+            { mode: "publish", ...(keys.length > 0 ? { markers: true } : {}), ...(context ? { context } : {}), inert }
           : {
               mode: "edit",
               ...(context ? { context } : {}),
@@ -370,6 +370,11 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
 
   /** 描き終えた後。before は、並べ替えのアニメーションをするときの、描く前の位置 */
   function rendered(before: Map<string, { x: number; y: number }> | null): void {
+    // 見るだけのプレビューには、枠・名札・並べ替えの動きが無いので、ブロックの位置を集めない
+    if (role === "view") {
+      post({ protocol: PROTOCOL, type: "rendered" });
+      return;
+    }
     collectFrames();
     // 動かし始める前（transform の掛かっていない、移った先の位置）で、画面内に出すかを決める
     revealPending();
@@ -909,6 +914,18 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       post({ protocol: PROTOCOL, type: "command", command });
     }
   };
+  /**
+   * 描画のメッセージ（render・show）の木を受け取る。drawn は描く木（render では、画像の URL をこの文書のものにしたもの）。
+   * 中身を描く場所の class は、描く前に足す（足すだけ。同じプレビューでは変わらない）
+   */
+  function acceptTree(message: { tree: ResolvedNode; context?: ConditionContext; rootClass?: string[]; inertTypes: string[] }, drawn: ResolvedNode): void {
+    if (message.rootClass?.length) container.classList.add(...message.rootClass);
+    tree = drawn;
+    context = message.context;
+    ({ nodes, parents } = collectNodes(message.tree));
+    inertKeys = keysOfTypes(nodes, new Set(message.inertTypes));
+  }
+
   const onMessage = (e: MessageEvent): void => {
     if (e.source !== window.parent || e.origin !== parentOrigin || !isProtocolMessage(e.data)) return;
     const message = e.data as ToPreview;
@@ -919,12 +936,7 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
           role = "view";
           options.onViewStart?.(container);
         }
-        if (message.rootClass?.length) container.classList.add(...message.rootClass);
-        tree = message.tree;
-        context = message.context;
-        ({ nodes, parents } = collectNodes(message.tree));
-        const inertTypes = new Set(message.inertTypes);
-        inertKeys = [...nodes].flatMap(([key, node]) => (inertTypes.has(node.type) ? [key] : []));
+        acceptTree(message, message.tree);
         requestRender();
         break;
       }
@@ -932,20 +944,16 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         if (role === "view") break;
         role = "edit";
         if (message.assets) syncAssets(message.assets); // 省いたときは前に受け取ったもののまま
-        // 中身を描く場所の class は、描く前に足す（足すだけ。同じプレビューでは変わらない）
-        if (message.rootClass?.length) container.classList.add(...message.rootClass);
-        tree = withLocalAssetUrls(message.tree);
-        context = message.context;
+        acceptTree(message, withLocalAssetUrls(message.tree));
         labels = message.labels;
         inline = message.inline;
         templateTypes = new Set(message.templateTypes);
         blockSlots = message.blockSlots;
         moves = message.moves;
         insertion = message.insertion;
-        ({ nodes, parents } = collectNodes(message.tree));
         // 無くなった Node の見え方は捨てる
         for (const key of view.keys()) if (!nodes.has(key)) view.delete(key);
-        templateKeys = [...nodes].flatMap(([key, node]) => (templateTypes.has(node.type) ? [key] : []));
+        templateKeys = keysOfTypes(nodes, templateTypes);
         collapsed = new Map(
           Object.entries(message.collapsed ?? {}).flatMap(([key, note]) => {
             const type = nodes.get(key)?.type;
@@ -954,8 +962,6 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         );
         // 畳んだブロックは、行に条件を書くので印を付けない
         conditionKeys = [...nodes].flatMap(([key, node]) => (node.when?.length && !collapsed.has(key) ? [key] : []));
-        const inertTypes = new Set(message.inertTypes);
-        inertKeys = [...nodes].flatMap(([key, node]) => (inertTypes.has(node.type) ? [key] : []));
         capabilities = message.capabilities;
         // 印は描画のメッセージごとに決め直す（描画が飛ばされても、後の別の描き直しに持ち越さない）
         animateNext = message.animate === true;
@@ -993,12 +999,18 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
     }
   };
 
-  const offView = onPreviewView(layoutChanged);
+  let viewScale = previewView().scale;
+  const offView = onPreviewView((next) => {
+    // 枠や名札の位置は倍率でだけ変わる（見えている範囲は、装飾のツールバーだけが使う）
+    if (next.scale === viewScale) return;
+    viewScale = next.scale;
+    layoutChanged();
+  });
   const resizeObserver = new ResizeObserver(layoutChanged);
   resizeObserver.observe(container);
   // クライアントで描くとき、部品が自分で描き直したら（非同期に読んだデータなど）、マーカーと枠を集め直す
   const domObserver = new MutationObserver(() => {
-    if (!handle || editing || committing) return;
+    if (!handle || editing || committing || role === "view") return;
     ranges = findRanges();
     collectFrames();
     layoutChanged();
@@ -1256,6 +1268,11 @@ function isOwnUi(e: Event): boolean {
   return e.composedPath().some((target) => target instanceof Element && target.hasAttribute(UI_ATTRIBUTE));
 }
 
+/** 型が types にある Node のキー */
+function keysOfTypes(nodes: ReadonlyMap<string, ResolvedNode>, types: ReadonlySet<string>): string[] {
+  return [...nodes].flatMap(([key, node]) => (types.has(node.type) ? [key] : []));
+}
+
 /** 木の Node（キー → Node）と、親（キー → 親のキー）を、1 回たどって集める */
 function collectNodes(tree: ResolvedNode): { nodes: Map<string, ResolvedNode>; parents: Map<string, string> } {
   const nodes = new Map<string, ResolvedNode>();
@@ -1398,6 +1415,7 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
   let labelKind: BlockKind | null = null;
   let scale = 1;
   const applyScale = (next: number): void => {
+    if (next === scale) return;
     scale = next;
     host.style.transform = next === 1 ? "" : `scale(${1 / next})`;
   };

@@ -1,11 +1,10 @@
-import { hasInertOutput, type Registry, type RootSnapshot } from "../core/index";
+import type { Registry, RootSnapshot } from "../core/index";
 import { PROTOCOL, type FromPreview } from "../preview/protocol";
 import { resolvePublished, withoutPendingConditions } from "../renderer/index";
-import { VERSION } from "../version";
-import { createPreviewFrames, newPreviewFrame, type PreviewFrame } from "./frames";
+import { createPreviewFrames, inertTypesOf, newPreviewFrame, previewName, type PreviewFrame } from "./frames";
 import framesCss from "./frames.css?inline";
 import type { MountEditorPreviews } from "./index";
-import { previewEntries, type PreviewZoom } from "./previews";
+import { checkZoom, previewEntries, type PreviewZoom } from "./previews";
 import { inheritedFromPage } from "./template";
 
 // 見るだけのプレビュー（CORE_DESIGN.md 10.8）。Editor を開かずに、管理画面の枠にプレビューだけを出す。
@@ -42,8 +41,6 @@ export interface PreviewHandle {
 
 /** 見るだけのプレビュー 1 つ */
 interface ViewFrame extends PreviewFrame {
-  /** previews の name（preview のときは空） */
-  name: string;
   /** 最後に描かせた内容（同じものを見せ直すときは送らない） */
   shown: RootSnapshot | null;
 }
@@ -52,11 +49,9 @@ export function mountPreview(options: MountPreviewOptions): PreviewHandle {
   const { registry } = options;
   const zoom = options.zoom ?? "fit";
   checkZoom(zoom);
-  const names = options.previews?.map((p) => p.name) ?? [""];
-  const frames: ViewFrame[] = previewEntries(options, []).map((entry, i) => ({ ...newPreviewFrame(entry, zoom), name: names[i]!, shown: null }));
+  const frames: ViewFrame[] = previewEntries(options, []).map((entry) => ({ ...newPreviewFrame(entry, zoom), shown: null }));
   /** 危ない出力を宣言した型。プレビューは、これらを描いた HTML を無害化してから入れる（Editor のプレビューと同じ） */
-  const inertTypes = registry.list().flatMap((d) => (hasInertOutput(d) ? [d.type] : []));
-  const switchable = frames.length > 1;
+  const inertTypes = inertTypesOf(registry);
 
   const host = document.createElement("div");
   host.className = "tajushin-preview";
@@ -85,10 +80,7 @@ export function mountPreview(options: MountPreviewOptions): PreviewHandle {
     frameBox,
     stage,
     page: inheritedFromPage(document),
-    title: (frame) => (switchable ? `プレビュー「${frame.entry.label}」` : "プレビュー"),
-    mismatchMessage: (version) =>
-      `プレビューの tajushin の版（${version}）がこのページの版（${VERSION}）と違うため、プレビューに描けません。` +
-      "プレビューのページが読む tajushin を、このページと同じ版にしてください",
+    hostName: "このページ",
     onMessage,
     onMismatch: (frame) => report(new Error(frame.mismatch!)),
   });
@@ -99,7 +91,7 @@ export function mountPreview(options: MountPreviewOptions): PreviewHandle {
       frame.shown = null;
       if (frame === previews.active) scheduleShow();
     } else if (message.type === "error") {
-      report(new Error(`${frame.entry.label}の描画に失敗しました: ${message.message}`));
+      report(new Error(`${previewName(frame, frames)}の描画に失敗しました: ${message.message}`));
     }
   }
 
@@ -144,8 +136,8 @@ export function mountPreview(options: MountPreviewOptions): PreviewHandle {
       scheduleShow();
     },
     select(name) {
-      const frame = frames.find((f) => f.name === name);
-      if (!frame || !options.previews) throw new Error(`プレビューがありません: ${name}`);
+      const frame = frames.find((f) => f.entry.name === name);
+      if (!frame) throw new Error(`プレビューがありません: ${name}`);
       if (frame !== previews.active && !destroyed) activate(frame);
     },
     setZoom(next) {
@@ -160,12 +152,6 @@ export function mountPreview(options: MountPreviewOptions): PreviewHandle {
       host.remove();
     },
   };
-}
-
-function checkZoom(zoom: PreviewZoom): void {
-  if (zoom !== "fit" && !(typeof zoom === "number" && Number.isFinite(zoom) && zoom > 0)) {
-    throw new Error(`zoom は "fit" か正の数にしてください: ${String(zoom)}`);
-  }
 }
 
 /** 置いた要素の大きさいっぱいに、プレビューの枠を出す。枠より広いプレビューは横にスクロールする */

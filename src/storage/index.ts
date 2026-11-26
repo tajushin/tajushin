@@ -1,4 +1,5 @@
 import type { Node, RootId, RootSnapshot } from "../core/index";
+import { cloneJson } from "../core/json";
 
 // CORE_DESIGN.md 11 章
 
@@ -87,19 +88,19 @@ export interface MemoryStorageOptions {
  */
 export function createMemoryStorageAdapter(options: MemoryStorageOptions = {}): StorageAdapter {
   const items = new Map<RootId, RootSnapshot>();
-  if (options.initial) items.set(options.initial.id, structuredClone(options.initial));
+  if (options.initial) items.set(options.initial.id, cloneJson(options.initial));
   return {
     async load(id) {
       const current = items.get(id);
-      return current ? structuredClone(current) : null;
+      return current ? cloneJson(current) : null;
     },
     async save(snapshot, baseRevision) {
       const current = items.get(snapshot.id);
-      if (current && current.revision !== baseRevision) return { ok: false, conflict: structuredClone(current) };
+      if (current && current.revision !== baseRevision) return { ok: false, conflict: cloneJson(current) };
       const revision = (current?.revision ?? 0) + 1;
-      const saved: RootSnapshot = { ...structuredClone(snapshot), revision };
+      const saved: RootSnapshot = { ...cloneJson(snapshot), revision };
       // 呼び出し元が受け取れなければ（例外を投げたら）、保存しなかったことにする
-      options.onSave?.(structuredClone(saved));
+      options.onSave?.(cloneJson(saved));
       items.set(snapshot.id, saved);
       return { ok: true, revision };
     },

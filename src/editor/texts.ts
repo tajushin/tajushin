@@ -67,9 +67,6 @@ const APPLY_TEXTS: EditorTexts = Object.freeze({
 /** 保存の使い方ごとの、既定の文言。サイトはこれを元に texts を作れる（{ ...EDITOR_TEXTS.apply, save: "本文を反映" }） */
 export const EDITOR_TEXTS: Readonly<Record<SaveMode, EditorTexts>> = Object.freeze({ save: SAVE_TEXTS, apply: APPLY_TEXTS });
 
-/** 理由を差し込む（関数の）文言 */
-const FUNCTION_TEXTS: ReadonlySet<string> = new Set(["saveFailed", "assetsFailed"]);
-
 /**
  * 使い方の既定の文言に、texts を上書きしたもの。使い方が "save"・"apply" でなければ、文言が空でない文字列（理由を差し込むものは関数）
  * でなければ例外を投げる。知らないキーはコンソールに知らせる（書き違いに気付けるように）
@@ -87,7 +84,8 @@ export function editorTexts(saveMode: SaveMode | undefined, texts: Partial<Edito
       continue;
     }
     if (value === undefined) continue;
-    if (FUNCTION_TEXTS.has(key)) {
+    // 理由を差し込む文言（既定が関数のもの）は関数、ほかは文字列
+    if (typeof base[key as keyof EditorTexts] === "function") {
       if (typeof value !== "function") throw new Error(`texts の ${key} には、理由（文字列）を受けて文言を返す関数を渡してください`);
     } else if (typeof value !== "string" || value === "") {
       throw new Error(`texts の ${key} には、空でない文字列を渡してください`);

@@ -17,8 +17,8 @@ describe("previewEntries", () => {
       { name: "sp", label: "SP", html: "<main></main>", bodyClass: "sp", rootClass: "sp", width: 375, context: { device: "sp", now: "2026-12-01T00:00+09:00" } },
     ];
     expect(previewEntries({ previews }, DEVICES)).toEqual([
-      { label: "PC", context: { device: "pc" }, rootClass: [], source: previews[0] },
-      { label: "SP", width: 375, context: { device: "sp", now: "2026-12-01T00:00+09:00" }, rootClass: ["sp"], source: previews[1] },
+      { name: "pc", label: "PC", context: { device: "pc" }, rootClass: [], source: previews[0] },
+      { name: "sp", label: "SP", width: 375, context: { device: "sp", now: "2026-12-01T00:00+09:00" }, rootClass: ["sp"], source: previews[1] },
     ]);
   });
 

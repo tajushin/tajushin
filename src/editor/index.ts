@@ -4,7 +4,6 @@ import {
   Session,
   conditionError,
   conditionsOf,
-  hasInertOutput,
   isCondition,
   isFixedTemplateBlock,
   isPropVisible,
@@ -42,17 +41,21 @@ import {
   type BlockSlots,
   type InsertionPoint,
   type PreviewCommand,
-  type ToPreview,
 } from "../preview/protocol";
 import type { AssetDriver, StorageAdapter } from "../storage/index";
-import { VERSION } from "../version";
 import { DEFAULT_IMAGE_ACCEPT, PendingAssets } from "./assets";
 import { choiceDialog, confirmDialog, type ConfirmDialogOptions, type DialogChoice } from "./dialog";
 import editorCss from "./editor.css?inline";
 import framesCss from "./frames.css?inline";
 import { collapsedNotes, conditionNote, withParticle, type CollapseOptions } from "./collapse";
-import { createPreviewFrames, newPreviewFrame, type PreviewFrame as BasePreviewFrame } from "./frames";
-import { nextZoomLevel, previewEntries, type PreviewOption, type PreviewZoom } from "./previews";
+import {
+  createPreviewFrames,
+  inertTypesOf,
+  newPreviewFrame,
+  previewName as framePreviewName,
+  type PreviewFrame as BasePreviewFrame,
+} from "./frames";
+import { nextZoomLevel, previewEntries, zoomPercent, type PreviewOption } from "./previews";
 import { inheritedFromPage, resolvePreviewSource, type PreviewSource } from "./template";
 import { editorTexts, type EditorTexts, type SaveMode } from "./texts";
 
@@ -173,19 +176,17 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     options,
     devices.map((d) => d.value),
   ).map((entry) => ({ ...newPreviewFrame(entry), sentAssets: -1, reveal: false }));
-  /** 見せているプレビュー */
-  let active = frames[0]!;
   /** プレビューを切り替えられるか（2 つ以上あるか）。ツールバーの切り替えと、プレビューの呼び方を決める */
   const switchable = frames.length > 1;
   /** 文脈を持つプレビューがあるか。あれば、出ないブロックを畳む（ツールバーの切り替えと、インスペクタの説明もそれに合わせる） */
   const hasContext = frames.some((frame) => frame.entry.context !== undefined);
   /** プレビューの呼び方（知らせ・iframe の名前）。1 つだけなら名前を付けない */
-  const previewName = (frame: PreviewFrame): string => (switchable ? `プレビュー「${frame.entry.label}」` : "プレビュー");
+  const previewName = (frame: PreviewFrame): string => framePreviewName(frame, frames);
   /** このページの import map と nonce。HTML のテンプレートにも引き継ぐ */
   const page = inheritedFromPage(document);
   const [snapshot, firstSource] = await Promise.all([
     storage.load(options.rootId),
-    resolvePreviewSource(active.entry.source, location.href, page),
+    resolvePreviewSource(frames[0]!.entry.source, location.href, page),
   ]);
   if (!snapshot) throw new Error(`Root が見つかりません: ${options.rootId}`);
   const session = new Session(registry, snapshot);
@@ -201,7 +202,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   /** テンプレート固有ブロックの型。プレビューで見分けられるように描く */
   const templateTypes = registry.list().flatMap((d) => (isFixedTemplateBlock(d) ? [d.type] : []));
   /** 危ない出力を宣言した型。プレビューは、これらを描いた HTML を無害化してから入れる */
-  const inertTypes = registry.list().flatMap((d) => (hasInertOutput(d) ? [d.type] : []));
+  const inertTypes = inertTypesOf(registry);
   /** この編集画面で許していない capabilities を宣言した型か。追加・編集させない（移動・削除はできる） */
   const notAllowed = (def: Definition): boolean => isRestricted(def.capabilities, options.allowedCapabilities);
 
@@ -291,8 +292,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   fitToggle.classList.add("fit-toggle");
   zoomOutButton.addEventListener("click", () => stepZoom(-1));
   zoomInButton.addEventListener("click", () => stepZoom(1));
-  zoomValue.addEventListener("click", () => setZoom(active, 1));
-  fitToggle.addEventListener("click", () => setZoom(active, active.zoom === "fit" ? 1 : "fit"));
+  zoomValue.addEventListener("click", () => previews.setZoom(previews.active, 1));
+  fitToggle.addEventListener("click", () => previews.setZoom(previews.active, previews.active.zoom === "fit" ? 1 : "fit"));
   /** 畳むかの切り替え。文脈を持つプレビューがあるときだけ出す */
   const collapseToggle = toolbarButton("collapse", "出ないブロックを畳む", "今のプレビューで表示条件を満たさないブロックを、名札だけの行に畳む");
   collapseToggle.setAttribute("aria-pressed", "true");
@@ -317,17 +318,14 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     frameBox,
     stage,
     page,
-    title: previewName,
-    mismatchMessage: (version) =>
-      `プレビューの tajushin の版（${version}）が編集画面の版（${VERSION}）と違うため、プレビューに描けません。` +
-      "プレビューのページが読む tajushin を、編集画面と同じ版にしてください",
+    hostName: "編集画面",
     onMessage: onPreviewMessage,
     onMismatch: () => updateToolbar(),
     onZoom: (frame) => {
-      if (frame === active) updateZoom();
+      if (frame === previews.active) updateZoom();
     },
   });
-  previews.create(active, firstSource);
+  void previews.load(frames[0]!, firstSource);
   updateFrames();
 
   for (const set of paletteSets()) {
@@ -418,7 +416,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   /** 見せているプレビューに合わせて、切り替えのボタンを変える */
   function updateFrames(): void {
-    frames.forEach((frame, i) => previewSwitch.children[i]?.setAttribute("aria-pressed", String(frame === active)));
+    frames.forEach((frame, i) => previewSwitch.children[i]?.setAttribute("aria-pressed", String(frame === previews.active)));
   }
 
   /**
@@ -426,11 +424,11 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
    * 隠したプレビューには描画を送らず、見せるときに今の木を送る
    */
   async function showPreview(next: PreviewFrame): Promise<void> {
-    if (next === active || destroyed) return;
+    if (next === previews.active || destroyed) return;
     // 隠すプレビューのその場の編集を終えさせ、それまでの編集を取り消しの 1 回にまとめる
-    send({ protocol: PROTOCOL, type: "suspend" });
+    previews.send({ protocol: PROTOCOL, type: "suspend" });
     session.sealHistory();
-    const previous = active;
+    const previous = previews.active;
     // 見せたプレビューでは、選んでいるブロックを画面内に出す（プレビューごとにページの形が違うので、スクロールの量は写さない）
     next.reveal = true;
     activate(next);
@@ -440,13 +438,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     } catch (err) {
       console.error(err);
       setStatus(`${previewName(next)}を読み込めませんでした: ${err instanceof Error ? err.message : String(err)}`);
-      if (active === next && !destroyed) activate(previous);
+      if (previews.active === next && !destroyed) activate(previous);
     }
   }
 
   /** frame を見せる（iframe の見せ方・ボタン・ツールバーを合わせ、読み込んであれば今の木で描かせる。まだなら ready で描かせる） */
   function activate(frame: PreviewFrame): void {
-    active = frame;
     previews.activate(frame);
     updateFrames();
     updateZoom();
@@ -476,7 +473,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   /** 見せているプレビューの端末（文脈の device のうち、devices にあるもの）。無ければ null */
   function activeDevice(): DeviceOption | null {
-    return deviceOf(active.entry.context?.device) ?? null;
+    return deviceOf(previews.active.entry.context?.device) ?? null;
   }
 
   /**
@@ -490,29 +487,21 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     onlyDeviceText.textContent = device ? withParticle(device.label, "だけに出す") : "";
   }
 
-  function send(message: ToPreview): void {
-    previews.send(message);
-  }
 
   // ───────────── 倍率（CORE_DESIGN.md 10.7） ─────────────
 
-  /** プレビューの倍率を変える（幅に合わせるなら "fit"） */
-  function setZoom(frame: PreviewFrame, zoom: PreviewZoom): void {
-    previews.setZoom(frame, zoom);
-  }
-
   /** 見せているプレビューを、縮小・拡大の次の段にする */
   function stepZoom(direction: -1 | 1): void {
-    const next = nextZoomLevel(active.scale, direction);
-    if (next !== null) setZoom(active, next);
+    const next = nextZoomLevel(previews.active.scale, direction);
+    if (next !== null) previews.setZoom(previews.active, next);
   }
 
   /** ツールバーの倍率の表示を、見せているプレビューに合わせる */
   function updateZoom(): void {
-    zoomValue.textContent = `${Math.round(active.scale * 100)}%`;
-    zoomOutButton.disabled = nextZoomLevel(active.scale, -1) === null;
-    zoomInButton.disabled = nextZoomLevel(active.scale, 1) === null;
-    fitToggle.setAttribute("aria-pressed", String(active.zoom === "fit"));
+    zoomValue.textContent = `${zoomPercent(previews.active.scale)}%`;
+    zoomOutButton.disabled = nextZoomLevel(previews.active.scale, -1) === null;
+    zoomInButton.disabled = nextZoomLevel(previews.active.scale, 1) === null;
+    fitToggle.setAttribute("aria-pressed", String(previews.active.zoom === "fit"));
   }
 
   let renderFrame = 0;
@@ -529,13 +518,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     renderEcho &&= echo;
     cancelAnimationFrame(renderFrame);
     renderFrame = requestAnimationFrame(() => {
-      const frame = active;
+      const frame = previews.active;
       // 読み込み中のプレビューには送らない。送れない描画の印（開いて見せる Node・並べ替え）は捨てずに、読み込めたとき
       // （ready で描かせる）の描画に持ち越す
       if (!frame.ready) return;
       const tree = resolve(session.root, resolveOptions);
       const sendAssets = assets !== null && assets.version !== frame.sentAssets;
-      send({
+      previews.send({
         protocol: PROTOCOL,
         type: "render",
         tree,
@@ -569,12 +558,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   /** プレビューからのメッセージ（版の検査と、読み込みの状態・見え方は frames.ts が済ませてある） */
   function onPreviewMessage(frame: PreviewFrame, message: FromPreview): void {
     // 見せていないプレビューからは、読み込みの知らせ・その場の編集（隠す前に打った値と、編集の区切り）・エラーだけを受ける
-    if (frame !== active && !FROM_HIDDEN_PREVIEW.has(message.type)) return;
+    if (frame !== previews.active && !FROM_HIDDEN_PREVIEW.has(message.type)) return;
     switch (message.type) {
       case "ready": // iframe を読み込み直したとき（HMR の全体再読み込みなど）にも来る
         frame.sentAssets = -1;
         // 隠しているプレビューには、見せるときに送る
-        if (frame === active) {
+        if (frame === previews.active) {
           updateToolbar();
           scheduleRender();
         }
@@ -622,7 +611,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   }
 
   function sendSelection(reveal: boolean): void {
-    send({ protocol: PROTOCOL, type: "select", key: selectedId, reveal, moves: movesOf(selectedId), insertion });
+    previews.send({ protocol: PROTOCOL, type: "select", key: selectedId, reveal, moves: movesOf(selectedId), insertion });
   }
 
   /**
@@ -959,25 +948,24 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   /** 確認のダイアログを出している間は、ほかの操作（キー操作・もう一度閉じる）を受け付けない */
   let confirming = false;
 
-  /** 確認のダイアログを出し、答えを返す。出している間は confirming にし、ダイアログが失敗しても必ず戻す */
-  async function ask(options: ConfirmDialogOptions): Promise<boolean> {
+  /** ダイアログを出し、答えを返す。出している間は confirming にし、ダイアログが失敗しても必ず戻す */
+  async function whileConfirming<T>(dialog: Promise<T>): Promise<T> {
     confirming = true;
     try {
-      return await confirmDialog(options);
+      return await dialog;
     } finally {
       confirming = false;
     }
   }
 
-  /** 選択のダイアログを出し、答えを返す（ask と同じく、出している間は confirming にする） */
-  async function choose<T extends string>(title: string, message: string, choices: DialogChoice<T>[]): Promise<T | "cancel"> {
-    confirming = true;
-    try {
-      // Editor の中に置く（Editor を外したら一緒に消える）
-      return await choiceDialog({ title, message, choices, parent: shadow });
-    } finally {
-      confirming = false;
-    }
+  /** 確認のダイアログ */
+  function ask(options: ConfirmDialogOptions): Promise<boolean> {
+    return whileConfirming(confirmDialog(options));
+  }
+
+  /** 選択のダイアログ。Editor の中に置く（Editor を外したら一緒に消える） */
+  function choose<T extends string>(title: string, message: string, choices: DialogChoice<T>[]): Promise<T | "cancel"> {
+    return whileConfirming(choiceDialog({ title, message, choices, parent: shadow }));
   }
 
   /**
@@ -1028,7 +1016,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     redoButton.disabled = !session.canRedo;
     saveButton.disabled = saving || !session.dirty;
     closeButton.disabled = saving;
-    const message = notice ?? active.mismatch;
+    const message = notice ?? previews.active.mismatch;
     status.textContent = message ?? (session.dirty ? text.dirty : "");
     // 狭い画面では、保存しました・エラーなどの通知だけを出す（未保存かどうかは「保存」が押せるかで分かる）
     status.toggleAttribute("data-notice", message !== null);
