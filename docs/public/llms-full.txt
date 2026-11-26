@@ -62,7 +62,7 @@
 
 ### 入れる・読み込む（`docs/guide/installation.md`）
 
-- **`npm install tajushin` をしない。** npm のレジストリにはまだ公開していない（レジストリから入るものは、この tajushin ではない）。
+- **`npm install tajushin` をしない。** npm のレジストリにはまだ公開していない。
   配布物は tajushin のリポジトリで `npm install`・`npm run build` をして作り、`dist/tajushin/` を使う。
 - **配布物は、版ごとのフォルダ（`/tajushin/0.1.0/`）に、構成を変えずに写す。** 同じフォルダに新しい版を上書きしない。
   URL にクエリ（`?v=3`）を付けない。ファイルを別々のホストに分けない。どれも同じモジュールを 2 回読み込ませ、`Registry`・`SafeHtml`
@@ -73,6 +73,10 @@
 - **`tajushin.css` は、サイトの CSS より先に読み込む**（サイトの CSS で上書きできるように）。
 - **`file://` では動かない。** HTTP のサーバで開く。
 - **バンドラを使わないなら、相対の import に拡張子を付ける**（`./site.js`。ブラウザは補わない）。
+- **バンドラで配布物の写しを読むなら、サイトの `package.json` に `"tajushin": "file:./vendor/tajushin"` と書いて `npm install` する**
+  （`docs/guide/installation.md` の「TypeScript で使う」）。alias で向けるなら、名前ごとに完全一致で書く（Vite なら `find: /^tajushin\/blocks$/`）。
+  `tajushin/blocks` と `tajushin/blocks/html` のように前の同じ名前があり、`find` を文字列で書くと前方一致になって、
+  `tajushin/blocks/html` が `…/tajushin.min.js/html` に向いてしまう。`tsconfig.json` の `paths` も名前ごとに書く。
 - **編集画面とプレビューの JS（`tajushin/editor`・`tajushin/preview`・`tajushin/richtext`）は、要るときに `import()` で読む。**
   公開ページを見るだけの人に読み込ませない。
 
@@ -142,6 +146,9 @@
   公開前に見せてはいけないもの（解禁前の告知・価格など）は、その時刻まで HTML に入れない。
 - **文脈を渡さずに描いた HTML（保存するときに描いたもの・端末を渡さずにサーバで描いたもの）には、公開ページで `applyConditions`
   （`tajushin/client`）を呼ぶ。** 呼ばないと、条件のあるブロックはどれも出ない。中身を描き直したら、もう一度呼ぶ。
+- **テンプレートのブロック（Definition に `template` を書いた型）を使うなら、`renderPublished`・`resolve` に `template` を渡す。**
+  省くと、テンプレートのブロックはどれも描かない。エラーにならないので気付きにくい
+  （`docs/preview/template-blocks.md` の「公開ページで描く」）。
 - **保存するときに描いた HTML・キャッシュした HTML は、期間の始まり・終わりを過ぎても変わらない。** 描き直す時刻は
   `nextConditionChange`（`tajushin/core`）で求める。描き直しを予約する仕組みは、サイトで用意する。
 - **保存するときに描いた HTML は、検査されずにそのまま公開される。** 保存の API を呼べる人を信頼できるときだけ使う。Renderer や
@@ -150,6 +157,9 @@
 ### 編集画面とプレビュー（`docs/guide/open-editor.md`・`docs/preview/index.md`）
 
 - **プレビューとして開かれたページでは、公開ページの描画をしない。** Preview Agent の描画とぶつかる。`?tajushin=preview` などで分け、
+- **`renderPublished` の結果を管理画面などで見せるときは、プレビューの無害化が効かない。** 無害化するのは Preview Agent だけ。
+  `capabilities` に `raw-html`・`script` のある型を使うなら、CSP（`script-src` を絞る）を付けたページか、sandbox の iframe で見せる
+  （`docs/guide/definition.md` の「任意の HTML を出すブロック（capabilities）」）。
   Preview Agent だけを起動する。編集のボタンなど、プレビューで要らないものは外す（`docs/preview/page.md` の「気をつけること」）。
 - **`startPreviewAgent` は、プレビューの iframe の中でだけ呼ぶ**（外で呼ぶと例外を投げる）。
 - **編集画面とプレビューは、同じ版の配布物を読む。** 版が違うと、編集画面は知らせを出し、プレビューを描かない。
@@ -161,9 +171,15 @@
 
 ### tajushin.php（`docs/guide/tajushin-php.md`）
 
+- **HTML の文字列で渡すテンプレートは srcdoc の文書になり、`location` が `about:srcdoc` になる。** `location.search` でプレビューかどうか・
+  端末を見分けるコードや、`location` を基準にした URL は動かない。プレビューごとの違いは `previews` の `bodyClass` で渡す
+  （`docs/guide/open-editor.md` の「プレビューを切り替える」）。sandbox の中など、URL のページを srcdoc で開く環境でも同じ。
 - **`config.php` と `data/` は、公開ディレクトリの外に置く。** `.htaccess` で読ませないようにするのは、Apache のサーバでだけ守れる
   （nginx・`php -S` では読めてしまう）。
 - **送られてきた HTML は検査せず、編集する人の役割も分けない。** 下書き・承認・版の履歴も無い（保存するとすぐ公開される）。
+- **サイトの側の確認・お知らせには `confirmDialog()`・`alertDialog()`（`tajushin/editor`）を使える**（画面を離れる前の確認など）。
+  `<dialog>` で出すので、`window.confirm()` が使えない環境（sandbox の iframe など。常に `false` を返す）でも動く
+  （`docs/guide/open-editor.md` の「確認・お知らせのダイアログ」）。
   編集する人を信頼できる、小さな現場にだけ使う（`docs/guide/tajushin-php.md` の「守っていないこと」）。
 - **書き出した断片は `readfile` で出す。** `include` は、中の `<?php` を PHP として動かしてしまう。
 - **`tajushin.php` の名前は、置いた後に変えてよい。** 直すのは、公開ページの「編集」のリンクだけ。名前を変えても、パスワード・
