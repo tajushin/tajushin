@@ -7,7 +7,10 @@ hero:
   tagline: サイトの Renderer と CSS、既存のコンポーネントをそのまま使って、ページの内容をプレビューの中で直接編集する
   # ロゴのシンボル（brand/svg/ の写し。MIT License の外で、使ってよい範囲は brand/LICENSE.md）。
   # SVG に width・height が 100 と書いてあり、そのままでは 100px で出るので、
-  # 枠の最大（320px）を書く。小さい画面では VitePress が 192px・256px に縮める
+  # 枠の最大（320px）を書く。小さい画面では VitePress が 192px・256px に縮める。
+  # light・dark を src と大きさを持つオブジェクトで渡すのは、VitePress の型（ThemeableImage は light・dark を文字列にしている）に
+  # 無い書き方で、VPImage がオブジェクトの中身をそのまま <img> の属性にすることに頼っている。VitePress を上げたら、
+  # トップのロゴが 100px に縮んでいないか確かめる
   image:
     light: { src: /brand/tajushin-symbol-color.svg, width: 320, height: 320 }
     dark: { src: /brand/tajushin-symbol-color-ondark.svg, width: 320, height: 320 }
