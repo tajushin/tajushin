@@ -56,7 +56,7 @@
 | 期間・端末で出し分ける | `docs/guide/conditions.md` |
 | PHP のサーバで使う | `docs/guide/tajushin-php.md`（例は `examples/tajushin-php/`） |
 | Vue・React・Svelte の部品で描く | `docs/guide/vue.md`・`docs/guide/react.md`・`docs/guide/svelte.md` |
-| tajushin の版を上げる | `docs/guide/compatibility.md` |
+| tajushin の版を上げる | `docs/guide/compatibility.md`（その版で変わったことと移り方は、配布物の `CHANGELOG.md`） |
 
 ## 気を付けること
 

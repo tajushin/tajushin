@@ -37,6 +37,7 @@ dist/
     LICENSE・THIRD_PARTY_LICENSES.md
                                tajushin と、中に含めた ProseMirror などのライセンス
     llms-full.txt              AI エージェントが読む、この版の組み込みの手引き（AI エージェントに頼むとき）
+    CHANGELOG.md               版ごとの変更の記録。版を上げるときに、何が変わり、どう移ればよいかを読む
   index.html・site/・templates/ ほか
                                配布物を import map で読む、バンドラ無しのデモ。サイトには要らない（デモの使い方を参照）
   quick-start/                 クイックスタートのサンプル。配布物を /tajushin/0.1.0/ に置いた、そのまま開けるサイト

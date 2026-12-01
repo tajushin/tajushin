@@ -23,7 +23,24 @@ npm run dev      # http://localhost:5173/
   （AI エージェントが読む組み込みの手引き `docs/public/llms-full.txt` に書いてあることなら、そこも）
 - 契約のテスト（`src/contract/`）が落ちたら、[版と互換性](docs/guide/compatibility.md)に照らして、壊す変更かを確かめる。
   保存した内容の見本（`src/contract/fixtures/tajushin-1.json`）は書き換えない
+- 使う人に見える変更なら、`CHANGELOG.md` に書く（下の「変更の記録」）
 - すべてのコミットに `Signed-off-by` を付ける（下の「DCO」）
+
+## 変更の記録
+
+使う人に見える変更（公開の API・振る舞い・ドキュメントに書いた class 名と CSS の変数・書き出す HTML・対応する環境）は、
+同じ Pull Request で `CHANGELOG.md` のいちばん上の「未公開」の節に書く。中の作りだけの変更・テスト・ドキュメントの直しは書かない。
+
+節の中は、次の見出しで分け、この順に並べる。当てはまる変更が無い見出しは書かない。
+
+- **壊す変更** … 壊す版でだけ入れる変更（[版と互換性](docs/guide/compatibility.md)）。何が変わり、どう移ればよいかと、
+  書き出した HTML の書き出し直しが要るかを書く
+- **安全に関わる直し** … 脆弱性の直し。公表した GitHub の Security Advisory を示す
+- **足したもの**
+- **直したもの**
+- **experimental のもの** … `tajushin/react`・`tajushin/svelte` など、experimental のものの変更（壊す変更も、ここに書く）
+
+1 項目に 1 つの変更を、使う人から見て何が変わるかで書く。Pull Request があれば、番号を添える。
 
 ## DCO（Developer Certificate of Origin）
 
