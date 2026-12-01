@@ -3,6 +3,9 @@
 ロゴの使い方の詳しい説明は [`tajushin-logo-guide.pdf`](tajushin-logo-guide.pdf)（A4 横 8 ページ）を参照してください。
 このファイルはその要点と、ファイルの一覧です。
 
+ロゴ本体（シンボル・ワードマーク・横組みと縦組みのロゴ）は MIT License の外にあります。使ってよい範囲は [`../LICENSE.md`](../LICENSE.md) を参照してください。
+編集画面のアイコン（`svg/app/`）は MIT License です。
+
 ## ロゴの考え方
 
 - **シンボル**：花火の八重芯（芯 2 つ＋親星＝点の輪 3 つ）と、中心の小文字 t（火）。
@@ -100,16 +103,6 @@ python3 ogp/make_ogp.py "ページのタイトル" -s "tajushin ドキュメン�
 
 ## 元データと書き出し
 
-- `source/` が編集用の元データです（Inkscape のレイヤー付き SVG。線のまま）。
-  - レイヤーの id が役割を表します。たとえば `ring-uchi`・`ring-soto`・`ring-oya`（内側の芯・外側の芯・親星）、`hi`（火）、`moji`（文字）です。
-  - 色は書き出すときに差し替えるので、id は変えないでください。
-- `svg/`・`png/`・`favicon/`・`ogp/`・`guide/` は、すべて `source/` から書き出したものです。
-
-```sh
-python3 tools/export.py        # source/ から全部を書き出し直す
-python3 tools/make_source.py   # source/ を図形定義（tools/marks.py）から作る。既存のファイルは上書きしない（--force で上書き）
-```
-
-- 書き出しには、Inkscape 1.4（線のアウトライン化に使う）、`rsvg-convert`、ImageMagick（`magick`）、IBM Plex Sans JP が必要です。
-- Inkscape は、WSL から Windows 版（`C:\Program Files\Inkscape`）を使います。ほかの場所にあるときは、環境変数 `INKSCAPE` で指定します。
-- ロックアップ（横組み・縦組み）は、書き出すときにシンボルとワードマークの元データから組み立てます。比率と間隔は `tools/marks.py` の `LOCK_*`・`STACK_*` で決まっています。
+`svg/`・`png/`・`favicon/`・`ogp/`・`guide/` は、すべて編集用の元データ（Inkscape のレイヤー付き SVG）から書き出したものです。
+元データと書き出しの道具は、このリポジトリには入れていません。
+ロゴを直してほしいときは、GitHub の Issue で相談してください。

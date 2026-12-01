@@ -231,3 +231,11 @@ HTML で渡すテンプレート（`srcdoc`）は常に管理画面と同じオ�
 
 外からの貢献は DCO（Developer Certificate of Origin）で受ける。各コミットに `Signed-off-by` を付ける（`git commit -s`）。
 名前は実名でなくてよく、GitHub のユーザー名などでよい。詳しくは `CONTRIBUTING.md`。
+
+## ライセンス
+
+MIT License（`LICENSE`）。
+
+ただし、ロゴ本体（シンボル・ワードマーク・横組みと縦組みのロゴ。`brand/` と `docs/public/brand/` にあるもの）は MIT License の外にある。
+使ってよい範囲は `brand/LICENSE.md` に書いた。tajushin を指すためなら、形を変えずに自由に使ってよい。
+編集画面のアイコン（`brand/svg/app/`）は MIT License。ロゴ本体は配布物（npm のパッケージ）には入れていない。
