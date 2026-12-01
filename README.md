@@ -231,6 +231,7 @@ HTML で渡すテンプレート（`srcdoc`）は常に管理画面と同じオ�
 
 外からの貢献は DCO（Developer Certificate of Origin）で受ける。各コミットに `Signed-off-by` を付ける（`git commit -s`）。
 名前は実名でなくてよく、GitHub のユーザー名などでよい。詳しくは `CONTRIBUTING.md`。
+脆弱性は Issue に書かず、`SECURITY.md` のとおりに非公開で知らせてほしい。
 
 ## ライセンス
 

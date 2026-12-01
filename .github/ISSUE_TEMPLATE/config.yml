@@ -1,0 +1,7 @@
+# Issue を作る画面に出す案内。脆弱性は公開の Issue に書かず、非公開の報告で知らせてもらう（SECURITY.md）。
+# リンク先は、リポジトリの設定で非公開の脆弱性報告（private vulnerability reporting）を有効にするまで開けない
+blank_issues_enabled: true
+contact_links:
+  - name: 脆弱性の報告
+    url: https://github.com/tajushin/tajushin/security/advisories/new
+    about: 脆弱性は Issue に書かず、ここから非公開で知らせてほしい（SECURITY.md）。
