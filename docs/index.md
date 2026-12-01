@@ -5,6 +5,13 @@ hero:
   name: tajushin
   text: 既存のサイトに後付けするビジュアル編集
   tagline: サイトの Renderer と CSS、既存のコンポーネントをそのまま使って、ページの内容をプレビューの中で直接編集する
+  # ロゴのシンボル（brand/svg/ の写し。MIT License の外で、使ってよい範囲は brand/LICENSE.md）。
+  # SVG に width・height が 100 と書いてあり、そのままでは 100px で出るので、
+  # 枠の最大（320px）を書く。小さい画面では VitePress が 192px・256px に縮める
+  image:
+    light: { src: /brand/tajushin-symbol-color.svg, width: 320, height: 320 }
+    dark: { src: /brand/tajushin-symbol-color-ondark.svg, width: 320, height: 320 }
+    alt: tajushin のロゴ
   actions:
     - theme: brand
       text: tajushin とは
@@ -29,6 +36,48 @@ features:
   - title: プレビューの器を選べる
     details: サイトのページそのもの、URL のテンプレート、静的な HTML、開くときに作る HTML の 4 通りから選べる。どれでも同じページの内容を編集する。
 ---
+
+<script setup>
+import { onMounted, ref } from "vue";
+
+// 動きを減らす設定のときは自動で再生せず、静止画と再生のボタンだけを出す。自動再生が止められたとき（iPhone の低電力モードなど）も同じ
+const video = ref();
+onMounted(() => {
+  const el = video.value;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    el.controls = true;
+    return;
+  }
+  el.play().catch(() => (el.controls = true));
+});
+</script>
+
+<figure class="demo-video">
+  <video ref="video" muted loop playsinline preload="metadata" poster="/demo/poster.webp" width="1280" height="800">
+    <source src="/demo/editing.mp4" type="video/mp4" />
+  </video>
+  <figcaption>デモサイトのトップを開き、見出しを書き換え、お知らせ枠を足して「注意」にし、保存すると公開ページに同じ見た目で出る（23 秒・音声なし）</figcaption>
+</figure>
+
+<style scoped>
+/* 上は features のカードに付かないよう、下の見出し（h2）の上と同じだけあける */
+.demo-video {
+  margin: 48px 0;
+}
+.demo-video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  box-shadow: var(--vp-shadow-3);
+}
+.demo-video figcaption {
+  margin-top: 8px;
+  color: var(--vp-c-text-2);
+  font-size: 14px;
+}
+</style>
 
 ## こんなときに
 
