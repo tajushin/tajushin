@@ -150,7 +150,9 @@ demo/           「既存サイト」役のデモ。Vite の開発サーバの r
   svelte-lp/    同じ LP を Svelte 5 で作ったもの。tajushin/svelte で描く
   public/media-sw.js  IndexedDB の画像を /media/ の URL で返す Service Worker（サーバの代わり）
   public/docs/  docs/ をビルドした HTML。git の管理外で、npm run dev・build・docs:build が作る
+docker/e2e-app/  E2E（e2e/）の dev モードが相乗りする、デモの開発サーバ（node のコンテナで Vite を動かし、前に Caddy を置いて HTTPS で開く）
 docker/rental-server/  tajushin.php の例を、レンタルサーバに近い環境（Caddy で TLS を終え、`.htaccess` を読む Apache ＋ PHP-FPM 8.5）で動かす Docker の構成
+e2e/            デモの E2E（Playwright）。e2e-cli.sh が Docker の中で動かす（e2e/README.md）
 examples/       写して使う例。開発サーバの外で、配布物を読んで動く
   quick-start/  バンドラ無しの 2 ファイル（ドキュメントのクイックスタート）。npm run build で dist/quick-start/ にも出す
   tajushin-php/ PHP のサーバで、保存するときに静的な HTML（断片）を書き出す例。tajushin.php 1 つがログイン・編集画面・保存の API になる。

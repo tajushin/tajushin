@@ -60,7 +60,10 @@ export default defineConfig({
   // Vue の LP（demo/vue-lp/）の .vue と、Svelte の LP（demo/svelte-lp/）と tajushin/svelte（src/svelte/）の .svelte を読む
   plugins: [docsIndex, vue(), sveltePlugin()],
   resolve: { alias: tajushinAliases },
-  server: { port: 5173 },
+  // allowedHosts は、E2E の Playwright がコンテナのネットワークから開く名前（e2e/e2e-cli.sh・docker/e2e-app/）。
+  // Vite は知らない Host の要求を 403 にする（DNS rebinding への備え）。localhost と *.localhost は既定で通る
+  server: { port: 5173, allowedHosts: ["app.test"] },
+  preview: { allowedHosts: ["preview.test"] },
   // デモは Vite ではビルドしない。npm run build が dist/ に出す、バンドラ無しで動くデモと配布物を、
   // vite preview（npm run preview）で配信するための指定
   build: { outDir: "../dist" },

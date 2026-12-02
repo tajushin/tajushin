@@ -1,0 +1,126 @@
+# E2E(Playwright)実行環境。プロジェクト非依存の共有資産で、可変値はすべて ${E2E_*} で受ける。
+# 直接 `-f` で叩かず、必ず呼び出し側スクリプト(e2e-cli.sh)経由で使うこと
+# (必須の環境変数と --project-directory の指定が要るため)。
+#
+# 設計メモ:
+# - **サービス名は固定**。可変なのは中身(image/コマンド/パス/ポート)であって名前ではない。
+# - **depends_on は使わない**。起動順序と疎通待ちは呼び出し側が持つ。理由は3つ:
+#     1) dev モードの対象アプリは別 compose プロジェクトのサービスで、そもそも depends_on で
+#        参照できない(片方だけ compose に任せる非対称を無くす)
+#     2) 資産を別の場所へ移しても compose 側の変更が要らない
+#     3) 疎通ポーリングは `condition: service_started`(プロセスが起きただけ)より保証が強い
+# - **相対パスを書かない**。`-f` で外から指されるとパスは *このファイルの位置* を基準に
+#   解決されるため(実測)、呼び出し側が絶対パスを渡し `--project-directory` も併用する。
+
+name: ${E2E_PROJECT:?e2e-cli.sh から呼んでください(E2E_PROJECT が未設定です)}
+
+# 対象アプリの compose が作ったネットワーク/volume に相乗りする。
+# 名前はプロジェクト名の prefix が付くため、呼び出し側が実測して渡す。
+networks:
+  default:
+    name: ${E2E_NETWORK:?E2E_NETWORK が未設定です}
+    external: true
+
+volumes:
+  app_node_modules:
+    name: ${E2E_NODE_MODULES_VOLUME:?E2E_NODE_MODULES_VOLUME が未設定です}
+    external: true
+
+# 使い捨てコンテナの目印。2本立てにしてあるのが要点:
+#   ephemeral … E2E 由来である印(恒常サービスには付けない)
+#   id        … どの e2e-cli.sh のものか。同じリポジトリで複数本を並走させたとき、
+#               片方の clean がもう片方を巻き込まないための絞り込みキー
+x-e2e-labels: &e2e-labels
+  e2e-cli.ephemeral: "true"
+  e2e-cli.id: ${E2E_ID:?E2E_ID が未設定です}
+
+# 被テストアプリ側(build 版)の共通のガワ。
+x-app-service: &app-service
+  image: ${E2E_NODE_IMAGE:?E2E_NODE_IMAGE が未設定です}
+  working_dir: /srv
+  volumes:
+    - ${E2E_SRC:?E2E_SRC が未設定です}:/srv
+    - type: volume
+      source: app_node_modules
+      target: /srv/node_modules
+      # volume の *サブパス* を指す。対象アプリ側が node_modules と npm キャッシュを
+      # 1つの volume に同居させている場合に要る(既定は node_modules。ルート直下に
+      # 置いている構成なら E2E_NODE_MODULES_SUBPATH='' で無効化できる)。
+      volume:
+        subpath: ${E2E_NODE_MODULES_SUBPATH-node_modules}
+  user: "${E2E_UID:-1000}:${E2E_GID:-1000}"
+  restart: "no"
+  profiles: [ build ]
+  labels: *e2e-labels
+
+# Playwright 側の共通のガワ。
+x-playwright-service: &playwright-service
+  image: ${E2E_IMAGE:?E2E_IMAGE が未設定です}
+  working_dir: ${E2E_WORKDIR:?E2E_WORKDIR が未設定です}
+  volumes:
+    - ${E2E_SRC}:/work
+  environment:
+    # playwright/npm の home 書き込みを bind mount 内に落とす(Host から参照できる)。
+    HOME: ${E2E_WORKDIR}
+    BASE_URL: ${E2E_BASE_URL:?E2E_BASE_URL が未設定です}
+    # spec の置き場・生成物の出力先。複数本を並走させるとき衝突させないため外から渡す。
+    E2E_TEST_DIR: ${E2E_TEST_DIR:-./tests}
+    E2E_OUTPUT_DIR: ${E2E_OUTPUT_DIR:-./test-results}
+    E2E_REPORT_DIR: ${E2E_REPORT_DIR:-./playwright-report}
+    # UI mode のときだけ Listening 行を抑制する(entrypoint.sh が見る)。
+    E2E_FILTER_LISTENING: ${E2E_FILTER_LISTENING:-}
+    # ui --vnc のときだけ 1。Xvfb と noVNC(:6080)を立てる(entrypoint.sh が見る)。
+    E2E_VNC: ${E2E_VNC:-}
+    # 接続先の差し替え(HOST1:PORT1:HOST2:PORT2)。空なら何もしない。
+    # common.sh の疎通待ちと同じ値を、playwright.config.ts が Chromium の
+    # --host-resolver-rules に直して使う(*.localhost の URL で要る)。
+    E2E_CONNECT_TO: ${E2E_CONNECT_TO:-}
+  user: "${E2E_UID:-1000}:${E2E_GID:-1000}"
+  ipc: host
+  init: true
+  labels: *e2e-labels
+
+services:
+  # dist を作る one-shot ビルド。呼び出し側が `run --rm` で前景実行し終了コードを見る
+  # (= 旧 service_completed_successfully 相当。毎回リビルドされる)。
+  app-build:
+    <<: *app-service
+    container_name: ${E2E_NAME_PREFIX:?E2E_NAME_PREFIX が未設定です}.app-build
+    entrypoint: ${E2E_BUILD_CMD:?E2E_BUILD_CMD が未設定です}
+
+  # dist を配信する preview。
+  preview:
+    <<: *app-service
+    container_name: ${E2E_NAME_PREFIX}.preview
+    entrypoint: ${E2E_PREVIEW_CMD:?E2E_PREVIEW_CMD が未設定です}
+
+  # preview(HTTP) を HTTPS 終端する(MSW の SW が secure context 必須なため)。
+  caddy-preview:
+    image: caddy:2-alpine
+    container_name: ${E2E_NAME_PREFIX}.caddy-preview
+    environment:
+      E2E_PREVIEW_HOST: ${E2E_PREVIEW_HOST:-preview.test}
+      E2E_PREVIEW_UPSTREAM: ${E2E_NAME_PREFIX}.preview:${E2E_PREVIEW_PORT:-4173}
+    volumes:
+      - ${E2E_ASSETS:?E2E_ASSETS が未設定です}/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      default:
+        aliases: [ "${E2E_PREVIEW_HOST:-preview.test}" ]
+    profiles: [ build ]
+    labels: *e2e-labels
+
+  # headless 実行。コマンドは呼び出し側が渡す。
+  test:
+    <<: *playwright-service
+    profiles: [ test ]
+
+  # UI mode / show-report。**Host にポートを出さない。**
+  # 画面はリポジトリに 1 つの共有 Caddy(viewer)が 1 ポートに集約し、ホスト名で行き先を
+  # 分ける(<E2E_ID>.e2e.localhost / <E2E_ID>.ui.e2e.localhost)。ここで ports: を持つと
+  # viewer と同じ番号を取り合うので置かない。呼び出し側は --service-ports を付けず、
+  # 代わりに `run --name` で viewer から引ける名前を付ける
+  # (**`docker compose run` のコンテナにはサービス名の alias が付かない**。--name で
+  # 付けた名前だけが alias になる。実測)。
+  ui:
+    <<: *playwright-service
+    profiles: [ ui ]

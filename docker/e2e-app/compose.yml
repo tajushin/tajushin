@@ -1,0 +1,48 @@
+# E2E（e2e/e2e-cli.sh の dev モード）が相乗りする、デモの開発サーバ。Playwright は同じネットワークから https://app.test/ を開く
+# （Caddy が HTTPS を終えて、開発サーバへ渡す）。ホストの npm run dev とは別に動く（ホストにはポートを出さない）。使い方は README.md
+#
+# e2e-cli.sh が、このネットワーク（tajushin-e2e-app_default）と依存の volume（tajushin-e2e-app_node_modules）に相乗りする。
+# 名前を変えたら e2e/e2e-cli.sh の E2E_NETWORK・E2E_NODE_MODULES_VOLUME も直す
+name: tajushin-e2e-app
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        UID: "${E2E_UID:-1000}"
+        GID: "${E2E_GID:-1000}"
+    # build モードのコンテナ（e2e-cli.sh の E2E_UID・E2E_GID。既定はホストの id -u・id -g）と同じ利用者で動かす。
+    # 依存の volume をどちらも書き換えるので、利用者がずれると書き込めない。e2e-cli.sh から起こすときは渡る
+    user: "${E2E_UID:-1000}:${E2E_GID:-1000}"
+    working_dir: /srv
+    volumes:
+      - ../..:/srv
+      # 依存はコンテナ（Linux の glibc）向けのものを volume に入れる。ホストの node_modules は使わない
+      - node_modules:/srv/node_modules
+    # package-lock.json が変わったときだけ npm ci をやり直してから（入れたときの lock の写しと比べる。build モードのビルドも同じ写しを見る）、
+    # 開発サーバを起こす。npm ci が落ちたら止める（入れかけの node_modules で起こさない）。
+    # npm run dev ではなく vite を直に起こすのは、起動のたびに predev のドキュメントのビルドが流れないようにするため
+    # （dev モードの spec はドキュメントを開かない。/docs/ はホストで作ったものがあれば、それが出る）
+    command:
+      - sh
+      - -c
+      - |
+        cmp -s package-lock.json node_modules/.e2e-app-lock || { npm ci && cp package-lock.json node_modules/.e2e-app-lock; } || exit 1
+        exec node_modules/.bin/vite --host 0.0.0.0 --port 5173 --strictPort
+    restart: "no"
+
+  # 開発サーバの前で HTTPS を終える（ページを secure context にするため。理由は Caddyfile）
+  caddy:
+    image: caddy:2
+    depends_on: [app]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      default:
+        # ドット付きの名前にする（Chromium は単一ラベルの名前を HTTPS へ強制的に上げる）。vite.config.ts の server.allowedHosts にも書く
+        aliases: [app.test]
+    restart: "no"
+
+volumes:
+  node_modules:

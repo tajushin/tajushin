@@ -1,0 +1,9 @@
+# e2e-cli.sh はコンテナの中でホームをこのフォルダにするので、npm と Chromium がここに書く（lib/compose.yml の HOME）
+/.cache/
+/.local/
+/.npm/
+# テストの生成物（lib/compose.yml の E2E_OUTPUT_DIR・E2E_REPORT_DIR）
+/test-results/
+/playwright-report/
+# 依存はイメージに焼き込むので、ここには入れない（入れると UI mode の中に noVNC のパネルが出なくなる）
+/node_modules/
