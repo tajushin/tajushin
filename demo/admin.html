@@ -13,15 +13,20 @@
     </header>
 
     <!--
-      本文とページの設定を 1 つの画面で直す、よくある管理画面の形。
-      本文は「本文を編集」で、この画面の枠（#body-frame）の中に編集画面を開く（mountEditor の placement: "inline"）
+      本文とページの設定を 1 つの画面で直し、「保存する」でまとめて保存する、よくある管理画面の形。
+      本文は「本文を編集」で、この画面の枠（#body-frame）の中に編集画面を開く（mountEditor の placement: "inline"）。
+      編集画面の「反映」は本文をこの画面に返すだけで、保存は「保存する」で行う（site/admin.ts）
     -->
     <main class="admin">
       <form class="admin-meta" id="page-form">
         <h1>ページの設定</h1>
         <label>タイトル <input name="title" value="ホーム" /></label>
         <label>説明 <textarea name="description" rows="4">tajushin のデモサイトのホーム。</textarea></label>
-        <p class="admin-note">このデモでは、ページの設定は保存しない。本文は編集画面の「保存」で保存し、サイトのホームに出る。</p>
+        <div class="admin-actions">
+          <button type="submit" class="admin-button" id="save-page" disabled>保存する</button>
+          <span class="admin-status" id="save-status" role="status"></span>
+        </div>
+        <p class="admin-note">本文は、編集画面の「反映」でこの画面に返し、「保存する」でページの設定と一緒に保存する（サイトのホームに出る）。</p>
       </form>
 
       <section class="admin-body" aria-labelledby="body-heading">

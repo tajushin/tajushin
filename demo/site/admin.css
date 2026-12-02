@@ -74,6 +74,18 @@ body {
   font-size: 13px;
 }
 
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.admin-status {
+  color: #59636e;
+  font-size: 13px;
+}
+
 .admin-body-head {
   display: flex;
   align-items: center;

@@ -46,6 +46,29 @@ test("枠の中に編集画面を開き、開いている間も管理画面の�
   await expect(page.getByRole("button", { name: "本文を編集" })).toBeEnabled();
 });
 
+test("管理画面の「保存する」で、反映していない本文も一緒に保存する（EditorHandle の save）", async ({ page }) => {
+  // サイトのホームの、今のブロックの数
+  await page.goto("/");
+  const blocks = page.locator("#content .tajushin-block");
+  await expect(blocks.first()).toBeVisible();
+  const before = await blocks.count();
+
+  await openInlineEditor(page);
+  await page.locator(".palette-toggle").click();
+  await page.getByRole("button", { name: "＋ ボタン", exact: true }).click();
+  // 編集画面は「反映」の使い方（saveMode: "apply"）。まだ反映していない
+  const apply = page.getByRole("button", { name: "反映", exact: true });
+  await expect(apply).toBeEnabled();
+
+  // 「反映」を押さずに、管理画面の「保存する」を押す
+  await page.getByRole("button", { name: "保存する" }).click();
+  await expect(page.locator("#save-status")).toHaveText("保存しました");
+  await expect(apply).toBeDisabled();
+
+  await page.goto("/");
+  await expect(blocks).toHaveCount(before + 1);
+});
+
 test("Ctrl+Z は、編集画面の中にフォーカスがあるときだけ受ける", async ({ page }) => {
   await openInlineEditor(page);
   const editor = page.getByRole("region", { name: "tajushin の編集画面" });

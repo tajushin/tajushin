@@ -175,6 +175,14 @@ export interface EditorHandle {
    * 閉じたら true、閉じなかったら（編集を続ける・保存できなかった）false で解決する
    */
   close(): Promise<boolean>;
+  /**
+   * 保存する（saveMode が "apply" なら反映する）。「保存」のボタンと同じ。できたら true、できなければ false（理由はツールバーに出る）。
+   * 変更が無ければ、保存せずに true。保存している途中なら、終わるのを待ってから確かめ直す。閉じた後は何もせずに true。
+   * 管理画面の「保存する」が、送る前に呼ぶ（CORE_DESIGN.md 13.3.4）
+   */
+  save(): Promise<boolean>;
+  /** 保存（"apply" では反映）していない変更があるか。閉じた後は false */
+  readonly dirty: boolean;
 }
 
 export async function mountEditor(options: MountEditorOptions): Promise<EditorHandle> {
@@ -924,9 +932,33 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   /** 保存している間（画像のアップロード中を含む）。二重の保存と、閉じることを止める */
   let saving = false;
+  /** 保存している途中の save() の結果。handle の save() が、終わるのを待ってから確かめ直すのに使う */
+  let saveInFlight: Promise<boolean> | null = null;
 
-  async function save(): Promise<boolean> {
-    if (saving) return false;
+  /** 保存する（「保存」のボタン・Ctrl+S・閉じるときの確認）。保存している途中なら何もせずに false */
+  function save(): Promise<boolean> {
+    if (saving) return Promise.resolve(false);
+    const run = saveNow();
+    saveInFlight = run;
+    const settle = (): void => {
+      if (saveInFlight === run) saveInFlight = null;
+    };
+    run.then(settle, settle);
+    return run;
+  }
+
+  /**
+   * 呼び出し元からの保存（EditorHandle の save。CORE_DESIGN.md 13.3.1）。管理画面の「保存する」が、送る前に呼ぶ。
+   * 保存している途中なら終わるのを待ち、変更が残っていれば保存する。変更が無ければ保存せずに true。閉じた後は何もせずに true
+   * （保存していない変更は、閉じるときに破棄を選んだもの）
+   */
+  async function saveFromCaller(): Promise<boolean> {
+    while (saveInFlight) await saveInFlight;
+    if (destroyed || !session.dirty) return true;
+    return save();
+  }
+
+  async function saveNow(): Promise<boolean> {
     session.sealHistory();
     const snap = session.snapshot();
     const version = session.version;
@@ -1840,7 +1872,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   updateToolbar();
   updateOnlyDevice();
   renderInspector();
-  return { close };
+  return {
+    close,
+    save: saveFromCaller,
+    get dirty() {
+      return !destroyed && session.dirty;
+    },
+  };
 }
 
 /** 編集画面のプレビュー 1 つと、その iframe の状態 */

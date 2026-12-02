@@ -1808,6 +1808,7 @@ type PreviewEditOptions = Omit<MountEditorBaseOptions, "container" | "registry" 
 - `save()`・`dirty` は、置き方によらず使える。管理画面の「保存する」は、Editor を開いていれば先に `await editor.save()` を呼び、
   false なら送らない（13.3.4）。
   - 変更が無ければ、保存せずに true で解決する。保存している途中なら、それが終わるのを待ち、変更が残っていればもう一度保存する。
+    閉じた後は、何もせずに true で解決する（`dirty` は false）。
 - `edit()` も、Editor と同じく HTTPS か localhost でだけ開く。見るだけのプレビューは HTTP でも出せるので、`edit()` で初めて断られることがある。
 
 #### 13.3.2 `"inline"` で変わる振る舞い
@@ -1885,7 +1886,7 @@ saveButton.addEventListener("click", async () => {
    枠の中で編集する例を足す。組み込みの手引き `llms-full.txt`）。`docs/guide/compatibility.md` の experimental に、`placement`・
    `PreviewHandle.edit`・`PreviewEditOptions` を足す（`save()`・`dirty` は `close()` と同じく守るものにする）。
 
-1・2 は実装した（デモは `demo/admin.html`。確かめる E2E は `e2e/tests/editor-width.spec.ts`・`editor-inline.spec.ts`）。
+1〜3 は実装した（デモは `demo/admin.html`。確かめる E2E は `e2e/tests/editor-width.spec.ts`・`editor-inline.spec.ts`）。
 
 ## 14. 同時編集
 
