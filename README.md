@@ -66,6 +66,7 @@ npm run dev      # http://localhost:5173/
 | `npm run typecheck` | 型検査。Core が DOM に依存していないことも `tsconfig.core.json` で検査する。Vue の LP の `.vue` は vue-tsc（`tools/vue-tsc/`）で、Svelte の LP と `tajushin/svelte` の `.svelte` は svelte-check（`tools/svelte-check/`）で検査する |
 | `npm test` | 単体テスト（Vitest） |
 | `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを import map で読むバンドラ無しのデモを作る（ドキュメントも `dist/docs/` に入る）。Vue・React・Svelte の LP は Vite でバンドルして `dist/vue-lp/`・`dist/react-lp/`・`dist/svelte-lp/` に出す。写して使う例（`examples/`）も、配布物と一緒に `dist/quick-start/`・`dist/tajushin-php/` に出す |
+| `npm run build:site` | `npm run build` のうち、写して使う例を除いたもの（配布物・デモ・LP・ドキュメント）。GitHub Pages に出すもの（`.github/workflows/pages.yml`）。デモと LP は相対の URL で書いてあり、どこに置いても動く。ドキュメントだけは置く場所を知る必要があるので、サイトの一番上でないなら `TAJUSHIN_SITE_BASE`（`/tajushin/` など）で渡す |
 | `npm run build:lib` | 配布物（`dist/tajushin/`）だけを作る。バンドラを使わないサイトが `<script type="module">` と import map で読む、役割ごとの 4 つの ES モジュール（runtime・client・editor・richtext）と CSS、型（`types/`） |
 | `npm run preview` | `npm run build` で作った `dist/` を http://localhost:4173/ で配信する |
 | `npm run docs:dev` | 使い方のドキュメント（VitePress）の開発サーバ |

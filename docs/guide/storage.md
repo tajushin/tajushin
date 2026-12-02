@@ -139,7 +139,7 @@ interface AssetDriver {
   - ページのほかの画像（保存済み）が使っている公開パスを指定した
 
 デモは公開パスを指定でき、空欄なら自動で決まる `"either"` で開く。画像は IndexedDB に、公開する URL のパスを
-キーにして入れ、指定した公開パスにすでに別の画像があれば断る。サーバが無いので、`/media/` の URL は
+キーにして入れ、指定した公開パスにすでに別の画像があれば断る。サーバが無いので、サイトの `media/` の下の URL は
 Service Worker（`demo/public/media-sw.js`）が IndexedDB から返す。
 
 ```ts

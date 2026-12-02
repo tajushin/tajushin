@@ -33,6 +33,11 @@ export interface LpHost {
 /** rootId は、この LP の内容を保存する単位（Root）。framework は初期の内容の本文に書く名前 */
 export function createLpHost(rootId: string, framework: string): LpHost {
   const storage = createLocalStorageAdapter({ prefix: DEMO_STORAGE_PREFIX });
+  /**
+   * デモのサイトの一番上。LP はその 1 つ下のフォルダ（vue-lp/ など）にある。画像の置き場所（site/media.ts）は、
+   * ふだんは自分のファイルの場所から求めるが、LP はバンドルするのでその場所が変わる。そのため、このページの場所から求めて渡す
+   */
+  const siteRoot = new URL("../", location.href);
   /** 端末の見分け方（基本ブロックセットの CSS と同じ 600px を境にする） */
   const spQuery = matchMedia("(max-width: 600px)");
   let show: ((tree: ResolvedNode) => void) | null = null;
@@ -52,7 +57,7 @@ export function createLpHost(rootId: string, framework: string): LpHost {
     async startPublish(root, callback) {
       show = callback;
       try {
-        await startMediaServer(); // 画像を返す Service Worker。任せてから描かないと、最初の表示で画像が出ない
+        await startMediaServer(siteRoot); // 画像を返す Service Worker。任せてから描かないと、最初の表示で画像が出ない
       } catch (err) {
         console.warn("画像を返す Service Worker を起動できませんでした", err);
       }
@@ -85,7 +90,7 @@ export function createLpHost(rootId: string, framework: string): LpHost {
           ],
           // パレットは、LP のカード → 基本ブロックセットの順
           blockSets: [lpBlockSet, basicBlockSet],
-          assets: createMediaDriver("either"),
+          assets: createMediaDriver("either", siteRoot),
           onClose: ({ saved }) => {
             editorOpen = false;
             if (saved) void renderPage();

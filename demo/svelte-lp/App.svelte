@@ -20,10 +20,10 @@
   <a class="lp-brand" href="./"><span class="lp-brand__mark" aria-hidden="true">✓</span>タスク帳</a>
   {#if !preview}
     <nav class="lp-nav">
-      <a class="lp-nav__link" href="/">デモのトップ</a>
-      <a class="lp-nav__link" href="/vue-lp/">Vue の LP</a>
-      <a class="lp-nav__link" href="/react-lp/">React の LP</a>
-      <a class="lp-nav__link" href="/docs/">ドキュメント</a>
+      <a class="lp-nav__link" href="../">デモのトップ</a>
+      <a class="lp-nav__link" href="../vue-lp/">Vue の LP</a>
+      <a class="lp-nav__link" href="../react-lp/">React の LP</a>
+      <a class="lp-nav__link" href="../docs/">ドキュメント</a>
       <button type="button" class="lp-button lp-button--quiet" onclick={onReset}>初期の内容に戻す</button>
       <button type="button" class="lp-button" onclick={onEdit}>このページを編集</button>
     </nav>

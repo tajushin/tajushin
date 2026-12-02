@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { parseSync, transformWithOxc } from "vite";
 import { CSS_FILES, PACKAGE_DIR, ROOT, assertPackageBuilt, importMapImports } from "./package-layout.ts";
 
@@ -9,18 +9,29 @@ import { CSS_FILES, PACKAGE_DIR, ROOT, assertPackageBuilt, importMapImports } fr
 // サイトのコードはバンドルも圧縮もせず、1 ファイルずつ次のように直すだけ:
 // - .ts は型を取り除いて .js にする
 // - 相対の import に拡張子を付ける（"./renderer" → "./renderer.js"）。ブラウザは拡張子を補わない
-// - CSS の @import "tajushin/blocks/blocks.css" を "/tajushin/tajushin.css" にする（CSS は import map を使わない）
+// - CSS の @import "tajushin/blocks/blocks.css" を、配布物の tajushin.css への相対の URL にする（CSS は import map を使わない）
 // - HTML の .ts のスクリプトを .js にし、import map を足す
 // - demo/public/（使い方のドキュメント・Service Worker）はそのまま写す
+// 配布物を指す URL は、どれもそのファイルから見た相対の URL にする。デモはサイトの一番上に置くとは限らない
+// （GitHub Pages では /tajushin/ の下）ので、"/" から書くと置いた場所で動かない
 // 開発（npm run dev）は、Vite が demo/ をそのまま動かす
 
 const demoDir = join(ROOT, "demo");
 const outDir = join(ROOT, "dist");
 
-/** import する名前（tajushin/core など）→ 配布物の URL */
-const imports = importMapImports(`/${PACKAGE_DIR}/`);
-
 const path = (file: string): string => relative(ROOT, file);
+
+/** dist/ に出すファイルから、配布物（dist/tajushin/）の中のファイルを指す相対の URL（"../tajushin/tajushin.css" など） */
+function packageUrl(outFile: string, name: string): string {
+  const url = relative(dirname(outFile), join(outDir, PACKAGE_DIR, name)).split(sep).join("/");
+  return url.startsWith(".") ? url : `./${url}`;
+}
+
+/** import する名前（tajushin/core など）→ 配布物の URL。outFile（dist/ に出す HTML）から見た相対の URL にする */
+const importsFor = (outFile: string): Record<string, string> => importMapImports(packageUrl(outFile, "").replace(/\/?$/, "/"));
+
+/** import map で読む名前（tajushin/core など） */
+const importNames = new Set(Object.keys(importMapImports("")));
 
 /** 型を取り除き、import の名前をブラウザが読める URL にする */
 async function buildScript(file: string): Promise<string> {
@@ -44,7 +55,7 @@ async function buildScript(file: string): Promise<string> {
 }
 
 function resolveSpecifier(spec: string, file: string): string {
-  if (spec in imports) return spec; // import map で読む
+  if (importNames.has(spec)) return spec; // import map で読む
   if (spec.startsWith("./") || spec.startsWith("../")) {
     const base = join(dirname(file), spec);
     if (existsSync(`${base}.ts`)) return `${spec}.js`;
@@ -55,23 +66,26 @@ function resolveSpecifier(spec: string, file: string): string {
 }
 
 /**
- * CSS の @import（"…"・'…'・url(…) のどれでも）を直す。"tajushin/…" は配布物の URL にし（CSS は import map を
- * 使わない）、相対・絶対の URL はそのまま。それ以外の名前（バンドラが node_modules から探すもの）は、
+ * CSS の @import（"…"・'…'・url(…) のどれでも）を直す。"tajushin/…" は配布物の URL（outFile から見た相対の URL）にし
+ * （CSS は import map を使わない）、相対・絶対の URL はそのまま。それ以外の名前（バンドラが node_modules から探すもの）は、
  * バンドラ無しでは読めないので失敗にする。コメントの中は見ない
  */
-function buildCss(css: string, file: string): string {
+function buildCss(css: string, file: string, outFile: string): string {
   const pattern = /\/\*[\s\S]*?\*\/|@import\s+(?:url\(\s*(["']?)([^"')\s]+)\1\s*\)|(["'])(.+?)\3)/g;
   return css.replace(pattern, (whole: string, _q1?: string, inUrl?: string, _q2?: string, inQuotes?: string) => {
     const url = inUrl ?? inQuotes;
     if (url === undefined || /^(?:\.{0,2}\/|[a-z][a-z\d+.-]*:)/i.test(url)) return whole; // コメント・URL
     const target = CSS_FILES[url];
     if (!target) throw new Error(`${path(file)}: @import "${url}" はバンドラ無しでは読めない（package-layout.ts の CSS_FILES に無い）`);
-    return `@import "/${PACKAGE_DIR}/${target}"`;
+    return `@import "${packageUrl(outFile, target)}"`;
   });
 }
 
-/** .ts のスクリプトを .js にし、import map を、最初の <link>・<script>（無ければ </head>）の前に足す */
-function buildHtml(html: string, file: string): string {
+/**
+ * .ts のスクリプトを .js にし、import map を、最初の <link>・<script>（無ければ </head>）の前に足す。
+ * import map の URL は、outFile（dist/ に出す HTML）から見た相対の URL にする
+ */
+function buildHtml(html: string, file: string, outFile: string): string {
   const out = html.replace(/(<script\b[^>]*\bsrc=")([^":]+)\.ts(")/g, "$1$2.js$3");
   // コメントの中は見ない（位置が変わらないよう、空白に置き換えたもので探す）
   const visible = out.replace(/<!--[\s\S]*?-->/g, (comment) => " ".repeat(comment.length));
@@ -83,9 +97,9 @@ function buildHtml(html: string, file: string): string {
   if (offset < 0) throw new Error(`${path(file)}: import map を足す場所（<head> の中）が無い`);
   const at = head + offset;
   const indent = /[ \t]*$/.exec(out.slice(0, at))?.[0] ?? "";
-  const json = JSON.stringify({ imports }, null, 2).replaceAll("\n", `\n${indent}`);
+  const json = JSON.stringify({ imports: importsFor(outFile) }, null, 2).replaceAll("\n", `\n${indent}`);
   const tags = [
-    `<!-- tajushin は、配布物（dist/tajushin/）をサイトの /${PACKAGE_DIR}/ に置き、この import map で読む（npm run build が足した） -->`,
+    `<!-- tajushin は、配布物（dist/tajushin/）をサイトの ${PACKAGE_DIR}/ に置き、この import map で読む（npm run build が足した） -->`,
     `<script type="importmap">`,
     json,
     `</script>`,
@@ -112,14 +126,15 @@ for (const name of await readdir(join(demoDir, "site"), { recursive: true })) {
   const file = join(demoDir, "site", name);
   const out = join(outDir, "site", name);
   if (name.endsWith(".ts")) await writeOut(out.replace(/\.ts$/, ".js"), await buildScript(file));
-  else if (name.endsWith(".css")) await writeOut(out, buildCss(await readFile(file, "utf8"), file));
+  else if (name.endsWith(".css")) await writeOut(out, buildCss(await readFile(file, "utf8"), file, out));
   else if (/\.\w+$/.test(name)) throw new Error(`${path(file)}: 扱い方を決めていないファイル`);
 }
 
 // サイトのページ（demo/ 直下の .html）と、テンプレートのページ。.html でないもの（site/ など）は下の判定で飛ばす
 for (const name of [...(await readdir(demoDir)), ...(await readdir(join(demoDir, "templates"))).map((n) => `templates/${n}`)]) {
   const file = join(demoDir, name);
-  if (name.endsWith(".html")) await writeOut(join(outDir, name), buildHtml(await readFile(file, "utf8"), file));
+  const out = join(outDir, name);
+  if (name.endsWith(".html")) await writeOut(out, buildHtml(await readFile(file, "utf8"), file, out));
 }
 
 console.log(`バンドラ無しのデモを dist/ に出した（tajushin は dist/${PACKAGE_DIR}/ を import map で読む）`);

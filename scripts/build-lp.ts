@@ -26,7 +26,9 @@ for (const { name, plugins, external } of LPS) {
   await build({
     configFile: false,
     root: join(ROOT, "demo", name),
-    base: `/${name}/`,
+    // 相対の URL で出す。デモはサイトの一番上に置くとは限らない（GitHub Pages では /tajushin/ の下）ので、
+    // "/vue-lp/" のように "/" から書くと、置いた場所で JS と CSS を読めない
+    base: "./",
     publicDir: false,
     logLevel: "warn",
     resolve: { alias: tajushinAliases },
