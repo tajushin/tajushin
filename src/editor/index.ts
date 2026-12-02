@@ -55,6 +55,7 @@ import {
   previewName as framePreviewName,
   type PreviewFrame as BasePreviewFrame,
 } from "./frames";
+import { mountPreviewWith, type EditorInternals, type MountPreviewOptions, type OpenedEditor, type PreviewHandle } from "./mount-preview";
 import { nextZoomLevel, previewEntries, zoomPercent, type PreviewOption } from "./previews";
 import { assertSecureContext } from "./secure-context";
 import { inheritedFromPage, resolvePreviewSource, type PreviewSource } from "./template";
@@ -63,7 +64,7 @@ import { editorTexts, type EditorTexts, type SaveMode } from "./texts";
 export { alertDialog, confirmDialog, type AlertDialogOptions, type ConfirmDialogOptions } from "./dialog";
 export type { PreviewOption } from "./previews";
 export { EDITOR_TEXTS, type EditorTexts, type SaveMode } from "./texts";
-export { mountPreview, type MountPreviewBaseOptions, type MountPreviewOptions, type PreviewHandle } from "./mount-preview";
+export type { MountPreviewBaseOptions, MountPreviewOptions, PreviewEditOptions, PreviewHandle } from "./mount-preview";
 export type { PreviewZoom } from "./previews";
 export type { PreviewHtml, PreviewSource, PreviewUrl } from "./template";
 
@@ -186,6 +187,19 @@ export interface EditorHandle {
 }
 
 export async function mountEditor(options: MountEditorOptions): Promise<EditorHandle> {
+  return (await openEditor(options)).handle;
+}
+
+/**
+ * 見るだけのプレビューを置く（CORE_DESIGN.md 10.8）。edit() で、同じ枠に Editor を開ける（13.3.3）。
+ * Editor を開く関数を渡すのはここだけにして、mount-preview.ts から index.ts を読み込まない（読み込みが輪にならないように）
+ */
+export function mountPreview(options: MountPreviewOptions): PreviewHandle {
+  return mountPreviewWith(options, openEditor);
+}
+
+/** Editor を開く。mountEditor と、mountPreview の edit() が使う（edit() だけが internals を渡す） */
+async function openEditor(options: MountEditorOptions, internals: EditorInternals = {}): Promise<OpenedEditor> {
   // HTTPS か localhost でだけ開く。HTTP では途中で分かりにくい例外になるので、何も作らないうちに断る（secure-context.ts）
   assertSecureContext();
   const { registry, storage } = options;
@@ -206,9 +220,13 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const previewName = (frame: PreviewFrame): string => framePreviewName(frame, frames);
   /** このページの import map と nonce。HTML のテンプレートにも引き継ぐ */
   const page = inheritedFromPage(document);
+  /** 初めに見せるプレビュー。edit() では、見るだけのプレビューで見せていたものを、その倍率で見せる */
+  const initialFrame = internals.initial && frames.find((frame) => frame.entry.name === internals.initial!.preview);
+  if (initialFrame) initialFrame.zoom = internals.initial!.zoom;
+  const firstFrame = initialFrame ?? frames[0]!;
   const [snapshot, firstSource] = await Promise.all([
     storage.load(options.rootId),
-    resolvePreviewSource(frames[0]!.entry.source, location.href, page),
+    resolvePreviewSource(firstFrame.entry.source, location.href, page),
   ]);
   if (!snapshot) throw new Error(`Root が見つかりません: ${options.rootId}`);
   const session = new Session(registry, snapshot);
@@ -418,7 +436,16 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   dialog?.showModal();
   // 中のフォーカスできない所を押しても、フォーカスが Editor の外へ抜けないようにする（"inline" で Ctrl+Z などを受け続けるため）
   screen.tabIndex = -1;
-  screen.focus({ preventScroll: placedInline });
+  // 隠して開くとき（edit()）は、見せるときに移す（隠している要素にはフォーカスが移らない）
+  if (!internals.onShown) screen.focus({ preventScroll: placedInline });
+  /** onShown を呼んだか（1 回だけ呼ぶ） */
+  let shownNotified = false;
+  /** 見せているプレビューが描けた・版が違うと分かったとき。隠して開いた Editor を見せてもらう */
+  function notifyShown(frame: PreviewFrame): void {
+    if (shownNotified || frame !== previews.active) return;
+    shownNotified = true;
+    internals.onShown?.();
+  }
 
   /**
    * プレビューの iframe（読み込み・版の検査・倍率の枠・見え方。frames.ts）。メッセージなどの listener を付けるので、
@@ -430,12 +457,16 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     page,
     hostName: "編集画面",
     onMessage: onPreviewMessage,
-    onMismatch: () => updateToolbar(),
+    onMismatch: (frame) => {
+      updateToolbar();
+      notifyShown(frame); // 描けないことは、見せたツールバーで知らせる
+    },
     onZoom: (frame) => {
       if (frame === previews.active) updateZoom();
     },
   });
-  void previews.load(frames[0]!, firstSource);
+  previews.activate(firstFrame);
+  void previews.load(firstFrame, firstSource);
   updateFrames();
 
   // 画面全体を覆うときは、編集中に下のページをスクロールさせない（"inline" では管理画面のまま）
@@ -618,6 +649,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         setStatus(`${previewName(frame)}の描画に失敗しました: ${message.message}`);
         break;
       case "rendered":
+        notifyShown(frame);
         break;
     }
   }
@@ -1047,6 +1079,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     }
     destroy();
     options.onClose?.({ saved: savedOnce });
+    restoreFocus(); // onClose で、開く前の要素（無効にしていた「編集」のボタンなど）を使えるようにしてから戻す
     return true;
   }
 
@@ -1821,13 +1854,17 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   // Editor の幅がドロワーになる境目をまたいだら閉じる。画面の幅ではなく Editor の幅で見る（editor.css の @container と同じ。
   // CORE_DESIGN.md 13.3.2）
   let widthStep = editorWidthStep(screen.getBoundingClientRect().width);
+  /** 640px 以下では倍率の操作を出さない（editor.css）ので、幅に合わせる（戻せない倍率のまま残さない） */
+  function fitWhenNarrow(): void {
+    if (widthStep === "narrow") for (const frame of frames) if (frame.zoom !== "fit") previews.setZoom(frame, "fit");
+  }
+  fitWhenNarrow(); // edit() で引き継いだ倍率も、狭い Editor では幅に合わせる
   const widthObserver = new ResizeObserver(() => {
     const next = editorWidthStep(screen.getBoundingClientRect().width);
     if (next === widthStep) return;
     widthStep = next;
     setDrawer(null, false);
-    // 640px 以下では倍率の操作を出さない（editor.css）ので、狭くなったら幅に合わせる（戻せない倍率のまま残さない）
-    if (next === "narrow") for (const frame of frames) if (frame.zoom !== "fit") previews.setZoom(frame, "fit");
+    fitWhenNarrow();
   });
   widthObserver.observe(screen);
   dialog?.addEventListener("cancel", (e) => {
@@ -1865,18 +1902,34 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     if (!placedInline) document.documentElement.style.overflow = previousOverflow;
     dialog?.close();
     host.remove();
-    if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     assets?.destroy();
+  }
+
+  /** 閉じたら、フォーカスを開く前の要素に戻す。onClose などがほかへ移していたら（Editor の外にあれば）、そのままにする */
+  function restoreFocus(): void {
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
   }
 
   updateToolbar();
   updateOnlyDevice();
   renderInspector();
   return {
-    close,
-    save: saveFromCaller,
-    get dirty() {
-      return !destroyed && session.dirty;
+    handle: {
+      close,
+      save: saveFromCaller,
+      get dirty() {
+        return !destroyed && session.dirty;
+      },
+    },
+    focus: () => {
+      if (!destroyed) screen.focus({ preventScroll: true });
+    },
+    destroy: () => {
+      if (destroyed) return;
+      destroy();
+      restoreFocus();
     },
   };
 }

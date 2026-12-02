@@ -1820,12 +1820,14 @@ type PreviewEditOptions = Omit<MountEditorBaseOptions, "container" | "registry" 
 | ページのスクロール | 止める | 止めない |
 | Ctrl+Z・Ctrl+Y・Ctrl+S | ページのどこで押しても Editor が受ける（入力欄の中を除く） | Editor の中にフォーカスがあるときだけ受ける。プレビューの中で押したもの（iframe から送られる）は今と同じ |
 | Esc | ドロワーを閉じる。開いていなければ Editor を閉じる（未保存なら確認する） | ドロワーを閉じるだけ。Editor は「閉じる」のボタンと `close()` でだけ閉じる |
-| フォーカス | 開いたら Editor へ、閉じたら開く前の要素へ | 同じ。開いたときに、ページをスクロールさせない |
+| フォーカス | 開いたら Editor へ、閉じたら（`onClose` を呼んだ後に）開く前の要素へ | 同じ。開いたときに、ページをスクロールさせない |
 | 読み上げ | dialog（`aria-label`） | 領域（`role="region"`・`aria-label`） |
 
 - Esc で閉じないのは、枠の中の UI が Esc 1 つで自分ごと閉じに行くのは思いがけないため（ドロワーを閉じる Esc と区別しにくい）。
 - Editor の画面の要素を `tabindex="-1"` にする。中のフォーカスできない所を押したときに、フォーカスが Editor の外（`body`）へ
   抜けず、Ctrl+Z などを受け続けられる（dialog のときと同じ）。
+- 閉じたときにフォーカスを戻すのは、`onClose` を呼んだ後。開いている間「編集」のボタンを無効にしておき、`onClose` で戻す管理画面でも、
+  そのボタンに戻る（無効のボタンにはフォーカスが移らない）。`onClose` がほかへ移していたら、そのままにする。
 - 確認と選択のダイアログ（`dialog.ts`）は、置き方によらず `showModal()` で出す（答えるまで背面を止めるのは、どちらでも同じでよい）。
 - 保存していない変更があるままページを離れるときの確認（`beforeunload`）は、置き方によらず同じ。
 - 狭いときのドロワー（パレットは 960px 以下、インスペクタは 640px 以下で、プレビューの上に重ねて出す）と、倍率の操作を出さない
@@ -1836,7 +1838,9 @@ type PreviewEditOptions = Omit<MountEditorBaseOptions, "container" | "registry" 
 
 - 見るだけのプレビューの中（`container` に作った Shadow DOM の中）に、`"inline"` の Editor を重ねて置く。Editor のプレビューが
   描けるまで（最初の `rendered`）は Editor を隠し、見るだけのプレビューを見せておく。描けたら入れ替え、Editor にフォーカスを移す。
-  - 読み込めない・版が違うときも入れ替える（理由は Editor のツールバーに出る）。
+  - 版が違うときも入れ替える（理由は Editor のツールバーに出る）。描けないまま 5 秒たったときも入れ替える（Preview Agent が
+    起動しないページで、見るだけのプレビューのまま止まらないように）。
+  - `edit()` は、Editor を開けたら（Root を読めたら）解決する。描けるのは待たない。
   - Root を読めない（`storage.load` が失敗した・無い）ときは、入れ替えずに `edit()` が reject する（`mountEditor` と同じ）。
 - 見せているプレビュー（`previews` の `name`）と、その倍率を Editor の初めの状態にする。Editor の中で切り替えたり倍率を
   変えたりしても、見るだけのプレビューには戻さない（管理画面の切り替えのボタンとずれないように）。
@@ -1886,7 +1890,7 @@ saveButton.addEventListener("click", async () => {
    枠の中で編集する例を足す。組み込みの手引き `llms-full.txt`）。`docs/guide/compatibility.md` の experimental に、`placement`・
    `PreviewHandle.edit`・`PreviewEditOptions` を足す（`save()`・`dirty` は `close()` と同じく守るものにする）。
 
-1〜3 は実装した（デモは `demo/admin.html`。確かめる E2E は `e2e/tests/editor-width.spec.ts`・`editor-inline.spec.ts`）。
+1〜4 は実装した（デモは `demo/admin.html`。確かめる E2E は `e2e/tests/editor-width.spec.ts`・`editor-inline.spec.ts`）。
 
 ## 14. 同時編集
 

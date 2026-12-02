@@ -14,7 +14,7 @@
 
     <!--
       本文とページの設定を 1 つの画面で直し、「保存する」でまとめて保存する、よくある管理画面の形。
-      本文は「本文を編集」で、この画面の枠（#body-frame）の中に編集画面を開く（mountEditor の placement: "inline"）。
+      本文の枠（#body-frame）には本文を見るだけのプレビューを出し、「本文を編集」で同じ枠に編集画面を開く（mountPreview の edit()）。
       編集画面の「反映」は本文をこの画面に返すだけで、保存は「保存する」で行う（site/admin.ts）
     -->
     <main class="admin">
@@ -32,12 +32,14 @@
       <section class="admin-body" aria-labelledby="body-heading">
         <div class="admin-body-head">
           <h2 id="body-heading">本文</h2>
+          <div class="admin-switch" id="body-preview-switch" role="group" aria-label="本文のプレビュー">
+            <button type="button" data-preview="pc" aria-pressed="true">PC</button>
+            <button type="button" data-preview="sp" aria-pressed="false">SP</button>
+          </div>
           <button type="button" class="admin-button" id="edit-body" disabled>本文を編集</button>
         </div>
-        <!-- 本文の編集画面を置く枠。大きさ（高さ）はここで決める（admin.css） -->
-        <div class="admin-body-frame" id="body-frame">
-          <p class="admin-placeholder" id="body-placeholder">「本文を編集」で、この枠の中に編集画面を開く。</p>
-        </div>
+        <!-- 本文のプレビューと編集画面を置く枠。大きさ（高さ）はここで決める（admin.css） -->
+        <div class="admin-body-frame" id="body-frame"></div>
       </section>
     </main>
 

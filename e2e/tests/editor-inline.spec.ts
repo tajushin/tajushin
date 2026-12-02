@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// 管理画面の枠の中に置いた編集画面（mountEditor の placement: "inline"。CORE_DESIGN.md 13.3.2）。
-// デモの管理画面の例（admin.html）は、左にページの設定の欄、右に本文の枠を置く
+// 管理画面の枠の中で編集する（CORE_DESIGN.md 13.3）。デモの管理画面の例（admin.html）は、左にページの設定の欄、右に本文の枠を置く。
+// 枠には本文を見るだけのプレビューを出し（mountPreview）、「本文を編集」で同じ枠に編集画面を開く
+// （PreviewHandle の edit()。編集画面は mountEditor の placement: "inline" で置く）
 
 async function openInlineEditor(page: Page): Promise<void> {
   // 画面は 960px より広いが、本文の枠（編集画面）は 960px より狭い
@@ -67,6 +68,64 @@ test("管理画面の「保存する」で、反映していない本文も一�
 
   await page.goto("/");
   await expect(blocks).toHaveCount(before + 1);
+});
+
+test("見るだけのプレビューで見せていた SP のまま編集画面を開き、閉じたら反映した本文を描き直す（PreviewHandle の edit）", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/admin.html");
+  await page.getByRole("group", { name: "本文のプレビュー" }).getByRole("button", { name: "SP" }).click();
+  // 見るだけのプレビュー（編集画面を開いている間は、編集画面の iframe も同じ名前で並ぶので、開く前と閉じた後にだけ見る）
+  const viewBlocks = page.frameLocator('.tajushin-preview iframe[title="プレビュー「SP」"]').locator(".tajushin-block");
+  await expect(viewBlocks.first()).toBeVisible();
+  const before = await viewBlocks.count();
+
+  await page.getByRole("button", { name: "本文を編集" }).click();
+  const editor = page.getByRole("region", { name: "tajushin の編集画面" });
+  await expect(editor).toBeVisible();
+  await expect(editor).toBeFocused();
+  // 見せていたプレビューを、編集画面でも見せる
+  const editorSwitch = editor.getByRole("group", { name: "プレビュー", exact: true });
+  await expect(editorSwitch.getByRole("button", { name: "SP" })).toHaveAttribute("aria-pressed", "true");
+
+  await page.locator(".palette-toggle").click();
+  await page.getByRole("button", { name: "＋ ボタン", exact: true }).click();
+  await page.getByRole("button", { name: "反映", exact: true }).click();
+  await page.getByRole("button", { name: "閉じる" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "本文を編集" })).toBeFocused();
+  // 管理画面が show を呼び直さなくても、見るだけのプレビューに反映した本文が出る
+  await expect(viewBlocks).toHaveCount(before + 1);
+});
+
+test("編集画面のプレビューが描けるまでは、見るだけのプレビューを見せておく", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/admin.html");
+  const viewFrame = page.locator('.tajushin-preview iframe[title="プレビュー「PC」"]').first();
+  await expect(page.frameLocator('.tajushin-preview iframe[title="プレビュー「PC」"]').locator(".tajushin-block").first()).toBeVisible();
+
+  // ここからのプレビューのページ（編集画面のもの）の読み込みを遅らせる
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.searchParams.get("tajushin") === "preview",
+    async (route) => {
+      await released;
+      await route.continue();
+    },
+  );
+  await page.getByRole("button", { name: "本文を編集" }).click();
+  // 隠している間は読み上げにも出ないので、隠れたものも含めて探す
+  const editor = page.getByRole("region", { name: "tajushin の編集画面", includeHidden: true });
+  await expect(editor).toBeAttached();
+  await expect(editor).toBeHidden();
+  await expect(viewFrame).toBeVisible();
+
+  release();
+  await expect(editor).toBeVisible();
+  await expect(editor).toBeFocused();
+  await expect(viewFrame).toBeHidden();
 });
 
 test("Ctrl+Z は、編集画面の中にフォーカスがあるときだけ受ける", async ({ page }) => {

@@ -1,14 +1,15 @@
 import type { RootSnapshot } from "tajushin/core";
 import { basicBlockSet } from "tajushin/blocks";
-import { alertDialog, mountEditor, type EditorHandle } from "tajushin/editor";
+import { alertDialog, mountPreview, type EditorHandle, type PreviewOption } from "tajushin/editor";
 import { createLocalStorageAdapter, createMemoryStorageAdapter, loadOrCreate } from "tajushin/storage";
 import { registry, siteBlockSet } from "./definitions";
 import { createMediaDriver, startMediaServer } from "./media";
 import { DEMO_STORAGE_PREFIX } from "./reset";
 import { createHomeSeed } from "./seed";
 
-// 管理画面の例（admin.html。CORE_DESIGN.md 13.3）。ページの設定の欄と一緒に、本文をこの画面の枠の中で編集する
-// （mountEditor の placement: "inline"）。本文は、サイトのホーム（index.html の data-root="home"）と同じ Root。
+// 管理画面の例（admin.html。CORE_DESIGN.md 13.3）。ページの設定の欄と一緒に、本文をこの画面の枠の中で編集する。
+// 枠には本文を見るだけのプレビューを出し（mountPreview）、「本文を編集」で同じ枠に Editor を開く（edit()）。
+// 本文は、サイトのホーム（index.html の data-root="home"）と同じ Root。
 // 本文とページの設定は、この画面の「保存する」でまとめて保存する（13.3.4）:
 //   編集画面の「反映」… 本文をこの画面のメモリ（body）に返すだけ（saveMode: "apply" と createMemoryStorageAdapter）
 //   この画面の「保存する」… 編集画面を開いていれば先に反映させ（editor.save()）、本文とページの設定をサイトの保存先へ送る
@@ -22,10 +23,14 @@ const ROOT_ID = "home";
 const SETTINGS_KEY = `${DEMO_STORAGE_PREFIX}admin-settings:${ROOT_ID}`;
 /** 本文のプレビュー。サイトのホームを、PC と SP（幅 375px）で読み込む（main.ts の「このページを編集」と同じ） */
 const previewUrl = new URL("./?tajushin=preview", siteRoot).href;
+const previews: PreviewOption[] = [
+  { name: "pc", label: "PC", url: previewUrl, context: { device: "pc" } },
+  { name: "sp", label: "SP", url: previewUrl, width: 375, context: { device: "sp" } },
+];
 
 const form = document.querySelector<HTMLFormElement>("#page-form")!;
 const frame = document.querySelector<HTMLElement>("#body-frame")!;
-const placeholder = document.querySelector<HTMLElement>("#body-placeholder")!;
+const previewSwitch = document.querySelector<HTMLElement>("#body-preview-switch")!;
 const editButton = document.querySelector<HTMLButtonElement>("#edit-body")!;
 const saveButton = document.querySelector<HTMLButtonElement>("#save-page")!;
 const status = document.querySelector<HTMLElement>("#save-status")!;
@@ -40,32 +45,29 @@ let editor: EditorHandle | null = null;
 /** 編集画面の保存先。この画面のメモリに置き、反映したら body に受け取る */
 let editorStorage: ReturnType<typeof createMemoryStorageAdapter>;
 
+/** 本文を編集する間は、この画面のプレビューの切り替えを止める（隠れている見るだけのプレビューにしか効かない） */
+function setEditing(editing: boolean): void {
+  editButton.disabled = editing;
+  for (const button of previewSwitch.querySelectorAll("button")) button.disabled = editing;
+}
+
 async function openEditor(): Promise<void> {
-  editButton.disabled = true;
-  placeholder.hidden = true;
-  const reopen = (): void => {
-    editor = null;
-    editButton.disabled = false;
-    placeholder.hidden = false;
-  };
+  setEditing(true);
   try {
-    editor = await mountEditor({
-      container: frame,
-      placement: "inline",
-      registry,
+    // 見せているプレビュー（PC・SP）と倍率は、Editor に引き継がれる。閉じたら、反映した本文を見るだけのプレビューに描き直す
+    editor = await preview.edit({
       storage: editorStorage,
       rootId: ROOT_ID,
       saveMode: "apply",
-      previews: [
-        { name: "pc", label: "PC", url: previewUrl, context: { device: "pc" } },
-        { name: "sp", label: "SP", url: previewUrl, width: 375, context: { device: "sp" } },
-      ],
       blockSets: [siteBlockSet, basicBlockSet],
       assets: createMediaDriver("either", siteRoot),
-      onClose: reopen,
+      onClose: () => {
+        editor = null;
+        setEditing(false);
+      },
     });
   } catch (err) {
-    reopen();
+    setEditing(false);
     console.error(err);
     const message = err instanceof Error ? err.message : String(err);
     await alertDialog({ title: "編集画面を開けませんでした", message, error: true });
@@ -120,6 +122,15 @@ editorStorage = createMemoryStorageAdapter({
     status.textContent = "保存していない変更があります";
   },
 });
+/** 本文を見るだけのプレビュー（枠に出す）。「本文を編集」で、同じ枠に Editor を開く。画像を返す Service Worker を起動してから置く */
+const preview = mountPreview({ container: frame, registry, previews });
+preview.show(body);
+for (const button of previewSwitch.querySelectorAll<HTMLButtonElement>("button")) {
+  button.addEventListener("click", () => {
+    preview.select(button.dataset.preview!);
+    for (const other of previewSwitch.querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === button));
+  });
+}
 loadSettings();
 form.addEventListener("input", () => {
   status.textContent = "保存していない変更があります";
