@@ -60,8 +60,8 @@ export interface EditorInternals {
   /** 初めに見せるプレビュー（previews の name。preview（1 つだけ）なら undefined）と、その倍率。省くと先頭を、幅に合わせて見せる */
   initial?: { preview: string | undefined; zoom: PreviewZoom };
   /**
-   * 見せているプレビューが初めて描けたとき（版が違うと分かったときも）に、1 回だけ呼ぶ。
-   * 渡すと、開いてもフォーカスを移さない（隠して開き、呼ばれたら見せてから focus() で移す）
+   * 渡すと、Editor を隠して開く。見せているプレビューが初めて描けたら（版が違うと分かったとき、描けないまま 5 秒たったときも）
+   * Editor を見せてフォーカスを移し、これを呼ぶ
    */
   onShown?: () => void;
 }
@@ -69,8 +69,6 @@ export interface EditorInternals {
 /** 開いた Editor と、edit() が使う操作 */
 export interface OpenedEditor {
   handle: EditorHandle;
-  /** Editor にフォーカスを移す（隠して開いたものを見せたとき） */
-  focus(): void;
   /** 確認なしに片付ける（onClose は呼ばない）。閉じた後に呼んでも何もしない */
   destroy(): void;
 }
@@ -81,15 +79,7 @@ interface Editing {
   box: HTMLElement;
   /** 開けるまでは null */
   opened: OpenedEditor | null;
-  /** 描けないまま時間がたったら見せる（REVEAL_TIMEOUT） */
-  revealTimer: number;
 }
-
-/**
- * edit() で開いた Editor のプレビューが描けないまま、この時間がたったら Editor を見せる（ミリ秒）。
- * Preview Agent が起動しないページ（URL の間違いなど）でも、見るだけのプレビューのまま止まらないように
- */
-const REVEAL_TIMEOUT = 5000;
 
 /** 見るだけのプレビュー 1 つ */
 interface ViewFrame extends PreviewFrame {
@@ -198,9 +188,8 @@ export function mountPreviewWith(options: MountPreviewOptions, open: OpenEditor)
     if (editing) throw new Error("編集画面はもう開いています");
     const box = document.createElement("div");
     box.className = "editor";
-    box.toggleAttribute("data-loading", true); // 描けるまで隠す（PREVIEW_CSS）
     shadow.append(box);
-    const current: Editing = { box, opened: null, revealTimer: 0 };
+    const current: Editing = { box, opened: null };
     editing = current;
     const previewOptions: MountEditorPreviews = options.previews ? { previews: options.previews } : { preview: options.preview! };
     try {
@@ -219,7 +208,13 @@ export function mountPreviewWith(options: MountPreviewOptions, open: OpenEditor)
             editOptions.onClose?.(result);
           },
         },
-        { initial: { preview: previews.active.entry.name, zoom: previews.active.zoom }, onShown: () => reveal(current) },
+        {
+          initial: { preview: previews.active.entry.name, zoom: previews.active.zoom },
+          // Editor は描けるまで自分を隠しておく。見せたら、見るだけのプレビューを隠す（iframe は残す）
+          onShown: () => {
+            if (editing === current) stage.toggleAttribute("data-editing", true);
+          },
+        },
       );
     } catch (err) {
       finishEditing(current);
@@ -230,23 +225,11 @@ export function mountPreviewWith(options: MountPreviewOptions, open: OpenEditor)
       current.opened.destroy();
       throw new Error("プレビューを片付けたため、編集画面を開きませんでした");
     }
-    if (box.hasAttribute("data-loading")) current.revealTimer = window.setTimeout(() => reveal(current), REVEAL_TIMEOUT);
-    else current.opened.focus(); // 開けるより先に描けていた
     return current.opened.handle;
-  }
-
-  /** edit() で開いた Editor を見せ、見るだけのプレビューを隠す（iframe は残す） */
-  function reveal(target: Editing): void {
-    clearTimeout(target.revealTimer);
-    if (editing !== target || !target.box.hasAttribute("data-loading")) return;
-    target.box.removeAttribute("data-loading");
-    stage.toggleAttribute("data-editing", true);
-    target.opened?.focus();
   }
 
   /** edit() で開いた Editor の置き場を外し、見るだけのプレビューを見せる（Editor そのものは片付けてあるか、呼んだ側が片付ける） */
   function finishEditing(target: Editing): void {
-    clearTimeout(target.revealTimer);
     target.box.remove();
     if (editing !== target) return;
     editing = null;
@@ -311,8 +294,7 @@ const PREVIEW_CSS = `
   :host { all: initial; display: block; position: relative; width: 100%; height: 100%; }
   * { box-sizing: border-box; }
   .stage { height: 100%; overflow: auto; }
-  /* edit() で開いた Editor は、見るだけのプレビューの上に重ねる。描けるまでは隠し、見せたら見るだけのプレビューを隠す（iframe は残す） */
+  /* edit() で開いた Editor は、見るだけのプレビューの上に重ねる（描けるまでは Editor が自分を隠す）。見せたら見るだけのプレビューを隠す（iframe は残す） */
   .editor { position: absolute; inset: 0; }
-  /* Editor の :host は all: initial で visibility を戻すので、親から継がせずに Editor の要素そのものに掛ける（外の規則が :host に勝つ） */
-  .editor[data-loading] > *, .stage[data-editing] { visibility: hidden; }
+  .stage[data-editing] { visibility: hidden; }
 `;

@@ -4,7 +4,7 @@
   all: initial;
 }
 
-/* 編集画面（showModal() で開く dialog）。最前面（top layer）で画面全体を覆う */
+/* 編集画面。"dialog" では showModal() で開く dialog で、最前面（top layer）で画面全体を覆う（"inline" は下の規則） */
 .screen {
   position: fixed;
   inset: 0;
@@ -33,12 +33,17 @@
   height: 100%;
 }
 
-.screen.inline {
+/* inset: 0 は、相対の配置ではずらさないことになる */
+:host([data-placement="inline"]) .screen {
   position: relative;
-  inset: auto;
 }
 
-/* 開いたときに dialog 自身にフォーカスを置く（読み上げで編集画面に入ったことが分かる）。枠は出さない */
+/* 隠して開いた編集画面（mountPreview の edit()）。プレビューが描けるまで見せない（index.ts の showHidden） */
+.screen[data-hidden] {
+  visibility: hidden;
+}
+
+/* 開いたときに編集画面の要素自身にフォーカスを置く（読み上げで編集画面に入ったことが分かる）。枠は出さない */
 .screen:focus {
   outline: none;
 }

@@ -1,4 +1,3 @@
-import type { RootSnapshot } from "tajushin/core";
 import { basicBlockSet } from "tajushin/blocks";
 import { alertDialog, mountPreview, type EditorHandle, type PreviewOption } from "tajushin/editor";
 import { createLocalStorageAdapter, createMemoryStorageAdapter, loadOrCreate } from "tajushin/storage";
@@ -35,15 +34,8 @@ const editButton = document.querySelector<HTMLButtonElement>("#edit-body")!;
 const saveButton = document.querySelector<HTMLButtonElement>("#save-page")!;
 const status = document.querySelector<HTMLElement>("#save-status")!;
 
-/** 本文（編集画面で反映したもの）。「保存する」でサイトの保存先へ送る */
-let body: RootSnapshot;
-/** サイトの保存先での本文の版（保存するときに渡す）。編集画面のメモリの Storage の版とは別のもの */
-let siteRevision: number;
 /** 開いている編集画面。閉じたら null */
 let editor: EditorHandle | null = null;
-
-/** 編集画面の保存先。この画面のメモリに置き、反映したら body に受け取る */
-let editorStorage: ReturnType<typeof createMemoryStorageAdapter>;
 
 /** 本文を編集する間は、この画面のプレビューの切り替えを止める（隠れている見るだけのプレビューにしか効かない） */
 function setEditing(editing: boolean): void {
@@ -112,10 +104,15 @@ try {
 } catch (err) {
   console.warn("画像を返す Service Worker を起動できませんでした", err);
 }
-// サイトのホームを開く前でも編集できるよう、保存が無ければ初期の内容で作っておく
-body = await loadOrCreate(siteStorage, ROOT_ID, () => createHomeSeed(registry));
-siteRevision = body.revision;
-editorStorage = createMemoryStorageAdapter({
+/**
+ * 本文（編集画面で反映したもの）。「保存する」でサイトの保存先へ送る。
+ * サイトのホームを開く前でも編集できるよう、保存が無ければ初期の内容で作っておく
+ */
+let body = await loadOrCreate(siteStorage, ROOT_ID, () => createHomeSeed(registry));
+/** サイトの保存先での本文の版（保存するときに渡す）。編集画面のメモリの Storage の版とは別のもの */
+let siteRevision = body.revision;
+/** 編集画面の保存先。この画面のメモリに置き、反映したら body に受け取る */
+const editorStorage = createMemoryStorageAdapter({
   initial: body,
   onSave: (snapshot) => {
     body = snapshot;
