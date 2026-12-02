@@ -37,6 +37,20 @@ function viewIframe(page: Page, label: string): Locator {
   return page.locator(`.tajushin-preview iframe[title="プレビュー「${label}」"]`).first();
 }
 
+/** ここからのプレビューのページ（編集画面のもの）の読み込みを止める。返した関数を呼ぶと読み込ませる */
+async function holdPreviewPages(page: Page): Promise<() => void> {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.searchParams.get("tajushin") === "preview",
+    async (route) => {
+      await released;
+      await route.continue();
+    },
+  );
+  return release;
+}
+
 test("枠の中に編集画面を開き、開いている間も管理画面の欄を使える", async ({ page }) => {
   await openAdmin(page);
   const editor = await openInlineEditor(page);
@@ -124,16 +138,7 @@ test("編集画面のプレビューが描けるまでは、見るだけのプ�
   const viewFrame = viewIframe(page, "PC");
   await expect(viewFrame.contentFrame().locator(".tajushin-block").first()).toBeVisible();
 
-  // ここからのプレビューのページ（編集画面のもの）の読み込みを遅らせる
-  let release!: () => void;
-  const released = new Promise<void>((resolve) => (release = resolve));
-  await page.route(
-    (url) => url.searchParams.get("tajushin") === "preview",
-    async (route) => {
-      await released;
-      await route.continue();
-    },
-  );
+  const release = await holdPreviewPages(page);
   await page.getByRole("button", { name: "本文を編集" }).click();
   const editor = editorRegion(page, true);
   await expect(editor).toBeAttached();
@@ -144,6 +149,20 @@ test("編集画面のプレビューが描けるまでは、見るだけのプ�
   await expect(editor).toBeVisible();
   await expect(editor).toBeFocused();
   await expect(viewFrame).toBeHidden();
+});
+
+test("編集画面のプレビューが描けるまでに管理画面の欄へ移したフォーカスは、編集画面を見せても奪わない", async ({ page }) => {
+  await openAdmin(page);
+  await expect(viewIframe(page, "PC").contentFrame().locator(".tajushin-block").first()).toBeVisible();
+  const release = await holdPreviewPages(page);
+  await page.getByRole("button", { name: "本文を編集" }).click();
+  await expect(editorRegion(page, true)).toBeAttached();
+
+  const title = page.getByLabel("タイトル");
+  await title.click();
+  release();
+  await expect(editorRegion(page)).toBeVisible();
+  await expect(title).toBeFocused();
 });
 
 test("Ctrl+Z は、編集画面の中にフォーカスがあるときだけ受ける", async ({ page }) => {

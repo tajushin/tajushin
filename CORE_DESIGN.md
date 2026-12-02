@@ -1838,8 +1838,9 @@ type PreviewEditOptions = Omit<MountEditorBaseOptions, "container" | "registry" 
 
 - 見るだけのプレビューの中（`container` に作った Shadow DOM の中）に、`"inline"` の Editor を重ねて置く。Editor のプレビューが
   描けるまで（最初の `rendered`）は Editor を隠し、見るだけのプレビューを見せておく。描けたら入れ替え、Editor にフォーカスを移す。
-  - 版が違うときも入れ替える（理由は Editor のツールバーに出る）。描けないまま 5 秒たったときも入れ替える（Preview Agent が
-    起動しないページで、見るだけのプレビューのまま止まらないように）。
+  - 描けなかった（`error`）・版が違うときも入れ替える（理由は Editor のツールバーに出る）。描けないまま 5 秒たったときも
+    入れ替える（Preview Agent が起動しないページで、見るだけのプレビューのまま止まらないように）。
+  - 入れ替えるまでに、管理画面のほかの欄へフォーカスを移していたら、Editor にはフォーカスを移さない（打っている途中の入力を奪わない）。
   - `edit()` は、Editor を開けたら（Root を読めたら）解決する。描けるのは待たない。
   - Root を読めない（`storage.load` が失敗した・無い）ときは、入れ替えずに `edit()` が reject する（`mountEditor` と同じ）。
 - 見せているプレビュー（`previews` の `name`）と、その倍率を Editor の初めの状態にする。Editor の中で切り替えたり倍率を

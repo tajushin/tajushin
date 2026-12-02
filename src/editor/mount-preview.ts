@@ -114,7 +114,10 @@ export function mountPreviewWith(options: MountPreviewOptions, open: OpenEditor)
   let showFrame = 0;
   /** edit() で開いている Editor。開いている途中（Root を読んでいる間）も入れる */
   let editing: Editing | null = null;
-  /** show を呼んだ回数。Editor を閉じた後に読み直した内容で、その後に渡された内容を上書きしないため */
+  /**
+   * 描く内容を変えた回数（show と、Editor を閉じた後の読み直し）。読み直した内容で、その後に渡された内容や、後から読み直した
+   * 内容を上書きしないため
+   */
   let shows = 0;
 
   const report = (err: unknown): void => {
@@ -188,6 +191,8 @@ export function mountPreviewWith(options: MountPreviewOptions, open: OpenEditor)
     if (editing) throw new Error("編集画面はもう開いています");
     const box = document.createElement("div");
     box.className = "editor";
+    // Editor が描けるまで（自分を隠している間）は、重ねた要素が見るだけのプレビューへのクリック・スクロールを遮らないようにする
+    box.inert = true;
     shadow.append(box);
     const current: Editing = { box, opened: null };
     editing = current;
@@ -212,7 +217,9 @@ export function mountPreviewWith(options: MountPreviewOptions, open: OpenEditor)
           initial: { preview: previews.active.entry.name, zoom: previews.active.zoom },
           // Editor は描けるまで自分を隠しておく。見せたら、見るだけのプレビューを隠す（iframe は残す）
           onShown: () => {
-            if (editing === current) stage.toggleAttribute("data-editing", true);
+            if (editing !== current) return;
+            box.inert = false;
+            stage.toggleAttribute("data-editing", true);
           },
         },
       );
@@ -238,11 +245,11 @@ export function mountPreviewWith(options: MountPreviewOptions, open: OpenEditor)
 
   /** Editor で保存（反映）した内容を、保存先から読み直して描く。その間に show が呼ばれたら、そちらを描く */
   function reload({ storage, rootId }: PreviewEditOptions): void {
-    const before = shows;
+    const ticket = ++shows;
     storage
       .load(rootId)
       .then((loaded) => {
-        if (destroyed || shows !== before) return;
+        if (destroyed || shows !== ticket) return;
         if (!loaded) throw new Error(`Root が見つかりません: ${rootId}`);
         showSnapshot(loaded);
       })

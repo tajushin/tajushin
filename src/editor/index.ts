@@ -202,6 +202,8 @@ export function mountPreview(options: MountPreviewOptions): PreviewHandle {
 async function openEditor(options: MountEditorOptions, internals: EditorInternals = {}): Promise<OpenedEditor> {
   // HTTPS か localhost でだけ開く。HTTP では途中で分かりにくい例外になるので、何も作らないうちに断る（secure-context.ts）
   assertSecureContext();
+  /** 開く前にフォーカスのあった要素（「編集」のボタンなど）。閉じたら戻す。Root を読む間に動かされる前に取る */
+  const opener = deepActiveElement();
   const { registry, storage } = options;
   /** 管理画面の枠の中に置くか（placement: "inline"） */
   const placedInline = checkPlacement(options.placement) === "inline";
@@ -434,7 +436,6 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
   if (placedInline) host.dataset.placement = "inline"; // editor.css
   shadow.append(style, screen);
   options.container.append(host);
-  const opener = document.activeElement;
   dialog?.showModal();
   // 中のフォーカスできない所を押しても、フォーカスが Editor の外へ抜けないようにする（"inline" で Ctrl+Z などを受け続けるため）
   screen.tabIndex = -1;
@@ -446,21 +447,30 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
   if (hiddenUntilShown) {
     screen.toggleAttribute("data-hidden", true); // editor.css
     screen.inert = true;
-  } else screen.focus({ preventScroll: placedInline });
+  } else focusScreen();
   const showTimer = hiddenUntilShown ? window.setTimeout(showHidden, SHOW_TIMEOUT) : 0;
-  /** 隠して開いた Editor を見せ、フォーカスを移してから onShown を呼ぶ */
+  /** 隠して開いた Editor を見せ、onShown を呼んでから（置いた側が、重ねた要素の inert を外せるように）フォーカスを移す */
   function showHidden(): void {
     if (!hiddenUntilShown || destroyed) return;
     hiddenUntilShown = false;
     clearTimeout(showTimer);
     screen.removeAttribute("data-hidden");
     screen.inert = false;
-    screen.focus({ preventScroll: true });
     internals.onShown?.();
+    focusScreen();
   }
-  /** 見せているプレビューが描けた・版が違うと分かったとき */
+  /** 見せているプレビューが描けた・描けなかった（理由をツールバーで読めるように）・版が違うと分かったとき */
   function notifyShown(frame: PreviewFrame): void {
     if (frame === previews.active) showHidden();
+  }
+  /**
+   * Editor にフォーカスを移す。"inline" では、開くまでの間（Root を読む間・プレビューが描けるまで）に管理画面のほかの欄へ
+   * 移していたら、そのままにする（打っている途中の入力と、その欄での Ctrl+Z を奪わない）
+   */
+  function focusScreen(): void {
+    const active = deepActiveElement();
+    if (placedInline && active !== null && active !== document.body && active !== opener) return;
+    screen.focus({ preventScroll: placedInline });
   }
 
   /**
@@ -663,6 +673,7 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
         break;
       case "error":
         setStatus(`${previewName(frame)}の描画に失敗しました: ${message.message}`);
+        notifyShown(frame);
         break;
       case "rendered":
         notifyShown(frame);
@@ -1088,14 +1099,18 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
       ]);
       if (choice === "cancel" || destroyed) return false;
       if (choice === "save") {
-        // 保存できなければ閉じない（理由はツールバーに出ている）。保存を待つ間に変えた分があれば、もう一度確かめる
-        if (!(await save())) return false;
+        // 保存できなければ閉じない（理由はツールバーに出ている）。確かめている間に呼び出し元の保存（EditorHandle の save）が
+        // 始まっていれば、終わるのを待ってから保存する。保存を待つ間に変えた分があれば、もう一度確かめる
+        if (!(await saveFromCaller())) return false;
         if (session.dirty) return close();
       }
     }
     destroy();
-    options.onClose?.({ saved: savedOnce });
-    restoreFocus(); // onClose で、開く前の要素（無効にしていた「編集」のボタンなど）を使えるようにしてから戻す
+    try {
+      options.onClose?.({ saved: savedOnce });
+    } finally {
+      restoreFocus(); // onClose で、開く前の要素（無効にしていた「編集」のボタンなど）を使えるようにしてから戻す
+    }
     return true;
   }
 
@@ -1871,7 +1886,10 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
   // .screen の内容の幅。CORE_DESIGN.md 13.3.2）。初めの段は、大きさの監視が最初に知らせたとき（描く前）に決める
   let widthStep: ReturnType<typeof editorWidthStep> | undefined;
   const widthObserver = new ResizeObserver(([entry]) => {
-    const next = editorWidthStep(entry!.contentBoxSize[0]!.inlineSize);
+    const width = entry!.contentBoxSize[0]!.inlineSize;
+    // 描いていない間（置いた枠を display: none にしたときなど）は 0 になる。狭いとはみなさず、前の段のままにする
+    if (width === 0) return;
+    const next = editorWidthStep(width);
     if (next === widthStep) return;
     if (widthStep !== undefined) setDrawer(null, false);
     widthStep = next;
@@ -1938,6 +1956,13 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
       restoreFocus();
     },
   };
+}
+
+/** フォーカスのある要素。Shadow DOM の中にあれば、その中の要素（document.activeElement は、一番外の host を返す） */
+function deepActiveElement(): Element | null {
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  return active;
 }
 
 /**
