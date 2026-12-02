@@ -145,7 +145,8 @@ Service Worker（`demo/public/media-sw.js`）が IndexedDB から返す。
 ```ts
 await mountEditor({
   // …
-  assets: createMediaDriver("either"),
+  // 2 つ目はデモのサイトの一番上の URL（画像を media/ の下で公開する）
+  assets: createMediaDriver("either", siteRoot),
 });
 ```
 

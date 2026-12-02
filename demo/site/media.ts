@@ -6,24 +6,18 @@ import type { AssetDriver, AssetNaming } from "tajushin/storage";
 //
 // DB の名前・ストア・URL の頭（サイトの media/）は media-sw.js と揃えること
 
+// siteRoot は、デモのサイトの一番上の URL（呼び出す側が求めて渡す）。デモはサイトの一番上に置くとは限らない
+// （GitHub Pages では /tajushin/ の下）ので、画像と Service Worker の URL は "/" からではなく、ここから求める
+
 const DB_NAME = "tajushin-demo-media";
 const STORE = "files";
-
-/**
- * デモのサイトの一番上の URL（このファイル site/media.ts の 1 つ上）。デモはサイトの一番上に置くとは限らない
- * （GitHub Pages では /tajushin/ の下）ので、画像と Service Worker の URL は "/" からではなく、ここから求める。
- * バンドルするページ（LP）では、このファイルの場所がバンドルの場所に変わるので、ページの側で求めて渡す。
- * import.meta.url を変数に入れるのは、Vite が new URL(…, import.meta.url) をファイルの参照として書き換えないようにするため
- */
-const here = import.meta.url;
-const SITE_ROOT = new URL("../", here);
 
 // #region mediaDriver
 /**
  * IndexedDB に、公開する URL のパスをキーにして保存する AssetDriver。公開パスの決め方は、Editor を開くときに選ぶ。
  * 指定した公開パスにすでに別の画像があれば、上書きせずに断る（ほかのページの画像が入れ替わらないように）
  */
-export function createMediaDriver(naming: AssetNaming, siteRoot: URL = SITE_ROOT): AssetDriver {
+export function createMediaDriver(naming: AssetNaming, siteRoot: URL): AssetDriver {
   return {
     // 公開する URL の頭（"/media/"。GitHub Pages では "/tajushin/media/"）
     baseUrl: new URL("media/", siteRoot).pathname,
@@ -50,7 +44,7 @@ export async function clearMedia(): Promise<void> {
  * 画像を返す Service Worker を起動し、このページを任せるまで待つ。
  * 任せる前に描くと、最初の表示で画像が出ない。Service Worker を使えない環境では何もしない
  */
-export async function startMediaServer(siteRoot: URL = SITE_ROOT): Promise<void> {
+export async function startMediaServer(siteRoot: URL): Promise<void> {
   if (!("serviceWorker" in navigator)) return;
   // サイトの一番上に置くので、サイトのすべてのページ（LP も）を任される
   await navigator.serviceWorker.register(new URL("media-sw.js", siteRoot));

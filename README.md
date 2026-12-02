@@ -148,7 +148,7 @@ demo/           「既存サイト」役のデモ。Vite の開発サーバの r
   vue-lp/       Vue 3 で作った LP。カード（特長・料金・お客様の声）とカードの並びは Vue の部品で、tajushin/vue で描く
   react-lp/     同じ LP を React で作ったもの。tajushin/react で描く
   svelte-lp/    同じ LP を Svelte 5 で作ったもの。tajushin/svelte で描く
-  public/media-sw.js  IndexedDB の画像を /media/ の URL で返す Service Worker（サーバの代わり）
+  public/media-sw.js  IndexedDB の画像を、デモのサイトの media/ の下の URL で返す Service Worker（サーバの代わり）
   public/docs/  docs/ をビルドした HTML。git の管理外で、npm run dev・build・docs:build が作る
 docker/e2e-app/  E2E（e2e/）の dev モードが相乗りする、デモの開発サーバ（node のコンテナで Vite を動かし、前に Caddy を置いて HTTPS で開く）
 docker/rental-server/  tajushin.php の例を、レンタルサーバに近い環境（Caddy で TLS を終え、`.htaccess` を読む Apache ＋ PHP-FPM 8.5）で動かす Docker の構成

@@ -28,10 +28,10 @@ function packageUrl(outFile: string, name: string): string {
 }
 
 /** import する名前（tajushin/core など）→ 配布物の URL。outFile（dist/ に出す HTML）から見た相対の URL にする */
-const importsFor = (outFile: string): Record<string, string> => importMapImports(packageUrl(outFile, "").replace(/\/?$/, "/"));
+const importsFor = (outFile: string): Record<string, string> => importMapImports(`${packageUrl(outFile, "")}/`);
 
 /** import map で読む名前（tajushin/core など） */
-const importNames = new Set(Object.keys(importMapImports("")));
+const importNames = new Set(Object.keys(importMapImports("/")));
 
 /** 型を取り除き、import の名前をブラウザが読める URL にする */
 async function buildScript(file: string): Promise<string> {

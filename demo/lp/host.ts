@@ -34,8 +34,8 @@ export interface LpHost {
 export function createLpHost(rootId: string, framework: string): LpHost {
   const storage = createLocalStorageAdapter({ prefix: DEMO_STORAGE_PREFIX });
   /**
-   * デモのサイトの一番上。LP はその 1 つ下のフォルダ（vue-lp/ など）にある。画像の置き場所（site/media.ts）は、
-   * ふだんは自分のファイルの場所から求めるが、LP はバンドルするのでその場所が変わる。そのため、このページの場所から求めて渡す
+   * デモのサイトの一番上。LP はその 1 つ下のフォルダ（vue-lp/ など）にある。画像の置き場所（site/media.ts）に渡す。
+   * site/main.ts は自分のファイルの場所から求めるが、LP はバンドルするのでファイルの場所が変わる。そのため、このページの場所から求める
    */
   const siteRoot = new URL("../", location.href);
   /** 端末の見分け方（基本ブロックセットの CSS と同じ 600px を境にする） */

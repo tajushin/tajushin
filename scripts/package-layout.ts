@@ -20,7 +20,7 @@ export interface PackageFile {
 
 /** リポジトリのルート */
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
-/** 配布物のフォルダの名前（dist/ の下）。デモはサイトの /tajushin/ に置く */
+/** 配布物のフォルダの名前（dist/ の下）。デモはサイトの一番上の tajushin/ に置き、各ページから相対の URL で読む */
 export const PACKAGE_DIR = "tajushin";
 
 export const RUNTIME = "tajushin.min.js";
