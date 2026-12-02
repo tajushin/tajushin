@@ -22,7 +22,7 @@ php -S localhost:8000 -t dist/tajushin-php/public
 | --- | --- |
 | PHP | 8.3 以上。拡張は標準のものだけを使う（mbstring・fileinfo が無くても動く） |
 | 書き込めるフォルダ | 保存した内容（`data/`）・書き出す断片（`public/content/`）・画像（`public/media/`）。PHP が書き込めるようにする |
-| HTTPS | パスワードと編集の内容を送るので、HTTPS で開く（`localhost` のほかで HTTP のまま開くと、画面に注意が出る） |
+| HTTPS | パスワードと編集の内容を送るので、HTTPS で開く。`localhost` のほかで HTTP のまま開くと、画面に注意が出て、編集画面も開かない（[編集画面を開く](/guide/open-editor#editor-を開く)） |
 | 配布物 | `public/tajushin/0.1.0/` に置く（[インストール](/guide/installation#_2-サイトに置く)） |
 
 ## 置くもの

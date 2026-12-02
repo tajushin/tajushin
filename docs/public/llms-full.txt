@@ -164,6 +164,8 @@
 
 ### 編集画面とプレビュー（`docs/guide/open-editor.md`・`docs/preview/index.md`）
 
+- **編集画面は、HTTPS か `localhost` のページで開く。** HTTP のページでは、`mountEditor` は開かずに例外を投げる
+  （ブロックの ID と画像の公開パスに、secure context でしか使えない機能を使う）。開発中に `localhost` 以外の HTTP の名前で開くときも同じ。
 - **プレビューとして開かれたページでは、公開ページの描画をしない。** Preview Agent の描画とぶつかる。`?tajushin=preview` などで分け、
   Preview Agent だけを起動する。編集のボタンなど、プレビューで要らないものは外す（`docs/preview/page.md` の「気をつけること」）。
 - **`startPreviewAgent` は、プレビューの iframe の中でだけ呼ぶ**（外で呼ぶと例外を投げる）。

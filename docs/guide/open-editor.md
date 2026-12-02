@@ -7,6 +7,11 @@
 管理画面の「編集」のボタンなどから `mountEditor` を呼ぶ。Editor は渡した要素の中に Shadow DOM を作り、
 ページ全体を覆って開く（画面の構成は[編集画面](/guide/editor)）。Editor は大きいので、開くときに動的 import するとよい。
 
+**編集画面は、HTTPS か `localhost` のページで開く。** HTTP のページ（secure context ではないページ）では、`mountEditor` は開かずに例外を投げる
+（「tajushin の編集画面は、HTTPS か localhost のページでだけ開けます」）。ブロックの ID と、画像の公開パスを中身から決める SHA-256 に、
+secure context でしか使えないブラウザの機能を使うため。開発中に、別のマシンや `localhost` 以外の名前（`http://192.168.…`）で開くときも同じ。
+公開ページで描くだけなら、HTTP でもよい。
+
 ```ts
 async function openEditor(): Promise<void> {
   const { mountEditor } = await import("tajushin/editor");
