@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>管理画面の例 — デモサイト</title>
+    <link rel="stylesheet" href="site/admin.css" />
+  </head>
+  <body>
+    <header class="admin-header">
+      <p class="admin-title">デモサイトの管理画面（例）</p>
+      <a href="./">サイトを見る</a>
+    </header>
+
+    <!--
+      本文とページの設定を 1 つの画面で直す、よくある管理画面の形。
+      本文は「本文を編集」で、この画面の枠（#body-frame）の中に編集画面を開く（mountEditor の placement: "inline"）
+    -->
+    <main class="admin">
+      <form class="admin-meta" id="page-form">
+        <h1>ページの設定</h1>
+        <label>タイトル <input name="title" value="ホーム" /></label>
+        <label>説明 <textarea name="description" rows="4">tajushin のデモサイトのホーム。</textarea></label>
+        <p class="admin-note">このデモでは、ページの設定は保存しない。本文は編集画面の「保存」で保存し、サイトのホームに出る。</p>
+      </form>
+
+      <section class="admin-body" aria-labelledby="body-heading">
+        <div class="admin-body-head">
+          <h2 id="body-heading">本文</h2>
+          <button type="button" class="admin-button" id="edit-body" disabled>本文を編集</button>
+        </div>
+        <!-- 本文の編集画面を置く枠。大きさ（高さ）はここで決める（admin.css） -->
+        <div class="admin-body-frame" id="body-frame">
+          <p class="admin-placeholder" id="body-placeholder">「本文を編集」で、この枠の中に編集画面を開く。</p>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="./site/admin.ts"></script>
+  </body>
+</html>

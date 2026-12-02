@@ -142,9 +142,18 @@ export interface MountEditorBaseOptions {
   saveMode?: SaveMode;
   /** 保存まわりの文言の差し替え。省いたものは saveMode の既定（EDITOR_TEXTS）のまま */
   texts?: Partial<EditorTexts>;
+  /**
+   * 置き方（CORE_DESIGN.md 13.3）。"dialog"（既定）は画面全体を覆い、背面のページを操作できなくする（showModal）。
+   * "inline" は container の中に置き、大きさ（高さ）はサイトの CSS で決める。背面（管理画面）は止めず、Ctrl+Z などのキーは
+   * Editor の中にフォーカスがあるときだけ受け、Esc では閉じない（ドロワーを閉じるだけ）
+   */
+  placement?: EditorPlacement;
   /** 閉じたときに呼ぶ。saved は、1 度でも保存（"apply" では反映）したか */
   onClose?: (result: { saved: boolean }) => void;
 }
+
+/** Editor の置き方（mountEditor の placement） */
+export type EditorPlacement = "dialog" | "inline";
 
 /** 表示条件で選べる端末（mountEditor の devices） */
 export interface DeviceOption {
@@ -172,6 +181,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   // HTTPS か localhost でだけ開く。HTTP では途中で分かりにくい例外になるので、何も作らないうちに断る（secure-context.ts）
   assertSecureContext();
   const { registry, storage } = options;
+  /** 管理画面の枠の中に置くか（placement: "inline"） */
+  const placedInline = checkPlacement(options.placement) === "inline";
   const devices = options.devices ?? DEFAULT_DEVICES;
   /** 保存まわりの文言（保存の使い方の既定に、texts を上書きしたもの） */
   const text = editorTexts(options.saveMode, options.texts);
@@ -359,10 +370,6 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     ].filter((set) => set.blocks.length > 0);
   }
 
-  /**
-   * 編集画面。showModal() で開き、背面のページを操作できなくする（Tab・スクリーンリーダーも Editor の中だけを回る）。
-   * 開いたらフォーカスを Editor に移し、閉じたら開く前の要素（「編集」のボタンなど）に戻す
-   */
   const app = h(
     "div",
     { class: "app" },
@@ -389,13 +396,21 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     inspector,
     scrim,
   );
-  const screen = h("dialog", { class: "screen", "aria-label": "tajushin の編集画面" }, app);
+  /**
+   * 編集画面。"dialog" では showModal() で開き、背面のページを操作できなくする（Tab・スクリーンリーダーも Editor の中だけを回る）。
+   * "inline" では container の中の領域にし、背面は止めない（CORE_DESIGN.md 13.3.2）。
+   * どちらも、開いたらフォーカスを Editor に移し、閉じたら開く前の要素（「編集」のボタンなど）に戻す
+   */
+  const dialog = placedInline ? null : h("dialog", { class: "screen", "aria-label": "tajushin の編集画面" }, app);
+  const screen: HTMLElement = dialog ?? h("div", { class: "screen inline", role: "region", "aria-label": "tajushin の編集画面" }, app);
+  if (placedInline) host.dataset.placement = "inline";
   shadow.append(style, screen);
   options.container.append(host);
   const opener = document.activeElement;
-  screen.showModal();
+  dialog?.showModal();
+  // 中のフォーカスできない所を押しても、フォーカスが Editor の外へ抜けないようにする（"inline" で Ctrl+Z などを受け続けるため）
   screen.tabIndex = -1;
-  screen.focus();
+  screen.focus({ preventScroll: placedInline });
 
   /**
    * プレビューの iframe（読み込み・版の検査・倍率の枠・見え方。frames.ts）。メッセージなどの listener を付けるので、
@@ -415,9 +430,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   void previews.load(frames[0]!, firstSource);
   updateFrames();
 
-  // 編集中は下のページをスクロールさせない
+  // 画面全体を覆うときは、編集中に下のページをスクロールさせない（"inline" では管理画面のまま）
   const previousOverflow = document.documentElement.style.overflow;
-  document.documentElement.style.overflow = "hidden";
+  if (!placedInline) document.documentElement.style.overflow = "hidden";
 
   // ───────────── プレビューとのやり取り ─────────────
 
@@ -1737,9 +1752,10 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     if (drawer) setDrawer(null);
     else void close();
   }
-  // dialog の既定（そのまま閉じる）は止める
+  // dialog の既定（そのまま閉じる）は止める。"inline" では、Esc はドロワーを閉じるだけで、Editor は閉じない
+  // （枠の中の UI が Esc 1 つで自分ごと閉じに行くのは思いがけないため。CORE_DESIGN.md 13.3.2）
   screen.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || confirming) return;
+    if (e.key !== "Escape" || confirming || (placedInline && !drawer)) return;
     e.preventDefault();
     requestClose();
   });
@@ -1782,15 +1798,15 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     if (next === "narrow") for (const frame of frames) if (frame.zoom !== "fit") previews.setZoom(frame, "fit");
   });
   widthObserver.observe(screen);
-  screen.addEventListener("cancel", (e) => {
+  dialog?.addEventListener("cancel", (e) => {
     e.preventDefault();
     requestClose();
   });
   // それでもブラウザが閉じた（閉じる要求を止めきれなかった）ときは、開き直して閉じる手順を踏む。
   // destroy() で閉じたときは、close が届く前に Editor を外しているので何もしない
-  screen.addEventListener("close", () => {
-    if (!screen.isConnected) return;
-    screen.showModal();
+  dialog?.addEventListener("close", () => {
+    if (!dialog.isConnected) return;
+    dialog.showModal();
     void close();
   });
 
@@ -1798,7 +1814,11 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   redoButton.addEventListener("click", () => session.redo());
   saveButton.addEventListener("click", () => void save());
   closeButton.addEventListener("click", () => void close());
-  addEventListener("keydown", onKeyDown);
+  // Ctrl+Z などのキー。"dialog" は背面を止めているので、ページのどこで押しても Editor へのキーとして受ける。
+  // "inline" は、Editor の中にフォーカスがあるときだけ受ける（管理画面のほかの場所のキーを横取りしない）。
+  // プレビューの中で押したキーは、どちらでも iframe から command で送られてくる
+  const keyTarget: Pick<HTMLElement, "addEventListener" | "removeEventListener"> = placedInline ? screen : window;
+  keyTarget.addEventListener("keydown", onKeyDown);
   addEventListener("beforeunload", onBeforeUnload);
 
   function destroy(): void {
@@ -1806,12 +1826,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     cancelAnimationFrame(renderFrame);
     clearTimeout(noticeTimer);
     unsubscribe();
-    removeEventListener("keydown", onKeyDown);
+    keyTarget.removeEventListener("keydown", onKeyDown);
     removeEventListener("beforeunload", onBeforeUnload);
     previews.destroy();
     widthObserver.disconnect();
-    document.documentElement.style.overflow = previousOverflow;
-    screen.close();
+    if (!placedInline) document.documentElement.style.overflow = previousOverflow;
+    dialog?.close();
     host.remove();
     if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     assets?.destroy();
@@ -1877,6 +1897,13 @@ function drawerToggle(panelId: "palette" | "inspector", label: string): HTMLButt
     { type: "button", class: `drawer-toggle ${panelId}-toggle`, "aria-controls": panelId, "aria-expanded": "false" },
     label,
   );
+}
+
+/** placement の値を確かめる。省いたら "dialog" */
+function checkPlacement(placement: unknown): EditorPlacement {
+  if (placement === undefined || placement === "dialog") return "dialog";
+  if (placement === "inline") return "inline";
+  throw new Error(`placement は "dialog" か "inline" にしてください: ${String(placement)}`);
 }
 
 /**

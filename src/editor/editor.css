@@ -23,6 +23,21 @@
   container: tajushin-editor / inline-size;
 }
 
+/*
+ * 管理画面の枠の中に置くとき（placement: "inline"。CORE_DESIGN.md 13.3）。置いた要素（container）の大きさいっぱいに出し、
+ * 高さはサイトの CSS で決める（container に高さが無いと、ツールバーだけになる）
+ */
+:host([data-placement="inline"]) {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.screen.inline {
+  position: relative;
+  inset: auto;
+}
+
 /* 開いたときに dialog 自身にフォーカスを置く（読み上げで編集画面に入ったことが分かる）。枠は出さない */
 .screen:focus {
   outline: none;
