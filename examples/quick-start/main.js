@@ -62,17 +62,22 @@ if (new URLSearchParams(location.search).get("tajushin") === "preview") {
   enableBlocks(content);
 
   document.querySelector("#edit").addEventListener("click", async () => {
-    const { mountEditor } = await import("tajushin/editor");
-    await mountEditor({
-      container: document.querySelector("#editor"),
-      registry,
-      storage,
-      rootId: "home",
-      preview: { url: "?tajushin=preview" }, // このページに ?tajushin=preview を付けたもの
-      blockSets: [basicBlockSet], // パレットに「基本ブロックセット」の見出しを付ける
-      onClose: ({ saved }) => {
-        if (saved) void render();
-      },
-    });
+    try {
+      const { mountEditor } = await import("tajushin/editor");
+      await mountEditor({
+        container: document.querySelector("#editor"),
+        registry,
+        storage,
+        rootId: "home",
+        preview: { url: "?tajushin=preview" }, // このページに ?tajushin=preview を付けたもの
+        blockSets: [basicBlockSet], // パレットに「基本ブロックセット」の見出しを付ける
+        onClose: ({ saved }) => {
+          if (saved) void render();
+        },
+      });
+    } catch (err) {
+      // 開けなかった理由を出す（HTTPS か localhost ではないページでは、mountEditor が開かずに例外を投げる）
+      alert(`編集画面を開けませんでした: ${err instanceof Error ? err.message : err}`);
+    }
   });
 }

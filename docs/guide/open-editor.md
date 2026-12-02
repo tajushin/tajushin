@@ -8,8 +8,8 @@
 ページ全体を覆って開く（画面の構成は[編集画面](/guide/editor)）。Editor は大きいので、開くときに動的 import するとよい。
 
 **編集画面は、HTTPS か `localhost` のページで開く。** HTTP のページ（secure context ではないページ）では、`mountEditor` は開かずに例外を投げる
-（「tajushin の編集画面は、HTTPS か localhost のページでだけ開けます」）。ブロックの ID と、画像の公開パスを中身から決める SHA-256 に、
-secure context でしか使えないブラウザの機能を使うため。開発中に、別のマシンや `localhost` 以外の名前（`http://192.168.…`）で開くときも同じ。
+（「tajushin の編集画面は、HTTPS か localhost のページでだけ開けます」）。編集画面はパスワードや編集の内容を送る場所なので、HTTPS を前提にしている
+（画像の公開パスを中身から決める SHA-256 にも、secure context でしか使えないブラウザの機能を使う）。開発中に、別のマシンや `localhost` 以外の名前（`http://192.168.…`）で開くときも同じ。
 公開ページで描くだけなら、HTTP でもよい。
 
 ```ts
