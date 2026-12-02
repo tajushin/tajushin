@@ -1747,8 +1747,8 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   // ───────────── 狭い画面のドロワー ─────────────
 
   /**
-   * プレビューの上に開いているパネル。パレットは 960px 以下、インスペクタは 640px 以下でドロワーになる（editor.css）。
-   * 広い画面では data-drawer が付いていても見た目は変わらない
+   * プレビューの上に開いているパネル。Editor の幅が、パレットは 960px 以下、インスペクタは 640px 以下でドロワーになる（editor.css）。
+   * 広いときは data-drawer が付いていても見た目は変わらない
    */
   const drawers = {
     palette: { panel: palette, toggle: paletteToggle },
@@ -1770,17 +1770,18 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     drawers[name].toggle.addEventListener("click", () => setDrawer(drawer === name ? null : name));
   }
   scrim.addEventListener("click", () => setDrawer(null));
-  // 画面の幅がドロワーになる境目をまたいだら閉じる
-  const drawerQueries = [matchMedia("(max-width: 960px)"), matchMedia("(max-width: 640px)")];
-  const closeDrawer = (): void => setDrawer(null, false);
-  for (const query of drawerQueries) query.addEventListener("change", closeDrawer);
-  // 640px 以下では倍率の操作を出さない（editor.css）ので、狭くなったら幅に合わせる（戻せない倍率のまま残さない）
-  const narrowQuery = drawerQueries[1]!;
-  const fitWhenNarrow = (): void => {
-    if (!narrowQuery.matches) return;
-    for (const frame of frames) if (frame.zoom !== "fit") previews.setZoom(frame, "fit");
-  };
-  narrowQuery.addEventListener("change", fitWhenNarrow);
+  // Editor の幅がドロワーになる境目をまたいだら閉じる。画面の幅ではなく Editor の幅で見る（editor.css の @container と同じ。
+  // CORE_DESIGN.md 13.3.2）
+  let widthStep = editorWidthStep(screen.getBoundingClientRect().width);
+  const widthObserver = new ResizeObserver(() => {
+    const next = editorWidthStep(screen.getBoundingClientRect().width);
+    if (next === widthStep) return;
+    widthStep = next;
+    setDrawer(null, false);
+    // 640px 以下では倍率の操作を出さない（editor.css）ので、狭くなったら幅に合わせる（戻せない倍率のまま残さない）
+    if (next === "narrow") for (const frame of frames) if (frame.zoom !== "fit") previews.setZoom(frame, "fit");
+  });
+  widthObserver.observe(screen);
   screen.addEventListener("cancel", (e) => {
     e.preventDefault();
     requestClose();
@@ -1808,8 +1809,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     removeEventListener("keydown", onKeyDown);
     removeEventListener("beforeunload", onBeforeUnload);
     previews.destroy();
-    for (const query of drawerQueries) query.removeEventListener("change", closeDrawer);
-    narrowQuery.removeEventListener("change", fitWhenNarrow);
+    widthObserver.disconnect();
     document.documentElement.style.overflow = previousOverflow;
     screen.close();
     host.remove();
@@ -1877,6 +1877,14 @@ function drawerToggle(panelId: "palette" | "inspector", label: string): HTMLButt
     { type: "button", class: `drawer-toggle ${panelId}-toggle`, "aria-controls": panelId, "aria-expanded": "false" },
     label,
   );
+}
+
+/**
+ * Editor の幅の段。境目は editor.css の @container と同じにする。"medium"（960px 以下）でパレットが、
+ * "narrow"（640px 以下）でインスペクタもドロワーになり、倍率の操作を出さない
+ */
+function editorWidthStep(width: number): "wide" | "medium" | "narrow" {
+  return width <= 640 ? "narrow" : width <= 960 ? "medium" : "wide";
 }
 
 /** ブロック操作のボタンのアイコン */

@@ -19,6 +19,8 @@
   font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
   color: #1f2328;
   background: #eef0f3;
+  /* 狭いときのドロワーは、画面ではなく Editor の幅で決める（下の @container。CORE_DESIGN.md 13.3.2） */
+  container: tajushin-editor / inline-size;
 }
 
 /* 開いたときに dialog 自身にフォーカスを置く（読み上げで編集画面に入ったことが分かる）。枠は出さない */
@@ -184,7 +186,7 @@ h2 {
   overflow: auto;
 }
 
-/* 狭い画面のドロワー（下の @media）。開け閉めのボタン・幕・ツールバーのアイコンは、そのときだけ出す */
+/* 狭いときのドロワー（下の @container）。開け閉めのボタン・幕・ツールバーのアイコンは、そのときだけ出す */
 .drawer-toggle,
 .scrim,
 .toolbar-icon {
@@ -593,10 +595,11 @@ input[type="range"]:focus {
 }
 
 /*
- * 狭い画面。プレビューの幅を優先し、パレット（960px 以下）とインスペクタ（640px 以下）を、
- * ツールバーのボタンで開くドロワーにする（プレビューの上に重ね、幕を押すか Esc で閉じる）
+ * Editor が狭いとき。プレビューの幅を優先し、パレット（960px 以下）とインスペクタ（640px 以下）を、
+ * ツールバーのボタンで開くドロワーにする（プレビューの上に重ね、幕を押すか Esc で閉じる）。
+ * 境目は Editor の幅（.screen のコンテナ）で決める。境目の px は index.ts の editorWidthStep と同じにする
  */
-@media (max-width: 960px) {
+@container tajushin-editor (max-width: 960px) {
   .app {
     grid-template-columns: minmax(0, 1fr) 300px;
   }
@@ -634,7 +637,7 @@ input[type="range"]:focus {
     visibility: hidden;
   }
 
-  /* インスペクタは 640px 以下でだけドロワーになる（下の @media）。開いたときの見た目はパレットと同じ */
+  /* インスペクタは 640px 以下でだけドロワーになる（下の @container）。開いたときの見た目はパレットと同じ */
   .app[data-drawer="palette"] .palette,
   .app[data-drawer="inspector"] .inspector {
     transform: none;
@@ -650,7 +653,7 @@ input[type="range"]:focus {
   }
 }
 
-@media (max-width: 640px) {
+@container tajushin-editor (max-width: 640px) {
   .app {
     grid-template-columns: minmax(0, 1fr);
   }
