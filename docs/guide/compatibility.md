@@ -97,6 +97,8 @@ Preview Agent（`tajushin/preview`）は、同じ版にする。
   `RenderContext` の `markers`）
 - [見るだけのプレビュー](/guide/open-editor#見るだけのプレビュー)（`tajushin/editor` の `mountPreview`・`MountPreviewOptions`・`PreviewHandle` と、
   `startPreviewAgent` の `onViewStart`）
+- [管理画面の枠の中で編集する](/guide/open-editor#管理画面の枠の中で編集する)（`tajushin/editor` の `mountEditor` の `placement`、
+  `PreviewHandle` の `edit`・`PreviewEditOptions`）
 - プレビューの文書に UI を置くときの、編集画面での見え方（`tajushin/preview` の `previewView`・`onPreviewView`・`PreviewView`）
 
 ## 契約のテスト {#tests}

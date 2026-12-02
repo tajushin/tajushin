@@ -1890,7 +1890,7 @@ saveButton.addEventListener("click", async () => {
    枠の中で編集する例を足す。組み込みの手引き `llms-full.txt`）。`docs/guide/compatibility.md` の experimental に、`placement`・
    `PreviewHandle.edit`・`PreviewEditOptions` を足す（`save()`・`dirty` は `close()` と同じく守るものにする）。
 
-1〜4 は実装した（デモは `demo/admin.html`。確かめる E2E は `e2e/tests/editor-width.spec.ts`・`editor-inline.spec.ts`）。
+1〜5 は済んだ（デモは `demo/admin.html`。確かめる E2E は `e2e/tests/editor-width.spec.ts`・`editor-inline.spec.ts`。手引きは `docs/guide/open-editor.md` の「管理画面の枠の中で編集する」）。
 
 ## 14. 同時編集
 
