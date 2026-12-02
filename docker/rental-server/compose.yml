@@ -1,0 +1,38 @@
+# .htaccess を読む PHP の環境（Apache 2.4 ＋ PHP-FPM 8.5）。前段の Caddy が TLS を終え、Apache へ HTTP で渡す
+# （前段の nginx の後ろに Apache がいるレンタルサーバと同じ形）。使い方は README.md
+#
+#   https://tajushin.localhost/  Caddy → Apache → PHP-FPM（証明書はホストの mkcert。issue-certs.sh が certs/ に作る）
+#   http://localhost:8080/  Apache → PHP-FPM（TLS 無しで開いたときの振る舞いを見る）
+name: tajushin-rental-server
+
+services:
+  php:
+    build: ./php
+    # 共用のレンタルサーバの多くと同じく、PHP をファイルの持ち主と同じ利用者で動かす（suEXEC の形）。
+    # 持ち主と違う利用者で動かすときの書き込みの権限を見るなら、LOCAL_UID・LOCAL_GID を変える（www-data は 33）
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    volumes:
+      # サイトの一番上（公開ディレクトリの外の設定ファイルなども見える）
+      - ../../dist/tajushin-php:/srv/site
+    restart: "no"
+
+  apache:
+    build: ./apache
+    depends_on: [php]
+    volumes:
+      # 公開ディレクトリだけを読む（.htaccess も）。PHP の側と同じパスにする（Apache が渡すスクリプトのパスを、そのまま PHP が開けるように）
+      - ../../dist/tajushin-php/public:/srv/site/public:ro
+    ports:
+      # TLS 無しの直の口。要らなければ消す
+      - "127.0.0.1:8080:80"
+    restart: "no"
+
+  caddy:
+    image: caddy:2
+    depends_on: [apache]
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+    ports:
+      - "127.0.0.1:443:443"
+    restart: "no"

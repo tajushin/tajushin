@@ -1,0 +1,3 @@
+# mkcert が発行した証明書と鍵（issue-certs.sh が作る）。コミットしない
+*
+!.gitignore
