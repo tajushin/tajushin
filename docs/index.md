@@ -41,22 +41,38 @@ features:
 ---
 
 <script setup>
-import { onMounted, ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
 
-// 動きを減らす設定のときは自動で再生せず、静止画と再生のボタンだけを出す。自動再生が止められたとき（iPhone の低電力モードなど）も同じ
+// 動きを減らす設定のときは自動で再生せず、静止画と再生のボタンだけを出す。自動再生が止められたとき（iPhone の低電力モードなど）も同じ。
+// 再生するのは見えている間だけ（features の下にあるので、開いたときは見えていないことが多い）。見えるまで動画を読み込まず（preload="none"）、
+// 見えなくなったら止める（隠れたまま繰り返し描かない）
 const video = ref();
+let observer;
 onMounted(() => {
   const el = video.value;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
     el.controls = true;
     return;
   }
-  el.play().catch(() => (el.controls = true));
+  observer = new IntersectionObserver((entries) => {
+    // 1 回に同じ要素の変化が続けて届くことがあるので、いちばん新しいものを見る
+    if (entries.at(-1).isIntersecting) {
+      // 再生のボタンを出すのは、自動再生を止められたとき（NotAllowedError）だけ。
+      // 再生を始める前に見えなくなって pause() したとき（AbortError）は、次に見えたときにまた再生する
+      el.play().catch((err) => {
+        if (err.name === "NotAllowedError") el.controls = true;
+      });
+    } else {
+      el.pause();
+    }
+  });
+  observer.observe(el);
 });
+onUnmounted(() => observer?.disconnect());
 </script>
 
 <figure class="demo-video">
-  <video ref="video" muted loop playsinline preload="metadata" poster="/demo/poster.webp" width="1280" height="800">
+  <video ref="video" muted loop playsinline preload="none" poster="/demo/poster.webp" width="1280" height="800">
     <source src="/demo/editing.mp4" type="video/mp4" />
   </video>
   <figcaption>デモサイトのトップを開き、見出しを書き換え、お知らせ枠を足して「注意」にし、保存すると公開ページに同じ見た目で出る（23 秒・音声なし）</figcaption>
