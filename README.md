@@ -66,6 +66,7 @@ npm run dev      # http://localhost:5173/
 | `npm run typecheck` | 型検査。Core が DOM に依存していないことも `tsconfig.core.json` で検査する。Vue の LP の `.vue` は vue-tsc（`tools/vue-tsc/`）で、Svelte の LP と `tajushin/svelte` の `.svelte` は svelte-check（`tools/svelte-check/`）で検査する |
 | `npm test` | 単体テスト（Vitest） |
 | `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを import map で読むバンドラ無しのデモを作る（ドキュメントも `dist/docs/` に入る）。Vue・React・Svelte の LP は Vite でバンドルして `dist/vue-lp/`・`dist/react-lp/`・`dist/svelte-lp/` に出す。写して使う例（`examples/`）も、配布物と一緒に `dist/quick-start/`・`dist/tajushin-php/` に出す |
+| `npm run build:site` | `npm run build` のうち、写して使う例を除いたもの（配布物・デモ・LP・ドキュメント）。GitHub Pages に出すもの（`.github/workflows/pages.yml`）。デモと LP は相対の URL で書いてあり、どこに置いても動く。ドキュメントだけは置く場所を知る必要があるので、サイトの一番上でないなら `TAJUSHIN_SITE_BASE`（`/tajushin/` など）で渡す |
 | `npm run build:lib` | 配布物（`dist/tajushin/`）だけを作る。バンドラを使わないサイトが `<script type="module">` と import map で読む、役割ごとの 4 つの ES モジュール（runtime・client・editor・richtext）と CSS、型（`types/`） |
 | `npm run preview` | `npm run build` で作った `dist/` を http://localhost:4173/ で配信する |
 | `npm run docs:dev` | 使い方のドキュメント（VitePress）の開発サーバ |
@@ -85,6 +86,8 @@ npm run dev      # http://localhost:5173/
 AI エージェントが読む組み込みの手引き（`docs/public/llms-full.txt`）も、その版で変わったことに照らして読み直し、
 先頭の「この手引きの版」を同じにする（違えば `src/docs/llms.test.ts` が落ちる。手引きで入口を添えた API の名前
 （`` `validValue`（`tajushin/core`） `` の形）・示したドキュメントのページと見出しも、そのテストが確かめる。入口を添えていない名前は確かめない）。
+公開するときは、`CHANGELOG.md` の「未公開」の節の見出しを版と日付（`## 0.1.1 — 2027-01-10` の形）にし、その節を GitHub の
+Releases に写す。次の変更のために、上に空の「未公開」の節を足す。
 
 ### HMR
 
@@ -145,8 +148,11 @@ demo/           「既存サイト」役のデモ。Vite の開発サーバの r
   vue-lp/       Vue 3 で作った LP。カード（特長・料金・お客様の声）とカードの並びは Vue の部品で、tajushin/vue で描く
   react-lp/     同じ LP を React で作ったもの。tajushin/react で描く
   svelte-lp/    同じ LP を Svelte 5 で作ったもの。tajushin/svelte で描く
-  public/media-sw.js  IndexedDB の画像を /media/ の URL で返す Service Worker（サーバの代わり）
+  public/media-sw.js  IndexedDB の画像を、デモのサイトの media/ の下の URL で返す Service Worker（サーバの代わり）
   public/docs/  docs/ をビルドした HTML。git の管理外で、npm run dev・build・docs:build が作る
+docker/e2e-app/  E2E（e2e/）の dev モードが相乗りする、デモの開発サーバ（node のコンテナで Vite を動かし、前に Caddy を置いて HTTPS で開く）
+docker/rental-server/  tajushin.php の例を、レンタルサーバに近い環境（Caddy で TLS を終え、`.htaccess` を読む Apache ＋ PHP-FPM 8.5）で動かす Docker の構成
+e2e/            デモの E2E（Playwright）。e2e-cli.sh が Docker の中で動かす（e2e/README.md）
 examples/       写して使う例。開発サーバの外で、配布物を読んで動く
   quick-start/  バンドラ無しの 2 ファイル（ドキュメントのクイックスタート）。npm run build で dist/quick-start/ にも出す
   tajushin-php/ PHP のサーバで、保存するときに静的な HTML（断片）を書き出す例。tajushin.php 1 つがログイン・編集画面・保存の API になる。
@@ -231,3 +237,12 @@ HTML で渡すテンプレート（`srcdoc`）は常に管理画面と同じオ�
 
 外からの貢献は DCO（Developer Certificate of Origin）で受ける。各コミットに `Signed-off-by` を付ける（`git commit -s`）。
 名前は実名でなくてよく、GitHub のユーザー名などでよい。詳しくは `CONTRIBUTING.md`。
+脆弱性は Issue に書かず、`SECURITY.md` のとおりに非公開で知らせてほしい。
+
+## ライセンス
+
+MIT License（`LICENSE`）。
+
+ただし、ロゴ本体（シンボル・ワードマーク・横組みと縦組みのロゴ。`brand/` と `docs/public/brand/` にあるもの）は MIT License の外にある。
+使ってよい範囲は `brand/LICENSE.md` に書いた。tajushin を指すためなら、形を変えずに自由に使ってよい。
+編集画面のアイコン（`brand/svg/app/`）は MIT License。ロゴ本体は配布物（npm のパッケージ）には入れていない。

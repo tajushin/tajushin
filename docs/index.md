@@ -5,6 +5,16 @@ hero:
   name: tajushin
   text: 既存のサイトに後付けするビジュアル編集
   tagline: サイトの Renderer と CSS、既存のコンポーネントをそのまま使って、ページの内容をプレビューの中で直接編集する
+  # ロゴのシンボル（brand/svg/ の写し。MIT License の外で、使ってよい範囲は brand/LICENSE.md）。
+  # SVG に width・height が 100 と書いてあり、そのままでは 100px で出るので、
+  # 枠の最大（320px）を書く。小さい画面では VitePress が 192px・256px に縮める。
+  # light・dark を src と大きさを持つオブジェクトで渡すのは、VitePress の型（ThemeableImage は light・dark を文字列にしている）に
+  # 無い書き方で、VPImage がオブジェクトの中身をそのまま <img> の属性にすることに頼っている。VitePress を上げたら、
+  # トップのロゴが 100px に縮んでいないか確かめる
+  image:
+    light: { src: /brand/tajushin-symbol-color.svg, width: 320, height: 320 }
+    dark: { src: /brand/tajushin-symbol-color-ondark.svg, width: 320, height: 320 }
+    alt: tajushin のロゴ
   actions:
     - theme: brand
       text: tajushin とは
@@ -29,6 +39,64 @@ features:
   - title: プレビューの器を選べる
     details: サイトのページそのもの、URL のテンプレート、静的な HTML、開くときに作る HTML の 4 通りから選べる。どれでも同じページの内容を編集する。
 ---
+
+<script setup>
+import { onMounted, onUnmounted, ref } from "vue";
+
+// 動きを減らす設定のときは自動で再生せず、静止画と再生のボタンだけを出す。自動再生が止められたとき（iPhone の低電力モードなど）も同じ。
+// 再生するのは見えている間だけ（features の下にあるので、開いたときは見えていないことが多い）。見えるまで動画を読み込まず（preload="none"）、
+// 見えなくなったら止める（隠れたまま繰り返し描かない）
+const video = ref();
+let observer;
+onMounted(() => {
+  const el = video.value;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    el.controls = true;
+    return;
+  }
+  observer = new IntersectionObserver((entries) => {
+    // 1 回に同じ要素の変化が続けて届くことがあるので、いちばん新しいものを見る
+    if (entries.at(-1).isIntersecting) {
+      // 再生のボタンを出すのは、自動再生を止められたとき（NotAllowedError）だけ。
+      // 再生を始める前に見えなくなって pause() したとき（AbortError）は、次に見えたときにまた再生する
+      el.play().catch((err) => {
+        if (err.name === "NotAllowedError") el.controls = true;
+      });
+    } else {
+      el.pause();
+    }
+  });
+  observer.observe(el);
+});
+onUnmounted(() => observer?.disconnect());
+</script>
+
+<figure class="demo-video">
+  <video ref="video" muted loop playsinline preload="none" poster="/demo/poster.webp" width="1280" height="800">
+    <source src="/demo/editing.mp4" type="video/mp4" />
+  </video>
+  <figcaption>デモサイトのトップを開き、見出しを書き換え、お知らせ枠を足して「注意」にし、保存すると公開ページに同じ見た目で出る（23 秒・音声なし）</figcaption>
+</figure>
+
+<style scoped>
+/* 上は features のカードに付かないよう、下の見出し（h2）の上と同じだけあける */
+.demo-video {
+  margin: 48px 0;
+}
+.demo-video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  box-shadow: var(--vp-shadow-3);
+}
+.demo-video figcaption {
+  margin-top: 8px;
+  color: var(--vp-c-text-2);
+  font-size: 14px;
+}
+</style>
 
 ## こんなときに
 

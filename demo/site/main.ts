@@ -14,6 +14,13 @@ import { TEMPLATES, campaignHue } from "./template-blocks";
 // サイトの CSS は index.html の <link> で読む。HTML で渡すテンプレートにも足すので URL を求めておく
 // （バンドラを使わない npm run build のデモでも同じコードで動くように、Vite の ?url を使わない）
 const siteCssUrl = new URL("./site.css", import.meta.url).href;
+/**
+ * デモのサイトの一番上（このファイル site/main.ts の 1 つ上）。デモはサイトの一番上に置くとは限らない
+ * （GitHub Pages では /tajushin/ の下）ので、テンプレートのページ・画像・Service Worker の URL は "/" からではなく、ここから求める
+ */
+const siteRoot = new URL("../", import.meta.url);
+/** URL で渡すテンプレートのページ */
+const noticeTemplateUrl = new URL("templates/notice.html", siteRoot).href;
 
 // 既存サイトのページに tajushin を後付けする部分。サイトのどのページ（index.html・blocks.html・layouts.html）も読み込む。
 // 同じページが 2 通りに動く:
@@ -63,7 +70,7 @@ async function previewSource(mode: PreviewMode): Promise<MountEditorPreviews & {
     case "url":
       // テンプレートのページ。サイトの CSS と Preview Agent の入口はページ自身が読み込む
       // このテンプレートは、利用者が追加できるブロック（お知らせの帯）も提供する。パレットでは templateLabel の見出しの下に出る
-      return { preview: { url: "/templates/notice.html" }, template: TEMPLATES.notice, templateLabel: "お知らせのテンプレート" };
+      return { preview: { url: noticeTemplateUrl }, template: TEMPLATES.notice, templateLabel: "お知らせのテンプレート" };
     case "static":
     case "dynamic": {
       // HTML で渡すテンプレートには、サイトの CSS と Preview Agent の入口を Editor に足してもらう
@@ -176,9 +183,9 @@ async function openEditor(mode: PreviewMode): Promise<void> {
       ...source,
       // パレットは、サイトのブロック → テンプレートが提供するブロック（見出しはテンプレートの名前）→ 基本ブロックセットの順
       blockSets: [siteBlockSet, basicBlockSet],
-      // 画像は保存するときに IndexedDB に入れ、/media/ の下で公開する。公開パスは指定でき、
+      // 画像は保存するときに IndexedDB に入れ、サイトの media/ の下で公開する。公開パスは指定でき、
       // 空欄なら中身の SHA-256 から自動で決まる（"auto" は自動だけ、"manual" は指定だけ）
-      assets: createMediaDriver("either"),
+      assets: createMediaDriver("either", siteRoot),
       onClose: ({ saved }) => {
         editorOpen = false;
         if (saved) void renderPage();
@@ -205,7 +212,7 @@ if (isPreview) {
   await startPreview(content);
 } else {
   try {
-    await startMediaServer(); // 画像を返す Service Worker。任せてから描かないと、最初の表示で画像が出ない
+    await startMediaServer(siteRoot); // 画像を返す Service Worker。任せてから描かないと、最初の表示で画像が出ない
   } catch (err) {
     console.warn("画像を返す Service Worker を起動できませんでした", err);
   }

@@ -17,6 +17,16 @@ function slugify(text: string): string {
     .normalize("NFC");
 }
 
+/**
+ * デモのサイトを置く場所（"/" で始まり "/" で終わるパス）。ドキュメントは、その下の docs/ に置く。
+ * 開発サーバと npm run build は、サイトの一番上（"/"）。GitHub Pages ではリポジトリの名前の下（"/tajushin/"）に置くので、
+ * ワークフロー（.github/workflows/pages.yml）が TAJUSHIN_SITE_BASE で渡す。デモと LP は相対の URL で書いてあり、置く場所を知らなくてよい
+ */
+const siteBase = process.env.TAJUSHIN_SITE_BASE || "/";
+if (!/^\/(?:[^/]+\/)*$/.test(siteBase)) {
+  throw new Error(`TAJUSHIN_SITE_BASE は "/" で始まり "/" で終わるパスにする（"/tajushin/" など）: ${siteBase}`);
+}
+
 // tajushin の使い方のドキュメント。ビルドした HTML はデモの public に出し、
 // デモの開発サーバ・ビルド（dist/）の /docs/ で読めるようにする。出力は git の管理外で、
 // npm run dev・build が先に docs:build を実行する
@@ -24,7 +34,7 @@ export default defineConfig({
   lang: "ja",
   title: "tajushin",
   description: "既存の Web アプリケーションに後付けするビジュアル編集",
-  base: "/docs/",
+  base: `${siteBase}docs/`,
   outDir: "../demo/public/docs",
   cleanUrls: false,
   lastUpdated: false,

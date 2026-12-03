@@ -1,0 +1,8 @@
+{
+  "name": "tajushin-e2e",
+  "private": true,
+  "description": "tajushin のデモの E2E（Playwright）。e2e-cli.sh が Docker の中で動かす",
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}

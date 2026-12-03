@@ -17,16 +17,16 @@ export function App({ tree, preview, onEdit, onReset }: { tree: ResolvedNode | n
         </a>
         {!preview && (
           <nav className="lp-nav">
-            <a className="lp-nav__link" href="/">
+            <a className="lp-nav__link" href="../">
               デモのトップ
             </a>
-            <a className="lp-nav__link" href="/vue-lp/">
+            <a className="lp-nav__link" href="../vue-lp/">
               Vue の LP
             </a>
-            <a className="lp-nav__link" href="/svelte-lp/">
+            <a className="lp-nav__link" href="../svelte-lp/">
               Svelte の LP
             </a>
-            <a className="lp-nav__link" href="/docs/">
+            <a className="lp-nav__link" href="../docs/">
               ドキュメント
             </a>
             <button type="button" className="lp-button lp-button--quiet" onClick={onReset}>

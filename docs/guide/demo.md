@@ -155,7 +155,7 @@ python3 -m http.server -d dist 8000   # http://localhost:8000/
 ### 画像
 
 デモは公開パスを指定でき、空欄なら中身の SHA-256 から自動で決まる（`naming: "either"`）。
-保存先は IndexedDB で、`/media/` の下の URL で公開する（サーバが無いので、Service Worker が IndexedDB から返す）。
+保存先は IndexedDB で、デモのサイトの `media/` の下の URL で公開する（サーバが無いので、Service Worker が IndexedDB から返す）。
 仕組みは[画像を扱う](/guide/storage#画像を扱う)にある。
 
 ### 動き

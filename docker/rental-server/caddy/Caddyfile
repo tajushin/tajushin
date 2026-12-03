@@ -1,0 +1,7 @@
+# TLS を終えて、後ろのアプリ（apache:80）へ HTTP で渡す。
+# 証明書はホストの mkcert が発行したもの（../issue-certs.sh が certs/ に作る）。mkcert の認証局を信頼したブラウザなら、警告は出ない
+tajushin.localhost, localhost {
+	tls /certs/local.pem /certs/local-key.pem
+	# Host はそのまま渡し、X-Forwarded-Proto: https などを付ける（reverse_proxy の既定）
+	reverse_proxy apache:80
+}

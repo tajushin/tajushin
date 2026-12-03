@@ -1,11 +1,12 @@
 // デモ用の Service Worker。IndexedDB に入れた画像（demo/site/media.ts が保存する）を、
-// 公開する URL（/media/〜）で返す。実際の環境では、サーバやオブジェクトストレージが配信するので要らない
+// 公開する URL（デモのサイトの media/ の下）で返す。実際の環境では、サーバやオブジェクトストレージが配信するので要らない
 //
-// DB の名前・ストア・URL の頭は media.ts と揃えること
+// DB の名前・ストア・URL の頭（サイトの media/）は media.ts と揃えること
 
 const DB_NAME = "tajushin-demo-media";
 const STORE = "files";
-const PREFIX = "/media/";
+// このファイルはサイトの一番上にあるので、その下の media/（"/media/"。GitHub Pages では "/tajushin/media/"）
+const PREFIX = new URL("media/", self.location.href).pathname;
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));

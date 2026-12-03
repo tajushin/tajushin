@@ -56,6 +56,7 @@ import {
   type PreviewFrame as BasePreviewFrame,
 } from "./frames";
 import { nextZoomLevel, previewEntries, zoomPercent, type PreviewOption } from "./previews";
+import { assertSecureContext } from "./secure-context";
 import { inheritedFromPage, resolvePreviewSource, type PreviewSource } from "./template";
 import { editorTexts, type EditorTexts, type SaveMode } from "./texts";
 
@@ -168,6 +169,8 @@ export interface EditorHandle {
 }
 
 export async function mountEditor(options: MountEditorOptions): Promise<EditorHandle> {
+  // HTTPS か localhost でだけ開く。HTTP では途中で分かりにくい例外になるので、何も作らないうちに断る（secure-context.ts）
+  assertSecureContext();
   const { registry, storage } = options;
   const devices = options.devices ?? DEFAULT_DEVICES;
   /** 保存まわりの文言（保存の使い方の既定に、texts を上書きしたもの） */

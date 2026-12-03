@@ -1,0 +1,54 @@
+# report / ui の画面を Host の 1 ポートに集約する共有 Caddy(viewer)の設定。
+# **リポジトリに 1 つ**立ち、同じリポジトリの e2e-cli.sh 全部が経由する。
+#
+# なぜ要るか: Playwright の画面(show-report / UI mode)は Host にポートを公開しないと
+# 見られないが、ポートは 1 つしか無い。ID ごとにポートを振ると覚えられないので、
+# **ポートは 1 つのまま、ホスト名で行き先を分ける。**
+#
+# なぜ *.localhost か: curl も Chromium も RFC 6761 で *.localhost を DNS を引かずに
+# ループバックへ解決する(実測)。Host の /etc/hosts も DNS も要らない。加えてブラウザは
+# *.localhost を secure context として扱うので、TLS 無しで証明書の警告が出ない。
+#
+# URL と upstream の対応(E2E_ID=alpha、E2E_VIEWER_PREFIX=myapp のとき):
+#   http://alpha.e2e.localhost:<port>/     -> myapp-alpha.report:9323   (show-report)
+#   http://alpha.ui.e2e.localhost:<port>/  -> myapp-alpha.ui:9323       (UI mode)
+#   http://alpha.vnc.e2e.localhost:<port>/ -> myapp-alpha.ui:6080       (ui --vnc の noVNC)
+#   http://alpha.ui.e2e.localhost:<port>/__e2e/vnc/ -> myapp-alpha.ui:6080 (UI mode の中のパネル)
+#
+# vnc の行き先は **ui のコンテナ**。`ui --vnc` のときだけ、その中で Xvfb + x11vnc +
+# websockify(noVNC)が 6080 に立つ(entrypoint.sh)。UI mode で選んだテストの headed の
+# ブラウザを見るためのもので、`--vnc` なしで開くと 502 になる(`/` の 302 は下の redir が
+# 上流の有無に関係なく返すので、飛んだ先の /vnc.html で 502 になる)。
+#
+# **ドメインは固定で書く。** 環境変数にすると {labels.N} の N がラベル数に連動して
+# ずれる(alpha.e2e.localhost なら labels.0=localhost / 1=e2e / 2=alpha)。
+# プロジェクト依存の値は prefix と upstream のポートだけで、どちらも環境変数で受ける
+# (compose の補間ではなく Caddy 自身の展開)。
+{
+	auto_https off
+	admin off
+}
+
+# **ラベル数の多い 2 つを先に書く。** ラベル数の多い方が優先されるが、順序も合わせておく。
+# websocket は reverse_proxy がそのまま通す。`/` は noVNC の画面へ、閲覧専用・自動接続で送る
+# (websockify の --web は index を持たないので、`/` のままだとファイル一覧になる)。
+*.vnc.e2e.localhost:80 {
+	redir / /vnc.html?autoconnect=true&resize=scale&view_only=true
+	reverse_proxy {$E2E_VIEWER_PREFIX}-{labels.3}.ui:6080
+}
+
+# /__e2e/vnc/ は UI mode の中の noVNC のパネル(vnc-panel.js)が引く。UI mode と同じ origin に
+# 置くのが要点で、別 origin にすると iframe と websocket が origin の制約を受ける。
+# handle_path が接頭辞を落とすので、websockify には /websockify で届く(パスは見ない)。
+*.ui.e2e.localhost:80 {
+	handle_path /__e2e/vnc/* {
+		reverse_proxy {$E2E_VIEWER_PREFIX}-{labels.3}.ui:6080
+	}
+	handle {
+		reverse_proxy {$E2E_VIEWER_PREFIX}-{labels.3}.ui:{$E2E_VIEWER_UPSTREAM_PORT:9323}
+	}
+}
+
+*.e2e.localhost:80 {
+	reverse_proxy {$E2E_VIEWER_PREFIX}-{labels.2}.report:{$E2E_VIEWER_UPSTREAM_PORT:9323}
+}

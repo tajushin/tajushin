@@ -56,7 +56,7 @@
 | 期間・端末で出し分ける | `docs/guide/conditions.md` |
 | PHP のサーバで使う | `docs/guide/tajushin-php.md`（例は `examples/tajushin-php/`） |
 | Vue・React・Svelte の部品で描く | `docs/guide/vue.md`・`docs/guide/react.md`・`docs/guide/svelte.md` |
-| tajushin の版を上げる | `docs/guide/compatibility.md` |
+| tajushin の版を上げる | `docs/guide/compatibility.md`（その版で変わったことと移り方は、配布物の `CHANGELOG.md`） |
 
 ## 気を付けること
 
@@ -164,6 +164,8 @@
 
 ### 編集画面とプレビュー（`docs/guide/open-editor.md`・`docs/preview/index.md`）
 
+- **編集画面は、HTTPS か `localhost` のページで開く。** HTTP のページでは、`mountEditor` は開かずに例外を投げる
+  （編集の内容を暗号化せずに送らないため。画像の公開パスにも、secure context でしか使えない機能を使う）。開発中に `localhost` 以外の HTTP の名前で開くときも同じ。
 - **プレビューとして開かれたページでは、公開ページの描画をしない。** Preview Agent の描画とぶつかる。`?tajushin=preview` などで分け、
   Preview Agent だけを起動する。編集のボタンなど、プレビューで要らないものは外す（`docs/preview/page.md` の「気をつけること」）。
 - **`startPreviewAgent` は、プレビューの iframe の中でだけ呼ぶ**（外で呼ぶと例外を投げる）。

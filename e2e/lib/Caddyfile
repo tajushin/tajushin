@@ -1,0 +1,18 @@
+# E2E build 版用の Caddy 設定。preview(vite, HTTP) を HTTPS で終端して配信する。
+#
+# なぜ HTTPS が要るか: MSW の Service Worker は secure context でしか登録できず、HTTP の
+# bare hostname (preview.test) は secure context ではないため SW 登録が失敗し MSW が
+# fallback mode に落ちる(→ 別オリジン API が CORS で落ちる/network 層 intercept が効かない)。
+# Caddy の `tls internal` (自己署名 CA を自動生成)で HTTPS 終端すると secure context が
+# 成立し SW が正規登録される。
+# Playwright 側は `--ignore-certificate-errors` で自己署名を受容する(SW script fetch も含めて)。
+#
+# ホスト名と upstream は Caddy 自身の環境変数展開 `{$VAR:既定}` で受ける(compose の補間では
+# ない)。これによりこのファイルはプロジェクト非依存になる。
+{
+	auto_https disable_redirects
+}
+{$E2E_PREVIEW_HOST:preview.test} {
+	tls internal
+	reverse_proxy {$E2E_PREVIEW_UPSTREAM:preview:4173}
+}

@@ -1,0 +1,18 @@
+# 開発サーバ（app:5173）の前で HTTPS を終える。Playwright は https://app.test/ を開く。
+# HTTPS にするのは、ページを secure context にするため。tajushin の編集画面は secure context でしか開かず（mountEditor が断る）、
+# デモの画像は Service Worker（これも secure context が要る）が返す。localhost ではない HTTP（http://app.test:5173/）では、どちらも動かない
+# 証明書は Caddy の内部の認証局が出す。Playwright の側で検証を飛ばす（e2e/playwright.config.ts の ignoreHTTPSErrors）
+{
+	auto_https disable_redirects
+}
+
+app.test {
+	tls internal
+	# Host（app.test）はそのまま渡す。vite.config.ts の server.allowedHosts に app.test がある
+	reverse_proxy app:5173 {
+		# 開発サーバが起きる前（初めての npm ci の最中など）は、502 を返さずに、繋がるまで待たせる。
+		# e2e-cli.sh の起動待ち（lib/common.sh の wait_http）は 502 も「応答あり」とみなすので、502 を返すと起きる前にテストが走る
+		lb_try_duration 180s
+		lb_try_interval 1s
+	}
+}
