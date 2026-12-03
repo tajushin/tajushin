@@ -11,7 +11,9 @@ export type PreviewOption = PreviewSource & {
   name: string;
   /** ツールバーの切り替えに出す名前 */
   label: string;
-  /** iframe の幅（CSS の px）。省くと枠の幅いっぱい。枠より広ければ、枠を横にスクロールする */
+  /**
+   * iframe の幅（CSS の px）。省くと枠の幅いっぱい。初めは、枠より広ければ枠の幅に収まるまで縮めて見せる（倍率。CORE_DESIGN.md 10.7）
+   */
   width?: number;
   /**
    * 表示条件を評価する文脈（端末・日時など。resolve に渡す context と同じ形）。描き方には RenderContext.context で渡る。
@@ -22,6 +24,8 @@ export type PreviewOption = PreviewSource & {
 
 /** 検査したプレビュー */
 export interface PreviewEntry {
+  /** previews の name（preview（1 つだけ）のときは無い） */
+  name?: string;
   label: string;
   width?: number;
   context?: ConditionContext;
@@ -32,15 +36,17 @@ export interface PreviewEntry {
 
 /**
  * preview・previews を検査し、プレビューの並びにする。正しくなければ例外を投げる。
- * deviceNames は mountEditor の devices の名前。空でなく、文脈の device がそこに無ければ、コンソールに知らせる（書き違いに気付けるように）
+ * deviceNames は mountEditor の devices の名前。空でなく、文脈の device がそこに無ければ、コンソールに知らせる（書き違いに気付けるように）。
+ * caller は、例外の文に出す呼び出し元の関数の名前
  */
 export function previewEntries(
   options: { preview?: PreviewSource; previews?: readonly PreviewOption[] },
   deviceNames: readonly string[],
+  caller = "mountEditor",
 ): PreviewEntry[] {
   const { preview, previews } = options;
   if ((preview === undefined) === (previews === undefined)) {
-    throw new Error("mountEditor には、preview か previews のどちらか一方を渡してください");
+    throw new Error(`${caller} には、preview か previews のどちらか一方を渡してください`);
   }
   if (preview !== undefined) return [{ label: "プレビュー", rootClass: rootClassOf(preview), source: preview }];
   if (previews!.length === 0) throw new Error("previews に、プレビューを 1 つ以上渡してください");
@@ -63,6 +69,7 @@ export function previewEntries(
       }
     }
     return {
+      name,
       label,
       ...(width !== undefined ? { width } : {}),
       ...(context !== undefined ? { context } : {}),
@@ -92,4 +99,45 @@ function isJson(value: unknown): boolean {
   if (Array.isArray(value)) return value.every(isJson);
   if (typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return false;
   return Object.values(value).every((v) => v === undefined || isJson(v));
+}
+
+// ───────────── 倍率（CORE_DESIGN.md 10.7） ─────────────
+
+/** プレビューの倍率。"fit" は、枠の幅に収まるまで縮める（等倍より大きくはしない） */
+export type PreviewZoom = "fit" | number;
+
+/** 縮小・拡大のボタンで選ぶ倍率（50〜200%） */
+export const ZOOM_LEVELS: readonly number[] = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+
+/** 幅に合わせるときの、いちばん小さい倍率（枠がとても狭いときに、読めないほど縮めない）。縮小のボタンの下限と同じ */
+export const MIN_FIT_SCALE = ZOOM_LEVELS[0]!;
+
+/**
+ * 倍率（"fit" なら、幅に合わせた倍率）。幅を決めていないプレビューは、幅に合わせると常に等倍（iframe が枠の幅になる）。
+ * available は枠の幅（CSS の px）
+ */
+export function zoomScale(zoom: PreviewZoom, width: number | undefined, available: number): number {
+  if (zoom !== "fit") return zoom;
+  if (width === undefined || !(available > 0)) return 1;
+  return Math.min(1, Math.max(MIN_FIT_SCALE, Math.floor(available) / width));
+}
+
+/** 倍率を、表に出す百分率（四捨五入した整数）にする */
+export function zoomPercent(scale: number): number {
+  return Math.round(scale * 100);
+}
+
+/** 縮小（-1）・拡大（1）のボタンで次に選ぶ倍率。今の倍率の次の段（幅に合わせた半端な倍率からも、その次の段）。無ければ null */
+export function nextZoomLevel(scale: number, direction: -1 | 1): number | null {
+  // 表に出す百分率が同じものは、同じ倍率とみなす（幅に合わせた 0.666… は 67% の段にいる）
+  const percent = zoomPercent(scale);
+  const levels = direction > 0 ? ZOOM_LEVELS : [...ZOOM_LEVELS].reverse();
+  return levels.find((level) => (zoomPercent(level) - percent) * direction > 0) ?? null;
+}
+
+/** 倍率が "fit" か正の数でなければ、例外を投げる */
+export function checkZoom(zoom: PreviewZoom): void {
+  if (zoom !== "fit" && !(typeof zoom === "number" && Number.isFinite(zoom) && zoom > 0)) {
+    throw new Error(`zoom は "fit" か正の数にしてください: ${String(zoom)}`);
+  }
 }

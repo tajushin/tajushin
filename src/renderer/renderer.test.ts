@@ -10,6 +10,7 @@ import {
   markerStart,
   nodeFrameAttrs,
   renderPublished,
+  resolvePublished,
   safeUrl,
   sanitizeText,
   syncAttributes,
@@ -45,6 +46,19 @@ describe("createHtmlRenderer", () => {
     expect(html).toContain("<!--/tj:a-->");
     expect(html).toContain("data-tajushin-unknown");
     expect(html.endsWith("</main><!--/tj:root-->")).toBe(true);
+  });
+
+  it("公開モードでも markers を入れると、各 Node をマーカーで囲む（見るだけのプレビューの無害化に使う）", async () => {
+    const html = await renderer.renderToString(tree, { mode: "publish", markers: true });
+    expect(html).toBe("<!--tj:root--><main><!--tj:a--><p>&lt;b&gt;hi&lt;/b&gt;</p><!--/tj:a--><!--tj:b--><!--/tj:b--></main><!--/tj:root-->");
+  });
+
+  it("公開モードの markers では、評価しなかった表示条件の <template> をマーカーの内側に入れる", async () => {
+    const when = [{ kind: "core:device", in: ["pc"] }];
+    const conditional: ResolvedNode = { ...tree, slots: { main: [{ ...tree.slots.main![0]!, when }] } };
+    const html = await renderer.renderToString(conditional, { mode: "publish", markers: true });
+    expect(html).toContain("<!--tj:a--><template data-tajushin-when=");
+    expect(html).toContain("</template><!--/tj:a-->");
   });
 
   it("子の描き方には親の Node と Slot の中の位置を渡す（ルートには渡さない）", async () => {
@@ -121,6 +135,12 @@ describe("renderPublished", () => {
     expect(await renderPublished(snapshot, { registry, renderer, template: "notice" })).toBe(
       "<main><p>&lt;b&gt;hi&lt;/b&gt;</p><aside>帯</aside></main>",
     );
+  });
+
+  it("resolvePublished は、renderPublished が描く木を返す", () => {
+    expect(resolvePublished(snapshot, { registry }).slots.main!.map((n) => n.type)).toEqual(["t:text"]);
+    expect(resolvePublished(snapshot, { registry, template: "notice" }).slots.main!.map((n) => n.type)).toEqual(["t:text", "t:banner"]);
+    expect(() => resolvePublished({ ...snapshot, format: "tajushin/99" } as never, { registry })).toThrow();
   });
 });
 

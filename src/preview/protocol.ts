@@ -92,6 +92,29 @@ export type ToPreview =
     >
   | Message<"select", { key: string | null; reveal: boolean; moves: BlockMoves; insertion: InsertionPoint | null }>
   /**
+   * 編集画面での見え方（CORE_DESIGN.md 10.7）。scale はこの iframe に掛けている倍率（CSS の transform。1 が等倍）、
+   * left・right は枠に見えている横の範囲（文書の座標）。読み込んだとき（ready）と、変わったとき（倍率・枠の大きさ・枠の横の
+   * スクロール）に来る。プレビューは、自分の UI（Overlay・ツールバー）を倍率の逆数で描き、ツールバーを見えている範囲に置く
+   */
+  | Message<"view", { scale: number; left: number; right: number }>
+  /**
+   * 見るだけのプレビュー（mountPreview。CORE_DESIGN.md 10.8）の描画。tree は親がプレビューの文脈で Resolve し、評価できない条件の
+   * ブロックを除いたもの（条件は残っていない）。プレビューは公開モードで描き、枠・名札・選択・その場の編集は出さない。
+   * 最初に受けたのが show なら、そのプレビューは見るだけになる（render は受けない）
+   */
+  | Message<
+      "show",
+      {
+        tree: ResolvedNode;
+        /** プレビューの文脈。Renderer に RenderContext.context で渡す */
+        context?: ConditionContext;
+        /** 中身を描く場所（container）に足す class（rootClass）。描く前に足す */
+        rootClass?: string[];
+        /** 危ない出力を宣言した型。描いた木にあれば、描いた HTML を無害化してから入れる（render と同じ） */
+        inertTypes: string[];
+      }
+    >
+  /**
    * 親がほかのプレビューに切り替えて、このプレビューを隠す。その場の編集を終え（打った値は送ってある）、ポインタの下の表示を消す。
    * 隠している間は描画のメッセージが来ない。また見せるときに、今の木で描画のメッセージが来る
    */

@@ -3,7 +3,7 @@ import type { Attrs, Mark, MarkType, Schema } from "prosemirror-model";
 import type { Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { strokeIcon } from "../preview/icons";
-import { createUiHost } from "../preview/inline";
+import { createUiHost, onPreviewView, previewView } from "../preview/inline";
 import {
   HIGHLIGHT_HEIGHTS,
   escapeHtml,
@@ -231,8 +231,8 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
   ];
 
   const { host, shadow } = createUiHost(doc, "tajushin-richtext-toolbar", {
-    // 最初に置き場所を決めるまで隠す
-    style: "visibility:hidden;",
+    // 最初に置き場所を決めるまで隠す。編集画面がプレビューを縮めて見せていれば、倍率の逆数で描く（左上を基準に。place）
+    style: "visibility:hidden;transform-origin:0 0;",
     css: CSS,
     html: `
       <div class="bar">
@@ -532,21 +532,28 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
     placeFrame = requestAnimationFrame(place);
   }
 
+  // 編集画面でのプレビューの見え方（倍率・見えている範囲）が変わったら、置き直す
+  const offView = onPreviewView(schedulePlace);
+
   function place(): void {
     if (destroyed) return;
+    // 文書の座標で置く。倍率の逆数で描くので、文書の座標での大きさは、描く前の大きさ（offset*）を倍率で割ったもの。
+    // 間は画面の px で同じにする。横は、編集画面の枠に見えている範囲（枠を横にスクロールしているときは iframe の一部）に収める
+    const { scale, left: visibleLeft, right: visibleRight } = previewView();
+    const px = (n: number): number => n / scale;
     const rect = view().dom.getBoundingClientRect();
-    const size = row.getBoundingClientRect();
+    const size = { width: px(row.offsetWidth), height: px(row.offsetHeight) };
     // 選択枠の上（ラベルの反対側の右端）に置く。上に入らなければ下に置く
-    let top = rect.top - size.height - 8;
-    const above = top >= 4;
-    if (!above) top = rect.bottom + 8;
-    const left = Math.max(4, Math.min(rect.right - size.width, innerWidth - size.width - 4));
-    host.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+    let top = rect.top - size.height - px(8);
+    const above = top >= px(4);
+    if (!above) top = rect.bottom + px(8);
+    const left = Math.max(visibleLeft + px(4), Math.min(rect.right - size.width, visibleRight - size.width - px(4)));
+    host.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)${scale === 1 ? "" : ` scale(${1 / scale})`}`;
     host.style.visibility = "";
     // パネルは文字に重ならない向きに開く。上に入らなければ下に開く
     const panel = open ? panels.get(open) : undefined;
-    const panelHeight = panel ? panel.getBoundingClientRect().height : 0;
-    bar.dataset.dir = above && top - panelHeight - 4 >= 4 ? "up" : "down";
+    const panelHeight = panel ? px(panel.offsetHeight) : 0;
+    bar.dataset.dir = above && top - panelHeight - px(4) >= px(4) ? "up" : "down";
   }
 
   function update(): void {
@@ -623,6 +630,7 @@ export function createToolbar(doc: Document, options: ToolbarOptions): Toolbar {
     destroy(): void {
       destroyed = true;
       cancelAnimationFrame(placeFrame);
+      offView();
       doc.removeEventListener("mousedown", onDocumentMouseDown, true);
       host.remove();
     },

@@ -1,4 +1,5 @@
 import type { Node, RootId, RootSnapshot } from "../core/index";
+import { cloneJson } from "../core/json";
 
 // CORE_DESIGN.md 11 章
 
@@ -65,6 +66,44 @@ export function createLocalStorageAdapter(
     },
     async remove(id) {
       store.removeItem(prefix + id);
+    },
+  };
+}
+
+export interface MemoryStorageOptions {
+  /** 初めの内容（管理画面が読み込んだ本文）。無ければ空で始める（新しいページは loadOrCreate で作る） */
+  initial?: RootSnapshot | null;
+  /**
+   * 保存（mountEditor の saveMode: "apply" では反映）できたら、保存した内容で呼ぶ。管理画面は、受け取った RootSnapshot を
+   * フォームの値にし、管理画面の保存でそのまま送る。例外を投げたら（Promise を返して reject したら）、保存できなかったことになる
+   * （Editor は理由を知らせる）
+   */
+  onSave?: (snapshot: RootSnapshot) => void | Promise<void>;
+}
+
+/**
+ * 呼び出し元のメモリに置く Storage（CORE_DESIGN.md 13.2.4）。本文とページの設定（URL・メタ情報など）を、管理画面の保存で
+ * まとめて送るときに、mountEditor の saveMode: "apply" と組み合わせて使う。
+ * 版は、この Storage の中だけの数（保存するたびに 1 つ上げる）。ページの版（管理画面の楽観ロック）とは別のもので、
+ * 呼び出し元は気にしなくてよい（RootSnapshot の revision も、ほかのキーと同じくそのまま保存し、次に開くときに initial で渡す）
+ */
+export function createMemoryStorageAdapter(options: MemoryStorageOptions = {}): StorageAdapter {
+  const items = new Map<RootId, RootSnapshot>();
+  if (options.initial) items.set(options.initial.id, cloneJson(options.initial));
+  return {
+    async load(id) {
+      const current = items.get(id);
+      return current ? cloneJson(current) : null;
+    },
+    async save(snapshot, baseRevision) {
+      const current = items.get(snapshot.id);
+      if (current && current.revision !== baseRevision) return { ok: false, conflict: cloneJson(current) };
+      const revision = (current?.revision ?? 0) + 1;
+      const saved: RootSnapshot = { ...cloneJson(snapshot), revision };
+      // 呼び出し元が受け取れなければ（例外を投げたら）、保存しなかったことにする
+      await options.onSave?.(cloneJson(saved));
+      items.set(snapshot.id, saved);
+      return { ok: true, revision };
     },
   };
 }

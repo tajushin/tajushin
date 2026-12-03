@@ -38,8 +38,11 @@
   position: relative;
   display: grid;
   grid-template-rows: 48px minmax(0, 1fr);
-  /* パレットは、ブロックセットの見出しで字下げしても「ディスクロージャー」が 1 行に収まる幅にする */
-  grid-template-columns: 220px minmax(0, 1fr) 300px;
+  /*
+   * パレットは、プレビューに幅を譲るため、ブロックセットの見出しで字下げしても「ディスクロージャー」がちょうど 1 行に収まる幅にする
+   * （ボタンの文字を小さくし、余白を詰めてある。下の .palette）
+   */
+  grid-template-columns: 192px minmax(0, 1fr) 300px;
   height: 100%;
 }
 
@@ -123,6 +126,7 @@ input:disabled {
 }
 
 .palette {
+  padding-inline: 10px;
   border-right: 1px solid #d0d7de;
 }
 
@@ -150,8 +154,8 @@ h2 {
 }
 
 .palette-blocks {
-  margin-left: 4px;
-  padding-left: 8px;
+  margin-left: 2px;
+  padding-left: 6px;
   border-left: 2px solid #d0d7de;
 }
 
@@ -168,24 +172,16 @@ h2 {
   display: block;
   width: 100%;
   margin-bottom: 8px;
+  padding-inline: 8px;
+  font-size: 13px;
   text-align: left;
 }
 
 .stage {
   min-width: 0;
   padding: 16px;
-  /* プレビューの幅（previews の width）が枠より広ければ、横にスクロールする */
+  /* 倍率を掛けたプレビューの幅（previews の width）が枠より広ければ、横にスクロールする */
   overflow: auto;
-}
-
-/*
- * プレビューの iframe を同じマスに重ねる。見せていないものは visibility: hidden にし、大きさを保つ
- * （display: none にすると、中の文書の大きさが 0 になり、スクロールの位置を失いうる）
- */
-.frames {
-  display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  height: 100%;
 }
 
 /* 狭い画面のドロワー（下の @media）。開け閉めのボタン・幕・ツールバーのアイコンは、そのときだけ出す */
@@ -199,25 +195,12 @@ h2 {
   display: block;
 }
 
-.frames iframe {
-  grid-area: 1 / 1;
-  display: block;
-  /* 幅を決めたプレビューは、style で幅を入れる。枠より狭ければ中央に置き、広ければ左に寄せて横にスクロールする */
-  width: 100%;
-  height: 100%;
-  margin-inline: auto;
-  border: 0;
-  border-radius: 4px;
-  background: #fff;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
-}
-
-.frames iframe[data-hidden] {
-  visibility: hidden;
-}
-
-/* プレビューの切り替え。ボタンをつなげて並べ、見せているものを明るくする */
-.preview-switch {
+/*
+ * ボタンをつなげて並べる組。プレビューの切り替え（見せているものを明るくする）と、
+ * プレビューの倍率（縮小・今の倍率・拡大）
+ */
+.preview-switch,
+.zoom {
   display: inline-flex;
   min-width: 0;
   margin-left: 8px;
@@ -226,21 +209,41 @@ h2 {
   overflow: hidden;
 }
 
-.toolbar .preview-switch button {
-  min-width: 0;
-  max-width: 12em;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.zoom {
+  flex: none;
+}
+
+.toolbar .preview-switch button,
+.toolbar .zoom button {
   border: 0;
   border-radius: 0;
   background: transparent;
 }
 
-.toolbar .preview-switch button + button {
+.toolbar .preview-switch button + button,
+.toolbar .zoom button + button {
   border-left: 1px solid #3d444d;
 }
 
-.toolbar .preview-switch button:not([aria-pressed="true"]):hover {
+.toolbar .preview-switch button {
+  min-width: 0;
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.toolbar .zoom button {
+  padding: 4px 8px;
+}
+
+/* 倍率の数字は、桁が変わってもボタンの幅を変えない */
+.toolbar .zoom .zoom-value {
+  min-width: 4.5em;
+  font-variant-numeric: tabular-nums;
+}
+
+.toolbar .preview-switch button:not([aria-pressed="true"]):hover,
+.toolbar .zoom button:hover:not(:disabled) {
   background: #3d444d;
 }
 
@@ -658,6 +661,12 @@ input[type="range"]:focus {
 
   .inspector-toggle {
     display: inline-flex;
+  }
+
+  /* 倍率の操作は出さない（ツールバーに入らない）。プレビューは幅に合わせて見せる（狭くなったら Editor が幅に合わせ直す） */
+  .zoom,
+  .fit-toggle {
+    display: none;
   }
 
   .toolbar {

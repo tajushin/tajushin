@@ -78,7 +78,8 @@ tajushin の版を上げたときに、何がそのまま使えるか。守る�
 
 ## 編集画面とプレビュー {#preview}
 
-編集画面（`mountEditor`。`tajushin/editor`）と、プレビューのページで動く Preview Agent（`tajushin/preview`）は、同じ版にする。
+編集画面（`mountEditor`）・見るだけのプレビュー（`mountPreview`。どちらも `tajushin/editor`）と、プレビューのページで動く
+Preview Agent（`tajushin/preview`）は、同じ版にする。
 2 つの間のメッセージは版ごとに変わり、違う版どうしでは動かない。
 
 - 版が違うと、編集画面はツールバーに知らせを出し、プレビューには描かない。
@@ -91,7 +92,11 @@ tajushin の版を上げたときに、何がそのまま使えるか。守る�
 
 - `tajushin/react`（[React の部品で描く](/guide/react)）と `tajushin/svelte`（[Svelte の部品で描く](/guide/svelte)）
 - フレームワークの Adapter を作るための共通の部分（`tajushin/renderer` の `prepareFrameworkTree`・`createRenderHandle`・
-  `parseHtmlPart`・`componentProps`・`attributesOf`・`syncAttributes`・`FrameworkNodeInfo` と、`HtmlRenderer` の `renderPart`）
+  `parseHtmlPart`・`componentProps`・`attributesOf`・`syncAttributes`・`wantsMarkers`・`FrameworkNodeInfo`、`HtmlRenderer` の `renderPart`、
+  `RenderContext` の `markers`）
+- [見るだけのプレビュー](/guide/open-editor#見るだけのプレビュー)（`tajushin/editor` の `mountPreview`・`MountPreviewOptions`・`PreviewHandle` と、
+  `startPreviewAgent` の `onViewStart`）
+- プレビューの文書に UI を置くときの、編集画面での見え方（`tajushin/preview` の `previewView`・`onPreviewView`・`PreviewView`）
 
 ## 契約のテスト {#tests}
 

@@ -38,7 +38,9 @@ async function openEditor(): Promise<void> {
 | `paletteGroups` | パレットに出す型のグループ。既定は `["block"]` |
 | `allowedCapabilities` | この編集画面で許す [capabilities](/guide/definition#capabilities)（`["raw-html"]` など）。許していないものを宣言した型は、追加・編集できない（移動・削除はできる）。リッチテキストの装飾・属性ごとの権限（[権限と、公開でだけ出す属性](/guide/richtext#権限と、公開でだけ出す属性)）もこれで判定する。編集する人の役割に合わせて渡す。省くと、すべて許す |
 | `devices` | インスペクタの[表示条件](/guide/conditions#編集画面)で選べる端末（`{ value, label }` の配列）。既定は PC（`pc`）とスマートフォン（`sp`）。`[]` で端末の欄を出さない |
-| `onClose` | 閉じたときに呼ぶ。`saved` は 1 度でも保存したか |
+| `saveMode` | 「保存」が何をするか。`"save"`（既定）は Storage に保存する。`"apply"` は本文を呼び出し元に返すだけ（反映）で、保存は呼び出し元が後で行う（[保存の使い方と文言](#保存の使い方と文言)） |
+| `texts` | 保存まわりの文言の差し替え（[保存の使い方と文言](#保存の使い方と文言)） |
+| `onClose` | 閉じたときに呼ぶ。`saved` は 1 度でも保存（`"apply"` では反映）したか |
 
 TypeScript で、`mountEditor` の設定の一部を受け取って包む関数を書くときは、`MountEditorOptions` を `Omit` などで崩さずに、
 `MountEditorBaseOptions`（プレビューのほかの設定）と `MountEditorPreviews`（`preview` か `previews` のどちらか一方）を組み合わせる。
@@ -52,8 +54,57 @@ function openEditor(options: Omit<MountEditorBaseOptions, "container"> & MountEd
 }
 ```
 
-`mountEditor` は `{ close() }` を返す。`close()` は未保存の変更があれば確認のダイアログを出してから閉じ、
-閉じたら `true` で解決する Promise を返す。
+`mountEditor` は `{ close() }` を返す。`close()` は未保存の変更があれば確認のダイアログ（保存して閉じる・破棄して閉じる・
+編集を続ける）を出してから閉じ、閉じたら `true`、閉じなかったら（編集を続けた・保存できなかった）`false` で解決する Promise を返す。
+
+## 保存の使い方と文言
+
+`saveMode` で、編集画面の「保存」が何をするかを選ぶ。
+
+| `saveMode` | 「保存」 | 向いているとき |
+| --- | --- | --- |
+| `"save"`（既定） | Storage に保存する（サイトの保存の API など） | 本文だけを保存する。保存したら公開ページに出る |
+| `"apply"` | 本文を呼び出し元に返すだけ（反映）。保存は呼び出し元が後で行う | 本文と、ページの設定（URL・メタ情報など）を、管理画面の保存でまとめて送る（[保存先を呼び出し元のフォームにする](/guide/storage#保存先を呼び出し元のフォームにする)） |
+
+`"apply"` では、ボタン・知らせ・閉じるときの確認が「反映」の言い方になる。版がぶつかったとき（Storage の `save` が `{ ok: false }` を
+返したとき）も、「ほかの場所で更新された」とは言わない（呼び出し元のメモリでは、ほかの場所での更新は起きない）。
+それ以外（画像を先に置く・保存できなければ内容を残す・Ctrl+S）は同じ。
+
+保存まわりの文言は、`texts` で 1 つずつ差し替えられる。省いたものは `saveMode` の既定（`EDITOR_TEXTS`）のまま。
+
+```ts
+import { EDITOR_TEXTS, mountEditor } from "tajushin/editor";
+
+await mountEditor({
+  // …
+  saveMode: "apply",
+  texts: {
+    save: "本文を反映",
+    saved: "本文を反映しました。ページの「保存する」で保存してください",
+    saveFailed: (reason) => `本文を反映できませんでした（${reason}）`,
+  },
+});
+```
+
+| キー | `"save"` の既定 | `"apply"` の既定 |
+| --- | --- | --- |
+| `save` | 保存（ボタン） | 反映 |
+| `dirty` | 未保存の変更があります（ツールバーの印） | 反映していない変更があります |
+| `saved` | 保存しました | 反映しました（まだ保存していません） |
+| `saveFailed` | 保存できませんでした: 理由 | 反映できませんでした: 理由 |
+| `assetsFailed` | 画像を保存できませんでした: 理由 | （同じ） |
+| `conflict` | ほかの場所で更新されたため保存できませんでした。閉じて開き直してください。 | 反映できませんでした。閉じて開き直してください。 |
+| `busy` | 保存が終わってから閉じてください | 反映が終わってから閉じてください |
+| `closeTitle` | 保存していない変更があります（閉じるときの確認の見出し） | 反映していない変更があります |
+| `closeMessage` | 保存せずに閉じると、変更は失われます。 | 反映せずに閉じると、変更は失われます。 |
+| `saveAndClose` | 保存して閉じる | 反映して閉じる |
+| `discardAndClose` | 破棄して閉じる | （同じ） |
+| `keepEditing` | 編集を続ける | （同じ） |
+
+- 理由を差し込む文言（`saveFailed`・`assetsFailed`）は、理由（例外のメッセージ）を受けて文言を返す関数にする。ほかは空でない文字列。
+  形が違えば `mountEditor` が例外を投げる。知らないキーは、書き違いに気付けるようコンソールに知らせる。
+- 既定は `EDITOR_TEXTS.save`・`EDITOR_TEXTS.apply` で読める。
+- 差し替えられるのは保存まわりの文言だけ。パレット・インスペクタなど、ほかの場所の文言は変えられない。
 
 ## プレビューを切り替える
 
@@ -91,7 +142,7 @@ await mountEditor({
 | `name` | プレビューの名前。重ならないものにする |
 | `label` | 切り替えのボタンに出す名前 |
 | `url`・`origin` か `html`・`scripts`・`stylesheets` | 読み込むもの。`preview` と同じ（[4 つの方式](/preview/)） |
-| `width` | iframe の幅（px）。省くと枠の幅いっぱい。枠より広ければ、枠を横にスクロールする |
+| `width` | iframe の幅（px）。省くと枠の幅いっぱい。枠より広ければ、初めは枠の幅に収まるまで縮めて見せる（50% まで。[倍率](/guide/editor#倍率)） |
 | `context` | 表示条件を評価する文脈（`{ now: "2026-12-28T00:00+09:00" }`・`{ device: "sp" }` など。`resolve` に渡すものと同じ形）。描き方に `ctx.context` で渡る（[Renderer を書く](/guide/renderer)）。JSON の値に限る。省くと渡さない |
 | `bodyClass` | `<body>` に足す class（空白で区切って複数）。`html` で読み込むときだけ。プレビューの文書を作るときに足すので、サイトの CSS と JS は初めからその class で動く |
 | `rootClass` | 中身を描く場所（`data-tajushin-root` の要素か、`startPreviewAgent` の `container`）に足す class。Preview Agent が描く前に足す |
@@ -184,6 +235,7 @@ export async function startPreview(container?: HTMLElement): Promise<void> {
 | `parentOrigin` | Editor（管理画面）のオリジン。既定は同じオリジン |
 | `editors` | その場で編集する UI。後から `agent.addEditor()` で足してもよい |
 | `moveAnimation` | ↑↓ で並べ替えたときにブロックを滑らせて見せるか。`"auto"`（既定）は OS の「アニメーションを減らす」設定（`prefers-reduced-motion`）がオンなら動かさない。`"always"` は常に動かし、`"off"` は動かさない |
+| `onViewStart` | [見るだけのプレビュー](#見るだけのプレビュー)（`mountPreview`）として描き始める前に 1 度呼ぶ（引数は描く場所）。公開ページと同じ動き（`enableBlocks`）を付けるのに使う。片付ける関数を返せば、`destroy()` で呼ぶ。例外を投げても描画は続ける。Editor に開かれたときは呼ばない |
 | `csp` | プレビューの文書に入れる Content-Security-Policy（`"script-src 'self'; object-src 'none'; base-uri 'none'"` など）。最初に描く前に `<head>` に meta で入れる。描いた HTML の `on*` 属性などを止める、[無害化](/guide/definition#capabilities)から漏れたものへの備え。入れた後はページのほかのスクリプト（インラインのものなど）にも効き、外せない。`frame-ancestors` など meta では効かない指示は、ページの応答のヘッダーで送る |
 
 `createRichTextEditors()` は、`html-block`・`html-inline`・`html-list`・`html-dl`・装飾の無い文字（`string` の `inline: true`）の
@@ -192,3 +244,58 @@ export async function startPreview(container?: HTMLElement): Promise<void> {
 
 `startPreviewAgent` は iframe の外で呼ぶと例外を投げる。どのページ（テンプレート）からこの関数を呼ぶかは、
 プレビューの方式ごとに違う。次は [プレビューの 4 つの方式](/preview/) を読む。
+
+## 見るだけのプレビュー
+
+管理画面に、Editor を開かずにプレビューだけを出す（本文とメタ情報を一緒に直す画面で、本文の見え方を常に見せるなど）。
+`mountPreview` は、Editor のプレビューと同じページを iframe に読み込み、渡した内容を**公開したときの見え方**で描く。
+サイトの CSS・入れ物・[無害化](/guide/definition#capabilities)は、Editor のプレビューと同じになる。
+
+```ts
+import { mountPreview } from "tajushin/editor";
+
+const preview = mountPreview({
+  container: document.querySelector<HTMLElement>("#body-preview")!, // 大きさ（高さ）はサイトの CSS で決める
+  registry,
+  previews: [
+    { name: "pc", label: "PC", url: "/preview?target=PC", width: 1120, context: { device: "pc" } },
+    { name: "sp", label: "SP", url: "/preview?target=SP", width: 375, context: { device: "sp" } },
+  ],
+});
+preview.show(body); // 描く（本文が変わるたびに呼ぶ）
+document.querySelector("#show-sp")!.addEventListener("click", () => preview.select("sp"));
+```
+
+| オプション | 内容 |
+| --- | --- |
+| `container` | 置く場所。中に Shadow DOM を作り、iframe をこの要素の大きさに合わせる |
+| `registry` | Definition を登録した Registry |
+| `preview`・`previews` | `mountEditor` と同じ形（同じ設定を渡せる）。どちらか一方を渡す |
+| `template` | `mountEditor` と同じ |
+| `zoom` | 倍率。`"fit"`（既定）は、`width` のあるプレビューが枠より広ければ、枠の幅に収まるまで縮める（50% まで）。数（`0.75` など）ならその倍率 |
+| `onError` | 読み込めない・版が違う・描けないときに呼ぶ。省くとコンソールに出す |
+
+| 返すものの関数 | 内容 |
+| --- | --- |
+| `show(snapshot)` | 描く。何度呼んでもよく、呼ぶたびに最後に渡したものを描き直す。読み込み中なら、読み込めたときに描く。読み込みに失敗していたら、読み込み直す |
+| `select(name)` | 見せるプレビューを切り替える（`previews` の `name`）。2 度目からは読み込み直さない（読み込みに失敗していたら、読み込み直す） |
+| `setZoom(zoom)` | 見せているプレビューの倍率を変える |
+| `destroy()` | 片付ける |
+
+- 表示条件は、見せているプレビューの `context` で評価する。`context` に `now` が無ければ、`show` を呼んだときの日時を使う。
+  評価できない条件のブロック（`context` に `device` が無いなど）は出さない。期間の始まり・終わりを過ぎても描き直さないので、
+  要るなら `show` を呼び直す。
+- 切り替え・倍率のボタンは出さない。管理画面のボタンから `select`・`setZoom` を呼ぶ。切り替えるたびに `mountPreview` を
+  呼び直さない（隠したプレビューの iframe は残る）。PC と SP を並べて同時に見せるなら、`mountPreview` を 2 つ置く。
+- プレビューのページは Editor のものと同じでよい。Preview Agent は、Editor から開かれたか `mountPreview` から開かれたかを、
+  受け取るメッセージで見分ける。開閉・タブを動かすには、`startPreviewAgent` の `onViewStart` で `enableBlocks` を呼ぶ。
+
+  ```ts
+  import { enableBlocks } from "tajushin/blocks/client";
+
+  startPreviewAgent({ renderer, onViewStart: (root) => enableBlocks(root) });
+  ```
+
+- クリックはサイトのまま動く（タブ・開閉）。リンクの遷移とフォームの送信だけ止める。枠・名札・選択は出さない。
+- `renderPublished` の結果を自分で iframe や要素に入れると、無害化が効かない（任意の HTML を出す型のブロックが、そのまま動く）。
+  管理画面でプレビューを出すときは、`mountPreview` を使う。

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getContext, setContext, type Component } from "svelte";
   import { blockAttributes } from "../blocks/html";
-  import { editablePropAttrs, markerEnd, markerStart, nodeFrameAttrs, parseHtmlPart, viewState, type FrameworkNode } from "../renderer/index";
+  import { editablePropAttrs, markerEnd, markerStart, nodeFrameAttrs, parseHtmlPart, viewState, wantsMarkers, type FrameworkNode } from "../renderer/index";
   import Html from "./Html.svelte";
   import { htmlItems } from "./html-items";
   import Self from "./Node.svelte";
@@ -63,7 +63,7 @@
 
 {#if Block}
   <!-- マーカーと部品の間に空白を入れないよう、1 行に書く -->
-  {#if ctx.mode === "edit"}{@html markerStart(entry.node.key)}{/if}<Block {...entry.props} {slots} />{#if ctx.mode === "edit"}{@html markerEnd(entry.node.key)}{/if}
+  {#if wantsMarkers(ctx)}{@html markerStart(entry.node.key)}{/if}<Block {...entry.props} {slots} />{#if wantsMarkers(ctx)}{@html markerEnd(entry.node.key)}{/if}
 {:else if items}
   <Html {items} />
 {:else if part}
