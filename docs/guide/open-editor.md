@@ -5,7 +5,8 @@
 ## Editor を開く
 
 管理画面の「編集」のボタンなどから `mountEditor` を呼ぶ。Editor は渡した要素の中に Shadow DOM を作り、
-ページ全体を覆って開く（画面の構成は[編集画面](/guide/editor)）。Editor は大きいので、開くときに動的 import するとよい。
+ページ全体を覆って開く（画面の構成は[編集画面](/guide/editor)。管理画面の枠の中に置くなら[管理画面の枠の中で編集する](#管理画面の枠の中で編集する)）。
+Editor は大きいので、開くときに動的 import するとよい。
 
 **編集画面は、HTTPS か `localhost` のページで開く。** HTTP のページ（secure context ではないページ）では、`mountEditor` は開かずに例外を投げる
 （「tajushin の編集画面は、HTTPS か localhost のページでだけ開けます」）。編集画面はパスワードや編集の内容を送る場所なので、HTTPS を前提にしている
@@ -45,6 +46,7 @@ async function openEditor(): Promise<void> {
 | `devices` | インスペクタの[表示条件](/guide/conditions#編集画面)で選べる端末（`{ value, label }` の配列）。既定は PC（`pc`）とスマートフォン（`sp`）。`[]` で端末の欄を出さない |
 | `saveMode` | 「保存」が何をするか。`"save"`（既定）は Storage に保存する。`"apply"` は本文を呼び出し元に返すだけ（反映）で、保存は呼び出し元が後で行う（[保存の使い方と文言](#保存の使い方と文言)） |
 | `texts` | 保存まわりの文言の差し替え（[保存の使い方と文言](#保存の使い方と文言)） |
+| `placement` | 置き方。`"dialog"`（既定）はページ全体を覆う。`"inline"` は `container` の中に置く（[枠の中に置く](#枠の中に置く)） |
 | `onClose` | 閉じたときに呼ぶ。`saved` は 1 度でも保存（`"apply"` では反映）したか |
 
 TypeScript で、`mountEditor` の設定の一部を受け取って包む関数を書くときは、`MountEditorOptions` を `Omit` などで崩さずに、
@@ -59,8 +61,15 @@ function openEditor(options: Omit<MountEditorBaseOptions, "container"> & MountEd
 }
 ```
 
-`mountEditor` は `{ close() }` を返す。`close()` は未保存の変更があれば確認のダイアログ（保存して閉じる・破棄して閉じる・
-編集を続ける）を出してから閉じ、閉じたら `true`、閉じなかったら（編集を続けた・保存できなかった）`false` で解決する Promise を返す。
+`mountEditor` は、開いた Editor を操作するもの（`EditorHandle`）を返す。
+
+| 返すもの | 内容 |
+| --- | --- |
+| `close()` | 閉じる。未保存の変更があれば確認のダイアログ（保存して閉じる・破棄して閉じる・編集を続ける）を出してから閉じる。閉じたら `true`、閉じなかったら（編集を続けた・保存できなかった）`false` で解決する |
+| `save()` | 保存する（`"apply"` では反映する）。ツールバーの「保存」と同じ。できたら `true`、できなければ `false` で解決する（理由はツールバーに出る）。変更が無ければ保存せずに `true`。保存している途中なら、終わるのを待ってから確かめ直す。閉じた後は何もせずに `true` |
+| `dirty` | 保存（`"apply"` では反映）していない変更があるか。閉じた後は `false` |
+
+`save()`・`dirty` は、管理画面の保存と組み合わせるときに使う（[管理画面の保存と組み合わせる](#管理画面の保存と組み合わせる)）。
 
 ## 保存の使い方と文言
 
@@ -285,7 +294,8 @@ document.querySelector("#show-sp")!.addEventListener("click", () => preview.sele
 | `show(snapshot)` | 描く。何度呼んでもよく、呼ぶたびに最後に渡したものを描き直す。読み込み中なら、読み込めたときに描く。読み込みに失敗していたら、読み込み直す |
 | `select(name)` | 見せるプレビューを切り替える（`previews` の `name`）。2 度目からは読み込み直さない（読み込みに失敗していたら、読み込み直す） |
 | `setZoom(zoom)` | 見せているプレビューの倍率を変える |
-| `destroy()` | 片付ける |
+| `edit(options)` | 同じ枠で Editor を開く（[管理画面の枠の中で編集する](#管理画面の枠の中で編集する)）。`EditorHandle` で解決する |
+| `destroy()` | 片付ける。`edit()` で開いた Editor も、確認なしに片付ける（`onClose` は呼ばない） |
 
 - 表示条件は、見せているプレビューの `context` で評価する。`context` に `now` が無ければ、`show` を呼んだときの日時を使う。
   評価できない条件のブロック（`context` に `device` が無いなど）は出さない。期間の始まり・終わりを過ぎても描き直さないので、
@@ -304,3 +314,91 @@ document.querySelector("#show-sp")!.addEventListener("click", () => preview.sele
 - クリックはサイトのまま動く（タブ・開閉）。リンクの遷移とフォームの送信だけ止める。枠・名札・選択は出さない。
 - `renderPublished` の結果を自分で iframe や要素に入れると、無害化が効かない（任意の HTML を出す型のブロックが、そのまま動く）。
   管理画面でプレビューを出すときは、`mountPreview` を使う。
+
+## 管理画面の枠の中で編集する
+
+本文とページの設定（URL・メタ情報など）を 1 つの画面で直す管理画面では、Editor をページ全体に覆わせず、管理画面の枠の中で開ける。
+[見るだけのプレビュー](#見るだけのプレビュー)を出している枠なら、その `edit()` を呼ぶ。枠には初めは本文の見え方が出ていて、
+「編集」で同じ枠が Editor になり、閉じると見え方に戻る。
+
+```ts
+import { alertDialog, mountPreview, type EditorHandle } from "tajushin/editor";
+import { createMemoryStorageAdapter } from "tajushin/storage";
+
+const preview = mountPreview({ container: bodyFrame, registry, previews }); // 大きさ（高さ）はサイトの CSS で決める
+preview.show(form.body);
+
+// 本文は管理画面の「保存する」でまとめて送るので、Editor では反映にする（保存先を呼び出し元のフォームにする）
+const storage = createMemoryStorageAdapter({ initial: form.body, onSave: (snapshot) => { form.body = snapshot; } });
+let editor: EditorHandle | null = null;
+
+editButton.addEventListener("click", async () => {
+  editButton.disabled = true;
+  try {
+    editor = await preview.edit({
+      storage,
+      rootId: "body",
+      saveMode: "apply",
+      onClose: () => {
+        editor = null;
+        editButton.disabled = false;
+      },
+    });
+  } catch (err) {
+    editButton.disabled = false;
+    await alertDialog({ title: "編集画面を開けませんでした", message: String(err), error: true });
+  }
+});
+```
+
+`edit()` の設定は、`mountEditor` の設定から、`mountPreview` に渡したもの（`container`・`registry`・`template`・`preview` か `previews`）と
+`placement` を除いたもの（型は `PreviewEditOptions`）。
+
+- 見せているプレビュー（`select` で選んだもの）を、その倍率で開く。Editor の中で切り替えたり倍率を変えたりしても、
+  見るだけのプレビューには戻さない（管理画面の切り替えのボタンとずれない）。
+- Editor は自分のプレビューを読み込み、描けるまでは見るだけのプレビューを見せておく。描けたら入れ替え、Editor にフォーカスを移す
+  （それまでに管理画面のほかの欄へフォーカスを移していたら、そのままにする）。描けなかったとき・プレビューの版が違うとき・
+  描けないまま 5 秒たったときも入れ替える（理由は Editor のツールバーに出る）。
+- `edit()` は、Editor を開けたら（`storage` から本文を読めたら）解決する。描けるのは待たない。読めなければ、入れ替えずに reject する。
+- 閉じたら見るだけのプレビューに戻してから `onClose` を呼ぶ。1 度でも反映（保存）していれば、`storage` から読み直して描く。
+  `show` を呼び直さなくてよい（`onClose` の中で `show` を呼べば、そちらを描く）。
+- 開いている間の `show`・`select`・`setZoom` は、隠れている見るだけのプレビューに効く（閉じたときに見える）。
+- 開いている間にもう 1 度 `edit()` を呼ぶと reject する。
+- 見るだけのプレビューは HTTP のページでも出せるが、`edit()` は `mountEditor` と同じく HTTPS か `localhost` のページでだけ開く。
+
+`placement` と `edit()` は experimental（[互換性](/guide/compatibility#experimental)）。
+
+### 管理画面の保存と組み合わせる
+
+管理画面の「保存する」は、Editor を開いていれば、先に `editor.save()` を待つ。反映していない本文があれば反映し、
+`form.body` に入ってから送れる。`false` なら送らない（反映できなかった理由は、Editor のツールバーに出ている）。
+
+```ts
+saveButton.addEventListener("click", async () => {
+  if (editor && !(await editor.save())) return;
+  await submit(form); // 本文とページの設定を、1 回の API 呼び出しで送る
+});
+```
+
+- 「保存する」で Editor を閉じるかは、管理画面が決める（閉じるなら `editor.close()`）。
+- 本文は、Editor の「反映」か `save()` でだけ管理画面に返る（変更のたびには返さない）。管理画面で未保存の印を出すなら、
+  `storage` の `onSave` と `editor.dirty` を見る。
+
+### 枠の中に置く
+
+見るだけのプレビューを使わずに、Editor だけを枠に置くなら、`mountEditor` に `placement: "inline"` を渡す。
+`container` の中に置き、大きさ（高さ）はサイトの CSS で決める。
+
+| | `"dialog"`（既定） | `"inline"` |
+| --- | --- | --- |
+| 置く場所 | ページ全体を覆う | `container` の中 |
+| 後ろのページ | 操作もスクロールもできない。Tab も Editor の中だけを回る | 操作もスクロールもできる。Tab で Editor の外へ出られる |
+| Ctrl+Z・Ctrl+Y・Ctrl+S | ページのどこで押しても Editor が受ける（入力欄の中を除く） | Editor の中にフォーカスがあるときだけ受ける |
+| Esc | ドロワーを閉じる。開いていなければ Editor を閉じる | ドロワーを閉じるだけ。Editor は「閉じる」と `close()` でだけ閉じる |
+| 読み上げ | ダイアログ | 領域（`role="region"`） |
+
+- パレット・インスペクタをドロワーにする幅と、倍率の操作を出さない幅は、画面ではなく Editor の幅で決める（[狭い画面](/guide/editor#狭い画面)）。
+  枠が狭ければ、広い画面でもドロワーになる。
+- 閉じたら、`onClose` を呼んだ後に、開く前にフォーカスのあった要素へフォーカスを戻す。開いている間「編集」のボタンを無効にしておき、
+  `onClose` で戻してよい。`onClose` がほかへフォーカスを移していれば、そのままにする。
+- 1 つのページで Editor を 2 つ同時に開かない。

@@ -4,7 +4,7 @@
   all: initial;
 }
 
-/* 編集画面（showModal() で開く dialog）。最前面（top layer）で画面全体を覆う */
+/* 編集画面。"dialog" では showModal() で開く dialog で、最前面（top layer）で画面全体を覆う（"inline" は下の規則） */
 .screen {
   position: fixed;
   inset: 0;
@@ -19,9 +19,31 @@
   font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
   color: #1f2328;
   background: #eef0f3;
+  /* 狭いときのドロワーは、画面ではなく Editor の幅で決める（下の @container。CORE_DESIGN.md 13.3.2） */
+  container: tajushin-editor / inline-size;
 }
 
-/* 開いたときに dialog 自身にフォーカスを置く（読み上げで編集画面に入ったことが分かる）。枠は出さない */
+/*
+ * 管理画面の枠の中に置くとき（placement: "inline"。CORE_DESIGN.md 13.3）。置いた要素（container）の大きさいっぱいに出し、
+ * 高さはサイトの CSS で決める（container に高さが無いと、ツールバーだけになる）
+ */
+:host([data-placement="inline"]) {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* inset: 0 は、相対の配置ではずらさないことになる */
+:host([data-placement="inline"]) .screen {
+  position: relative;
+}
+
+/* 隠して開いた編集画面（mountPreview の edit()）。プレビューが描けるまで見せない（index.ts の showHidden） */
+.screen[data-hidden] {
+  visibility: hidden;
+}
+
+/* 開いたときに編集画面の要素自身にフォーカスを置く（読み上げで編集画面に入ったことが分かる）。枠は出さない */
 .screen:focus {
   outline: none;
 }
@@ -184,7 +206,7 @@ h2 {
   overflow: auto;
 }
 
-/* 狭い画面のドロワー（下の @media）。開け閉めのボタン・幕・ツールバーのアイコンは、そのときだけ出す */
+/* 狭いときのドロワー（下の @container）。開け閉めのボタン・幕・ツールバーのアイコンは、そのときだけ出す */
 .drawer-toggle,
 .scrim,
 .toolbar-icon {
@@ -593,10 +615,11 @@ input[type="range"]:focus {
 }
 
 /*
- * 狭い画面。プレビューの幅を優先し、パレット（960px 以下）とインスペクタ（640px 以下）を、
- * ツールバーのボタンで開くドロワーにする（プレビューの上に重ね、幕を押すか Esc で閉じる）
+ * Editor が狭いとき。プレビューの幅を優先し、パレット（960px 以下）とインスペクタ（640px 以下）を、
+ * ツールバーのボタンで開くドロワーにする（プレビューの上に重ね、幕を押すか Esc で閉じる）。
+ * 境目は Editor の幅（.screen のコンテナ）で決める。境目の px は index.ts の editorWidthStep と同じにする
  */
-@media (max-width: 960px) {
+@container tajushin-editor (max-width: 960px) {
   .app {
     grid-template-columns: minmax(0, 1fr) 300px;
   }
@@ -634,7 +657,7 @@ input[type="range"]:focus {
     visibility: hidden;
   }
 
-  /* インスペクタは 640px 以下でだけドロワーになる（下の @media）。開いたときの見た目はパレットと同じ */
+  /* インスペクタは 640px 以下でだけドロワーになる（下の @container）。開いたときの見た目はパレットと同じ */
   .app[data-drawer="palette"] .palette,
   .app[data-drawer="inspector"] .inspector {
     transform: none;
@@ -650,7 +673,7 @@ input[type="range"]:focus {
   }
 }
 
-@media (max-width: 640px) {
+@container tajushin-editor (max-width: 640px) {
   .app {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -38,6 +38,7 @@
 | 保存のしかた | 本文だけを保存して公開ページに出すなら、保存（既定）。本文とページの設定（URL・メタ情報など）を管理画面の保存でまとめて送るなら、反映（`saveMode: "apply"` と `createMemoryStorageAdapter`） | `docs/guide/open-editor.md` の「保存の使い方と文言」・`docs/guide/storage.md` の「保存先を呼び出し元のフォームにする」 |
 | プレビューに読み込むもの | 迷ったら、サイトのページそのもの（同じページに `?tajushin=preview` を付けたもの） | `docs/preview/index.md` |
 | 管理画面にプレビューを常に出すか | Editor を開く前から本文の見え方を見せるなら、見るだけのプレビュー（`mountPreview`）。Editor と同じプレビューのページを使う | `docs/guide/open-editor.md` の「見るだけのプレビュー」 |
+| Editor をどこに開くか | 既定はページ全体を覆う。本文とページの設定を 1 つの画面で直す管理画面で、その画面の枠の中で編集するなら、見るだけのプレビューの `edit()`（experimental） | `docs/guide/open-editor.md` の「管理画面の枠の中で編集する」 |
 | 編集できる人 | サイトのログインと役割。保存の API で検査する | `docs/guide/definition.md` の「任意の HTML を出すブロック（capabilities）」 |
 | 期間・端末での出し分け | 使うなら、公開ページで描く場所によって評価の仕方が変わる | `docs/guide/conditions.md` |
 
@@ -182,6 +183,9 @@
   `renderPublished` の結果を自分で iframe や要素に入れると、プレビューの無害化が効かず、`capabilities` に `raw-html`・`script` のある型の
   ブロックがそのまま動く。開閉・タブを動かすには、プレビューのページの `startPreviewAgent` に `onViewStart` を渡して `enableBlocks` を呼ぶ。
   PC・SP の切り替えは `select` で行い、`mountPreview` を呼び直さない。
+- **管理画面の枠の中で編集するなら、見るだけのプレビューの `edit()` で開き、管理画面の「保存する」では、Editor を開いていれば先に
+  `editor.save()` を待つ**（`docs/guide/open-editor.md` の「管理画面の保存と組み合わせる」）。`false` なら送らない。
+  待たずに送ると、反映していない本文が抜ける。
 - **サイトの側の確認・お知らせには `confirmDialog()`・`alertDialog()`（`tajushin/editor`）を使える**（画面を離れる前の確認など）。
   `<dialog>` で出すので、`window.confirm()` が使えない環境（sandbox の iframe など。常に `false` を返す）でも動く
   （`docs/guide/open-editor.md` の「確認・お知らせのダイアログ」）。

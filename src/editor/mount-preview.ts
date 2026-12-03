@@ -3,7 +3,7 @@ import { PROTOCOL, type FromPreview } from "../preview/protocol";
 import { resolvePublished, withoutPendingConditions } from "../renderer/index";
 import { createPreviewFrames, inertTypesOf, newPreviewFrame, previewName, type PreviewFrame } from "./frames";
 import framesCss from "./frames.css?inline";
-import type { MountEditorPreviews } from "./index";
+import type { EditorHandle, MountEditorBaseOptions, MountEditorOptions, MountEditorPreviews } from "./index";
 import { checkZoom, previewEntries, type PreviewZoom } from "./previews";
 import { inheritedFromPage } from "./template";
 
@@ -36,7 +36,49 @@ export interface PreviewHandle {
   select(name: string): void;
   /** 見せているプレビューの倍率を変える */
   setZoom(zoom: PreviewZoom): void;
+  /**
+   * 同じ枠で Editor を開く（placement: "inline"。CORE_DESIGN.md 13.3.3）。registry・template・preview / previews は mountPreview に
+   * 渡したものを使い、見せているプレビューと倍率を引き継ぐ。Editor のプレビューが描けるまでは、このプレビューを見せておく。
+   * 閉じたら見るだけに戻し、1 度でも保存（反映）していれば、保存先から読み直して描く。
+   * Editor を開けたら（Root を読めたら）解決する。開いている間にもう 1 度呼ぶと reject する
+   */
+  edit(options: PreviewEditOptions): Promise<EditorHandle>;
+  /** 片付ける。edit() で開いた Editor も、確認なしに片付ける（onClose は呼ばない） */
   destroy(): void;
+}
+
+/** edit の設定。mountEditor の設定から、mountPreview が持つもの（container・registry・template・preview / previews）と placement を除いたもの */
+export type PreviewEditOptions = Omit<MountEditorBaseOptions, "container" | "registry" | "template" | "placement">;
+
+/** Editor を開く（index.ts の openEditor）。index.ts の mountPreview が渡す */
+type OpenEditor = (options: MountEditorOptions, internals: EditorInternals) => Promise<OpenedEditor>;
+
+// 以下の 2 つは、index.ts の openEditor と edit() の間だけで使う（tajushin/editor からは出さない）
+
+/** edit() が Editor を開くときだけ使う設定（CORE_DESIGN.md 13.3.3）。mountEditor では渡せない（13.3.5） */
+export interface EditorInternals {
+  /** 初めに見せるプレビュー（previews の name。preview（1 つだけ）なら undefined）と、その倍率。省くと先頭を、幅に合わせて見せる */
+  initial?: { preview: string | undefined; zoom: PreviewZoom };
+  /**
+   * 渡すと、Editor を隠して開く。見せているプレビューが初めて描けたら（版が違うと分かったとき、描けないまま 5 秒たったときも）
+   * Editor を見せてフォーカスを移し、これを呼ぶ
+   */
+  onShown?: () => void;
+}
+
+/** 開いた Editor と、edit() が使う操作 */
+export interface OpenedEditor {
+  handle: EditorHandle;
+  /** 確認なしに片付ける（onClose は呼ばない）。閉じた後に呼んでも何もしない */
+  destroy(): void;
+}
+
+/** edit() で開いている Editor */
+interface Editing {
+  /** Editor を置いた要素（見るだけのプレビューの上に重ねる） */
+  box: HTMLElement;
+  /** 開けるまでは null */
+  opened: OpenedEditor | null;
 }
 
 /** 見るだけのプレビュー 1 つ */
@@ -45,7 +87,8 @@ interface ViewFrame extends PreviewFrame {
   shown: RootSnapshot | null;
 }
 
-export function mountPreview(options: MountPreviewOptions): PreviewHandle {
+/** 見るだけのプレビューを置く。公開するのは index.ts の mountPreview（Editor を開く関数を渡す） */
+export function mountPreviewWith(options: MountPreviewOptions, open: OpenEditor): PreviewHandle {
   const { registry } = options;
   const zoom = options.zoom ?? "fit";
   checkZoom(zoom);
@@ -69,6 +112,13 @@ export function mountPreview(options: MountPreviewOptions): PreviewHandle {
   let snapshot: RootSnapshot | null = null;
   let destroyed = false;
   let showFrame = 0;
+  /** edit() で開いている Editor。開いている途中（Root を読んでいる間）も入れる */
+  let editing: Editing | null = null;
+  /**
+   * 描く内容を変えた回数（show と、Editor を閉じた後の読み直し）。読み直した内容で、その後に渡された内容や、後から読み直した
+   * 内容を上書きしないため
+   */
+  let shows = 0;
 
   const report = (err: unknown): void => {
     const error = err instanceof Error ? err : new Error(String(err));
@@ -136,13 +186,88 @@ export function mountPreview(options: MountPreviewOptions): PreviewHandle {
 
   activate(frames[0]!);
 
+  async function edit(editOptions: PreviewEditOptions): Promise<EditorHandle> {
+    if (destroyed) throw new Error("片付けたプレビューでは、編集画面を開けません");
+    if (editing) throw new Error("編集画面はもう開いています");
+    const box = document.createElement("div");
+    box.className = "editor";
+    // Editor が描けるまで（自分を隠している間）は、重ねた要素が見るだけのプレビューへのクリック・スクロールを遮らないようにする
+    box.inert = true;
+    shadow.append(box);
+    const current: Editing = { box, opened: null };
+    editing = current;
+    const previewOptions: MountEditorPreviews = options.previews ? { previews: options.previews } : { preview: options.preview! };
+    try {
+      current.opened = await open(
+        {
+          ...editOptions,
+          ...previewOptions,
+          container: box,
+          registry,
+          template: options.template,
+          placement: "inline",
+          onClose: (result) => {
+            finishEditing(current);
+            // 読み直しは onClose より先に始める（onClose の中で show が呼ばれたら、そちらを描く）
+            if (result.saved) reload(editOptions);
+            editOptions.onClose?.(result);
+          },
+        },
+        {
+          initial: { preview: previews.active.entry.name, zoom: previews.active.zoom },
+          // Editor は描けるまで自分を隠しておく。見せたら、見るだけのプレビューを隠す（iframe は残す）
+          onShown: () => {
+            if (editing !== current) return;
+            box.inert = false;
+            stage.toggleAttribute("data-editing", true);
+          },
+        },
+      );
+    } catch (err) {
+      finishEditing(current);
+      throw err;
+    }
+    if (editing !== current) {
+      // 開いている間に destroy() された
+      current.opened.destroy();
+      throw new Error("プレビューを片付けたため、編集画面を開きませんでした");
+    }
+    return current.opened.handle;
+  }
+
+  /** edit() で開いた Editor の置き場を外し、見るだけのプレビューを見せる（Editor そのものは片付けてあるか、呼んだ側が片付ける） */
+  function finishEditing(target: Editing): void {
+    target.box.remove();
+    if (editing !== target) return;
+    editing = null;
+    stage.removeAttribute("data-editing");
+  }
+
+  /** Editor で保存（反映）した内容を、保存先から読み直して描く。その間に show が呼ばれたら、そちらを描く */
+  function reload({ storage, rootId }: PreviewEditOptions): void {
+    const ticket = ++shows;
+    storage
+      .load(rootId)
+      .then((loaded) => {
+        if (destroyed || shows !== ticket) return;
+        if (!loaded) throw new Error(`Root が見つかりません: ${rootId}`);
+        showSnapshot(loaded);
+      })
+      .catch(report);
+  }
+
+  function showSnapshot(next: RootSnapshot): void {
+    snapshot = next;
+    // 呼ばれたら描き直す（同じオブジェクトの中身を書き換えて渡されることもある）。隠しているプレビューも、見せるときに描き直す
+    for (const frame of frames) frame.shown = null;
+    ensureLoaded(previews.active);
+    scheduleShow();
+  }
+
   return {
     show(next) {
-      snapshot = next;
-      // 呼ばれたら描き直す（同じオブジェクトの中身を書き換えて渡されることもある）。隠しているプレビューも、見せるときに描き直す
-      for (const frame of frames) frame.shown = null;
-      ensureLoaded(previews.active);
-      scheduleShow();
+      shows++;
+      showSnapshot(next);
     },
     select(name) {
       const frame = frames.find((f) => f.entry.name === name);
@@ -155,10 +280,16 @@ export function mountPreview(options: MountPreviewOptions): PreviewHandle {
       checkZoom(next);
       previews.setZoom(previews.active, next);
     },
+    edit,
     destroy() {
       if (destroyed) return;
       destroyed = true;
       cancelAnimationFrame(showFrame);
+      if (editing) {
+        const target = editing;
+        finishEditing(target);
+        target.opened?.destroy(); // 開いている途中なら、開けたところで edit() が片付ける
+      }
       previews.destroy();
       host.remove();
     },
@@ -167,7 +298,10 @@ export function mountPreview(options: MountPreviewOptions): PreviewHandle {
 
 /** 置いた要素の大きさいっぱいに、プレビューの枠を出す。枠より広いプレビューは横にスクロールする */
 const PREVIEW_CSS = `
-  :host { all: initial; display: block; width: 100%; height: 100%; }
+  :host { all: initial; display: block; position: relative; width: 100%; height: 100%; }
   * { box-sizing: border-box; }
   .stage { height: 100%; overflow: auto; }
+  /* edit() で開いた Editor は、見るだけのプレビューの上に重ねる（描けるまでは Editor が自分を隠す）。見せたら見るだけのプレビューを隠す（iframe は残す） */
+  .editor { position: absolute; inset: 0; }
+  .stage[data-editing] { visibility: hidden; }
 `;

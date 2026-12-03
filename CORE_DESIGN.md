@@ -15,6 +15,7 @@
 | React の対象版 | 19.3 以上。編集時の DOM 範囲の取得に Fragment ref を使う（9.3.1） |
 | 表示条件（端末・期間） | props ではなく Node の `when` に持つ。Resolve で評価し、評価できないものは公開ページで評価する。編集画面では Resolve で評価せず、プレビューの文脈に出ないブロックを畳む（10.6.4）。秘匿には使わない（7 章） |
 | プレビューの切り替え | 編集画面はプレビューを複数持てる（`previews`）。プレビューは端末ではなく、表示条件を評価する文脈（季節やイベントの期間の日時・端末など）を持つ。切り替えても Session は同じ。今のプレビューに出ないブロックは、隠さずに畳む（10.6） |
+| 編集画面の置き方 | 画面全体を覆う（既定）か、管理画面の枠の中に置く（`placement: "inline"`）。見るだけのプレビューから同じ枠で開ける。見るだけの iframe は編集に切り替えず、Editor が自分の iframe を読み込み、描けたら入れ替える（13.3） |
 | リッチテキストの形式 | 値の形（要素・属性・style）を形式ごとに宣言で書き、Renderer の許可リストとその場の編集の両方をそこから作る。見た目の装飾は名前（class）で持ち、見た目はサイト・ページの CSS で決める。Core にとっては不透明な値のまま（13.1） |
 | 互換性 | 1.0 より前は minor を上げた版でだけ壊す。保存した内容は、壊す版でもずっと読める。書き出した HTML は、同じ系列（0.1.x）の中で後の版の CSS・client で表示できる。編集画面とプレビューは同じ版どうしでだけ動く。React・Svelte の Adapter は experimental。詳しくは `docs/guide/compatibility.md`、確かめるテストは `src/contract/` |
 
@@ -999,7 +1000,7 @@ defineType({
 - **「幅に合わせる」** は、`width` のあるプレビューが枠より広ければ、枠の幅に収まるまで縮める（大きくはしない。50% より小さくもしない）。
   枠の大きさが変わる（画面の大きさ・ドロワーの開け閉め）たびに求め直す。初めはこれで開く。`width` の無いプレビューでは常に等倍。
 - 倍率はプレビューごとに持つ（PC と SP で幅が違うので、合う倍率も違う）。保存しない。
-- 640px 以下の画面では、ツールバーに入らないので操作を出さない。広い画面で倍率を変えていても、狭くなったら幅に合わせ直す
+- Editor の幅が 640px 以下では（画面ではなく Editor の幅で見る。13.3.2）、ツールバーに入らないので操作を出さない。広いときに倍率を変えていても、狭くなったら幅に合わせ直す
   （戻す操作が無いまま、変えた倍率を残さない）。
 
 #### 10.7.1 掛け方
@@ -1214,6 +1215,7 @@ interface AssetDriver {
 - Part 編集 UI（リッチテキストなど）は、props の型（`richText(format)` など）ごとにプラグインとして登録する。
   リッチテキストの形式は宣言で書き、その場の編集と Renderer の許可リストの両方をそこから作る（13.1）。
 - 「保存」がその場で保存するか、本文を呼び出し元に返すだけか（反映）を `mountEditor` で選び、保存まわりの文言も差し替えられる（13.2）。
+- Editor は画面全体を覆うほか、管理画面の枠の中にも置ける。見るだけのプレビューから、同じ枠で Editor を開ける（13.3）。
 
 ### 13.1 リッチテキストの形式
 
@@ -1758,6 +1760,139 @@ function createMemoryStorageAdapter(options?: {
 1〜4 は実装した（利用者向けの説明は `docs/guide/open-editor.md` の「保存の使い方と文言」と、`docs/guide/storage.md` の
 「保存先を呼び出し元のフォームにする」）。選択のダイアログは、ボタンが 3 つ以上なら 1 行に並ぶよう広くする。
 
+### 13.3 埋め込みの Editor（管理画面の枠の中で編集する）
+
+今の編集画面は、`<dialog>` を `showModal()` で開いて画面全体を覆う。本文とメタ情報を一緒に直す画面（10.8 の見るだけのプレビューと、
+13.2 の反映を組み合わせる画面）では、見るだけのプレビューを置いた枠の中で、そのまま本文を編集したい。画面全体を覆うと、
+編集している間はメタ情報の欄が見えず、触れない。
+
+そこで、Editor を管理画面の枠の中に置く置き方（`placement: "inline"`）を `mountEditor` に足し、見るだけのプレビューから
+同じ枠で Editor を開く `edit()` を `PreviewHandle` に足す。既定（`"dialog"`）の振る舞いは変えない。
+
+- 見るだけのプレビューの iframe を、編集に切り替える案は採らない。Agent は最初のメッセージで役目を決め、途中で変えない（10.8.3）。
+  切り替えるには、`onViewStart`（`enableBlocks`）の片付けと、公開モードから編集モードへの描き直し、閉じたときの逆の手順が要る。
+  サイトのスクリプトが見るだけの中身に付けたものは、片付けきれる保証が無い。編集には Editor が自分の iframe を読み込み、
+  読み込むまでは見るだけのプレビューを見せておく（13.3.3）。編集している間は iframe が 2 つになり、サイトの JS も 2 回動く。
+- 編集している間も、背面（管理画面）は止めない。止めると、枠の中に置く意味が無い。
+
+#### 13.3.1 形
+
+```ts
+interface MountEditorBaseOptions {
+  // …
+  /** 置き方。"dialog"（既定）は画面全体を覆う（showModal）。"inline" は container の中に置き、大きさはサイトの CSS で決める */
+  placement?: "dialog" | "inline";
+}
+
+interface EditorHandle {
+  close(): Promise<boolean>;
+  /** 保存する（saveMode が "apply" なら反映する）。「保存」のボタンと同じ。できたら true、できなければ false（理由はツールバーに出る） */
+  save(): Promise<boolean>;
+  /** 保存（"apply" では反映）していない変更があるか */
+  readonly dirty: boolean;
+}
+
+interface PreviewHandle {
+  // …（10.8.1）
+  /**
+   * 同じ枠で Editor を開く（placement: "inline"）。registry・template・preview / previews は mountPreview に渡したものを使い、
+   * 見せているプレビューと倍率を引き継ぐ。閉じたら見るだけに戻す
+   */
+  edit(options: PreviewEditOptions): Promise<EditorHandle>;
+}
+
+/** edit の設定。mountEditor の設定から、mountPreview が持つもの（container・registry・template・preview / previews）と placement を除いたもの */
+type PreviewEditOptions = Omit<MountEditorBaseOptions, "container" | "registry" | "template" | "placement">;
+```
+
+- `save()`・`dirty` は、置き方によらず使える。管理画面の「保存する」は、Editor を開いていれば先に `await editor.save()` を呼び、
+  false なら送らない（13.3.4）。
+  - 変更が無ければ、保存せずに true で解決する。保存している途中なら、それが終わるのを待ち、変更が残っていればもう一度保存する。
+    閉じた後は、何もせずに true で解決する（`dirty` は false）。
+- `edit()` も、Editor と同じく HTTPS か localhost でだけ開く。見るだけのプレビューは HTTP でも出せるので、`edit()` で初めて断られることがある。
+
+#### 13.3.2 `"inline"` で変わる振る舞い
+
+| | `"dialog"`（既定） | `"inline"` |
+| --- | --- | --- |
+| 置く場所 | `showModal()` で最前面（top layer）に出し、画面全体を覆う | `container` の中。大きさ（高さ）はサイトの CSS で決める（`mountPreview` と同じ） |
+| 背面（管理画面） | 操作できない。Tab も Editor の中だけを回る | 操作できる。Tab で Editor の外へ出られる |
+| ページのスクロール | 止める | 止めない |
+| Ctrl+Z・Ctrl+Y・Ctrl+S | ページのどこで押しても Editor が受ける（入力欄の中を除く） | Editor の中にフォーカスがあるときだけ受ける。プレビューの中で押したもの（iframe から送られる）は今と同じ |
+| Esc | ドロワーを閉じる。開いていなければ Editor を閉じる（未保存なら確認する） | ドロワーを閉じるだけ。Editor は「閉じる」のボタンと `close()` でだけ閉じる |
+| フォーカス | 開いたら Editor へ、閉じたら（`onClose` を呼んだ後に）開く前の要素へ | 同じ。開いたときに、ページをスクロールさせない |
+| 読み上げ | dialog（`aria-label`） | 領域（`role="region"`・`aria-label`） |
+
+- Esc で閉じないのは、枠の中の UI が Esc 1 つで自分ごと閉じに行くのは思いがけないため（ドロワーを閉じる Esc と区別しにくい）。
+- Editor の画面の要素を `tabindex="-1"` にする。中のフォーカスできない所を押したときに、フォーカスが Editor の外（`body`）へ
+  抜けず、Ctrl+Z などを受け続けられる（dialog のときと同じ）。
+- 閉じたときにフォーカスを戻すのは、`onClose` を呼んだ後。開いている間「編集」のボタンを無効にしておき、`onClose` で戻す管理画面でも、
+  そのボタンに戻る（無効のボタンにはフォーカスが移らない）。`onClose` がほかへ移していたら、そのままにする。
+- 確認と選択のダイアログ（`dialog.ts`）は、置き方によらず `showModal()` で出す（答えるまで背面を止めるのは、どちらでも同じでよい）。
+- 保存していない変更があるままページを離れるときの確認（`beforeunload`）は、置き方によらず同じ。
+- 狭いときのドロワー（パレットは 960px 以下、インスペクタは 640px 以下で、プレビューの上に重ねて出す）と、倍率の操作を出さない
+  境目（640px 以下。10.7）は、画面の幅ではなく Editor の幅で決める（CSS のコンテナクエリと、Editor の大きさの監視）。
+  `"dialog"` では Editor の幅が画面の幅なので、今と変わらない。ツールバーは、どちらでも Editor の上に置く。
+
+#### 13.3.3 見るだけのプレビューから開く（`edit()`）
+
+- 見るだけのプレビューの中（`container` に作った Shadow DOM の中）に、`"inline"` の Editor を重ねて置く。Editor のプレビューが
+  描けるまで（最初の `rendered`）は Editor を隠し、見るだけのプレビューを見せておく。描けたら入れ替え、Editor にフォーカスを移す。
+  - 描けなかった（`error`）・版が違うときも入れ替える（理由は Editor のツールバーに出る）。描けないまま 5 秒たったときも
+    入れ替える（Preview Agent が起動しないページで、見るだけのプレビューのまま止まらないように）。
+  - 入れ替えるまでに、管理画面のほかの欄へフォーカスを移していたら、Editor にはフォーカスを移さない（打っている途中の入力を奪わない）。
+  - `edit()` は、Editor を開けたら（Root を読めたら）解決する。描けるのは待たない。
+  - Root を読めない（`storage.load` が失敗した・無い）ときは、入れ替えずに `edit()` が reject する（`mountEditor` と同じ）。
+- 見せているプレビュー（`previews` の `name`）と、その倍率を Editor の初めの状態にする。Editor の中で切り替えたり倍率を
+  変えたりしても、見るだけのプレビューには戻さない（管理画面の切り替えのボタンとずれないように）。
+- 見るだけのプレビューの iframe は、編集している間も隠して残す（閉じたらすぐ見せられる）。
+- 閉じたら Editor を外し、見るだけのプレビューを見せてから `onClose` を呼ぶ。1 度でも保存（反映）していれば、保存先から読み直して
+  描く（`storage.load`）。管理画面が `show` を呼び直さなくても、編集した内容が見える。読み直せなければ `onError` に知らせる。
+- 編集している間の `show`・`select`・`setZoom` は、見るだけのプレビューに効く（閉じたときに見える）。
+  `edit()` を重ねて呼ぶと例外を投げる。`destroy()` は、Editor も確認なしに片付ける（`onClose` は呼ばない）。
+
+#### 13.3.4 管理画面の保存と組み合わせる
+
+13.2 の反映（`saveMode: "apply"`・`createMemoryStorageAdapter`）と組み合わせる。
+
+```ts
+const storage = createMemoryStorageAdapter({ initial: body, onSave: (snapshot) => { form.body = snapshot; } });
+let editor: EditorHandle | null = null;
+editButton.addEventListener("click", async () => {
+  editor = await preview.edit({ storage, rootId, saveMode: "apply", onClose: () => { editor = null; } });
+});
+saveButton.addEventListener("click", async () => {
+  if (editor && !(await editor.save())) return; // 反映できなければ送らない（理由は Editor のツールバーに出ている）
+  await submit(form);
+});
+```
+
+- 変更のたびに自動で反映する案は採らない。画像を選ぶたびに置く（`AssetDriver.put`）ことになり、使われない画像が増える。
+  「反映」のボタンと、閉じるときの確認（13.2.3）も意味を失う。
+- 管理画面の「保存する」で Editor を閉じるかは、管理画面が決める（閉じるなら `close()` を呼ぶ）。
+
+#### 13.3.5 持たないもの
+
+- 見るだけのプレビューの iframe を、編集に切り替えること（上のとおり）。
+- 1 つのページで Editor を 2 つ同時に開くこと（`createMemoryStorageAdapter` も、Editor は 1 つの前提。13.2.4）。
+- 枠の高さを中身に合わせて伸ばすこと（10.8.5 と同じ）。
+- `mountEditor` で、初めに見せるプレビューと倍率を選ぶオプション（`edit()` は中で渡す）。要る場面が出たら足す。
+- 変更のたびに自動で反映すること（13.3.4）。
+
+#### 13.3.6 進める順
+
+1. ドロワーと倍率の操作の境目を、Editor の幅で決める（`editor.css` の `@media` をコンテナクエリに、`matchMedia` を Editor の
+   大きさの監視に替える）。`"dialog"` の振る舞いは変えない。
+2. `placement: "inline"`（置く場所・スクロール・キー・Esc・フォーカス・読み上げ）。デモに、管理画面を模したページ
+   （メタ情報の欄と本文の枠）と、それを開く E2E を足す。
+3. `EditorHandle` の `save()`・`dirty`。
+4. `PreviewHandle.edit()`（入れ替え・引き継ぎ・閉じたら見るだけに戻す）。
+5. ドキュメント（`docs/guide/open-editor.md` に節を足す。`docs/guide/storage.md` の「保存先を呼び出し元のフォームにする」に、
+   枠の中で編集する例を足す。組み込みの手引き `llms-full.txt`）。`docs/guide/compatibility.md` の experimental に、`placement`・
+   `PreviewHandle.edit`・`PreviewEditOptions` を足す（`save()`・`dirty` は `close()` と同じく守るものにする）。
+
+1〜5 は済んだ（デモは `demo/admin.html`。確かめる E2E は `e2e/tests/editor-width.spec.ts`・`editor-inline.spec.ts`。手引きは `docs/guide/open-editor.md` の「管理画面の枠の中で編集する」）。
+
 ## 14. 同時編集
 
 ### 14.1 段階
@@ -1818,23 +1953,17 @@ L2 に進むときは、Session の検査と適用を分ける。
 2. **別オリジンのプレビューの実地検証**: 既存サイトの Script・CSS・Cookie がプレビューのオリジンで動くか。
    また、オリジンをどう用意するか（サブドメイン、開発時の扱い）。同じオリジンでの運用（10.2）と同じ実装で動くか。
 3. **使い方の組み合わせの検証**: 使い方の軸が重なっている。プレビューの 4 方式・previews の切り替えと倍率（10.6・10.7）・
-   同じオリジンか別オリジンか（10.2）・保存か反映か（13.2）・Editor か見るだけのプレビューか（10.8）・HTML の描き方か Vue・React・Svelte か。
+   同じオリジンか別オリジンか（10.2）・保存か反映か（13.2）・Editor か見るだけのプレビューか（10.8）・Editor を画面全体に出すか枠の中に置くか（13.3）・
+   HTML の描き方か Vue・React・Svelte か。
    すべての組み合わせは確かめていない。とくに無害化が絡むもの（見るだけのプレビュー × フレームワークの Adapter × `raw-html`・`script` の型）は、
    範囲が分からなければ埋め込みをすべて置き換える（安全な側に倒す）作りだが、ブラウザでは試していない。倍率と見るだけのプレビューは
    Chromium でだけ確かめた。危ない組み合わせから確かめ、ブラウザで流す試験（E2E）を用意するかも決める。
-4. **埋め込みの Editor（検討中）**: 見るだけのプレビュー（10.8）から、その場で Editor を起動し、パレットとインスペクタをプレビューの上に
-   浮かせて（`position: absolute`）出す。画面全体を覆わずに、管理画面の枠の中で編集する。決めること:
-   - 同じ iframe を、見るだけから編集に切り替えるか（今は Agent の役目は最初の描画のメッセージで決まり、変わらない。10.8.3）、
-     編集用の iframe を作り直すか（読み込み直しを待つことになる）。閉じたら見るだけに戻す。
-   - `showModal` で画面全体を覆わないなら、フォーカス（Tab が枠の外へ出る）・キー（Esc・Ctrl+S・Ctrl+Z）の届く範囲・背面の操作をどうするか。
-   - 枠が小さいので、パレットとインスペクタがプレビューを隠す。狭い画面のドロワー（960px 以下）と同じ見せ方にするか。ツールバーをどこに置くか。
-   - 保存は、反映（13.2）と組み合わせる形が自然か。
-5. **Definition のスキーマ記法**: `t.*` の最終形と、TS の型推論。Standard Schema 等の既存仕様に合わせるか。
-6. **Shared の参照の版**: 常に最新を参照するか、版を固定できるようにするか。下書き・公開版との関係。
-7. **ページの中で Shared を編集する操作**: その場で編集するか（影響範囲の警告つき）、Shared の Root を開き直すか。
-8. **キャッシュと実行時の条件**: 期間の条件と、描き直す時刻・キャッシュの有効期限の求め方（`nextConditionChange`）は 7.4 で決めた。
+4. **Definition のスキーマ記法**: `t.*` の最終形と、TS の型推論。Standard Schema 等の既存仕様に合わせるか。
+5. **Shared の参照の版**: 常に最新を参照するか、版を固定できるようにするか。下書き・公開版との関係。
+6. **ページの中で Shared を編集する操作**: その場で編集するか（影響範囲の警告つき）、Shared の Root を開き直すか。
+7. **キャッシュと実行時の条件**: 期間の条件と、描き直す時刻・キャッシュの有効期限の求め方（`nextConditionChange`）は 7.4 で決めた。
    残るのは、端末の条件を JS を使わずに（CSS で）出し分ける方法（7.5）と、幅を変えたときに出し分けし直すか。
-9. **Remote HTML Renderer**: Node 単位の描画 API の形、返ってきた HTML に含まれる Script の再実行。
-10. **Catalog と Scope の詳細**: 階層の表現、Shared の置き場所、権限との関係。
-11. **Importer の往復検査**: DOM を正規化する規則（空白・属性の順・自己終了タグ）。
-12. **ID の生成方式**: UUIDv7 か nanoid か。長さと衝突確率、ソートできるかどうか。
+8. **Remote HTML Renderer**: Node 単位の描画 API の形、返ってきた HTML に含まれる Script の再実行。
+9. **Catalog と Scope の詳細**: 階層の表現、Shared の置き場所、権限との関係。
+10. **Importer の往復検査**: DOM を正規化する規則（空白・属性の順・自己終了タグ）。
+11. **ID の生成方式**: UUIDv7 か nanoid か。長さと衝突確率、ソートできるかどうか。

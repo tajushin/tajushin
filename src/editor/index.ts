@@ -55,6 +55,7 @@ import {
   previewName as framePreviewName,
   type PreviewFrame as BasePreviewFrame,
 } from "./frames";
+import { mountPreviewWith, type EditorInternals, type MountPreviewOptions, type OpenedEditor, type PreviewHandle } from "./mount-preview";
 import { nextZoomLevel, previewEntries, zoomPercent, type PreviewOption } from "./previews";
 import { assertSecureContext } from "./secure-context";
 import { inheritedFromPage, resolvePreviewSource, type PreviewSource } from "./template";
@@ -63,7 +64,7 @@ import { editorTexts, type EditorTexts, type SaveMode } from "./texts";
 export { alertDialog, confirmDialog, type AlertDialogOptions, type ConfirmDialogOptions } from "./dialog";
 export type { PreviewOption } from "./previews";
 export { EDITOR_TEXTS, type EditorTexts, type SaveMode } from "./texts";
-export { mountPreview, type MountPreviewBaseOptions, type MountPreviewOptions, type PreviewHandle } from "./mount-preview";
+export type { MountPreviewBaseOptions, MountPreviewOptions, PreviewEditOptions, PreviewHandle } from "./mount-preview";
 export type { PreviewZoom } from "./previews";
 export type { PreviewHtml, PreviewSource, PreviewUrl } from "./template";
 
@@ -142,9 +143,18 @@ export interface MountEditorBaseOptions {
   saveMode?: SaveMode;
   /** 保存まわりの文言の差し替え。省いたものは saveMode の既定（EDITOR_TEXTS）のまま */
   texts?: Partial<EditorTexts>;
+  /**
+   * 置き方（CORE_DESIGN.md 13.3）。"dialog"（既定）は画面全体を覆い、背面のページを操作できなくする（showModal）。
+   * "inline" は container の中に置き、大きさ（高さ）はサイトの CSS で決める。背面（管理画面）は止めず、Ctrl+Z などのキーは
+   * Editor の中にフォーカスがあるときだけ受け、Esc では閉じない（ドロワーを閉じるだけ）
+   */
+  placement?: EditorPlacement;
   /** 閉じたときに呼ぶ。saved は、1 度でも保存（"apply" では反映）したか */
   onClose?: (result: { saved: boolean }) => void;
 }
+
+/** Editor の置き方（mountEditor の placement） */
+export type EditorPlacement = "dialog" | "inline";
 
 /** 表示条件で選べる端末（mountEditor の devices） */
 export interface DeviceOption {
@@ -166,12 +176,37 @@ export interface EditorHandle {
    * 閉じたら true、閉じなかったら（編集を続ける・保存できなかった）false で解決する
    */
   close(): Promise<boolean>;
+  /**
+   * 保存する（saveMode が "apply" なら反映する）。「保存」のボタンと同じ。できたら true、できなければ false（理由はツールバーに出る）。
+   * 変更が無ければ、保存せずに true。保存している途中なら、終わるのを待ってから確かめ直す。閉じた後は何もせずに true。
+   * 管理画面の「保存する」が、送る前に呼ぶ（CORE_DESIGN.md 13.3.4）
+   */
+  save(): Promise<boolean>;
+  /** 保存（"apply" では反映）していない変更があるか。閉じた後は false */
+  readonly dirty: boolean;
 }
 
 export async function mountEditor(options: MountEditorOptions): Promise<EditorHandle> {
+  return (await openEditor(options)).handle;
+}
+
+/**
+ * 見るだけのプレビューを置く（CORE_DESIGN.md 10.8）。edit() で、同じ枠に Editor を開ける（13.3.3）。
+ * Editor を開く関数を渡すのはここだけにして、mount-preview.ts から index.ts を読み込まない（読み込みが輪にならないように）
+ */
+export function mountPreview(options: MountPreviewOptions): PreviewHandle {
+  return mountPreviewWith(options, openEditor);
+}
+
+/** Editor を開く。mountEditor と、mountPreview の edit() が使う（edit() だけが internals を渡す） */
+async function openEditor(options: MountEditorOptions, internals: EditorInternals = {}): Promise<OpenedEditor> {
   // HTTPS か localhost でだけ開く。HTTP では途中で分かりにくい例外になるので、何も作らないうちに断る（secure-context.ts）
   assertSecureContext();
+  /** 開く前にフォーカスのあった要素（「編集」のボタンなど）。閉じたら戻す。Root を読む間に動かされる前に取る */
+  const opener = deepActiveElement();
   const { registry, storage } = options;
+  /** 管理画面の枠の中に置くか（placement: "inline"） */
+  const placedInline = checkPlacement(options.placement) === "inline";
   const devices = options.devices ?? DEFAULT_DEVICES;
   /** 保存まわりの文言（保存の使い方の既定に、texts を上書きしたもの） */
   const text = editorTexts(options.saveMode, options.texts);
@@ -187,9 +222,14 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   const previewName = (frame: PreviewFrame): string => framePreviewName(frame, frames);
   /** このページの import map と nonce。HTML のテンプレートにも引き継ぐ */
   const page = inheritedFromPage(document);
+  /** 初めに見せるプレビュー。edit() では、見るだけのプレビューで見せていたものを、その倍率で見せる */
+  const { initial } = internals;
+  const initialFrame = initial && frames.find((frame) => frame.entry.name === initial.preview);
+  if (initialFrame) initialFrame.zoom = initial.zoom;
+  const firstFrame = initialFrame ?? frames[0]!;
   const [snapshot, firstSource] = await Promise.all([
     storage.load(options.rootId),
-    resolvePreviewSource(frames[0]!.entry.source, location.href, page),
+    resolvePreviewSource(firstFrame.entry.source, location.href, page),
   ]);
   if (!snapshot) throw new Error(`Root が見つかりません: ${options.rootId}`);
   const session = new Session(registry, snapshot);
@@ -321,7 +361,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     const list = h("div", { class: "palette-blocks" });
     for (const def of set.blocks) {
       const button = h("button", { type: "button" }, `＋ ${def.editor.label}`);
-      // 追加できたら、パレットのドロワーを閉じる（狭い画面）
+      // 追加できたら、パレットのドロワーを閉じる（Editor が狭いとき）
       button.addEventListener("click", () => {
         if (addBlock(def.type) && drawer === "palette") setDrawer(null);
       });
@@ -359,10 +399,6 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     ].filter((set) => set.blocks.length > 0);
   }
 
-  /**
-   * 編集画面。showModal() で開き、背面のページを操作できなくする（Tab・スクリーンリーダーも Editor の中だけを回る）。
-   * 開いたらフォーカスを Editor に移し、閉じたら開く前の要素（「編集」のボタンなど）に戻す
-   */
   const app = h(
     "div",
     { class: "app" },
@@ -389,13 +425,53 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     inspector,
     scrim,
   );
-  const screen = h("dialog", { class: "screen", "aria-label": "tajushin の編集画面" }, app);
+  /**
+   * 編集画面。"dialog" では showModal() で開き、背面のページを操作できなくする（Tab・スクリーンリーダーも Editor の中だけを回る）。
+   * "inline" では container の中の領域にし、背面は止めない（CORE_DESIGN.md 13.3.2）。
+   * どちらも、開いたらフォーカスを Editor に移し、閉じたら開く前の要素（「編集」のボタンなど）に戻す
+   */
+  const screenAttrs = { class: "screen", "aria-label": "tajushin の編集画面" };
+  const dialog = placedInline ? null : h("dialog", screenAttrs, app);
+  const screen: HTMLElement = dialog ?? h("div", { ...screenAttrs, role: "region" }, app);
+  if (placedInline) host.dataset.placement = "inline"; // editor.css
   shadow.append(style, screen);
   options.container.append(host);
-  const opener = document.activeElement;
-  screen.showModal();
+  dialog?.showModal();
+  // 中のフォーカスできない所を押しても、フォーカスが Editor の外へ抜けないようにする（"inline" で Ctrl+Z などを受け続けるため）
   screen.tabIndex = -1;
-  screen.focus();
+  /**
+   * 隠して開いているか（mountPreview の edit()。CORE_DESIGN.md 13.3.3）。見せているプレビューが初めて描けるか、版が違うと
+   * 分かるか、SHOW_TIMEOUT たったら見せる。隠している間は、フォーカスも移さない（隠している要素にはフォーカスが移らない）
+   */
+  let hiddenUntilShown = internals.onShown !== undefined;
+  if (hiddenUntilShown) {
+    screen.toggleAttribute("data-hidden", true); // editor.css
+    screen.inert = true;
+  } else focusScreen();
+  const showTimer = hiddenUntilShown ? window.setTimeout(showHidden, SHOW_TIMEOUT) : 0;
+  /** 隠して開いた Editor を見せ、onShown を呼んでから（置いた側が、重ねた要素の inert を外せるように）フォーカスを移す */
+  function showHidden(): void {
+    if (!hiddenUntilShown || destroyed) return;
+    hiddenUntilShown = false;
+    clearTimeout(showTimer);
+    screen.removeAttribute("data-hidden");
+    screen.inert = false;
+    internals.onShown?.();
+    focusScreen();
+  }
+  /** 見せているプレビューが描けた・描けなかった（理由をツールバーで読めるように）・版が違うと分かったとき */
+  function notifyShown(frame: PreviewFrame): void {
+    if (frame === previews.active) showHidden();
+  }
+  /**
+   * Editor にフォーカスを移す。"inline" では、開くまでの間（Root を読む間・プレビューが描けるまで）に管理画面のほかの欄へ
+   * 移していたら、そのままにする（打っている途中の入力と、その欄での Ctrl+Z を奪わない）
+   */
+  function focusScreen(): void {
+    const active = deepActiveElement();
+    if (placedInline && active !== null && active !== document.body && active !== opener) return;
+    screen.focus({ preventScroll: placedInline });
+  }
 
   /**
    * プレビューの iframe（読み込み・版の検査・倍率の枠・見え方。frames.ts）。メッセージなどの listener を付けるので、
@@ -407,17 +483,21 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     page,
     hostName: "編集画面",
     onMessage: onPreviewMessage,
-    onMismatch: () => updateToolbar(),
+    onMismatch: (frame) => {
+      updateToolbar();
+      notifyShown(frame); // 描けないことは、見せたツールバーで知らせる
+    },
     onZoom: (frame) => {
       if (frame === previews.active) updateZoom();
     },
   });
-  void previews.load(frames[0]!, firstSource);
+  previews.activate(firstFrame);
+  void previews.load(firstFrame, firstSource);
   updateFrames();
 
-  // 編集中は下のページをスクロールさせない
+  // 画面全体を覆うときは、編集中に下のページをスクロールさせない（"inline" では管理画面のまま）
   const previousOverflow = document.documentElement.style.overflow;
-  document.documentElement.style.overflow = "hidden";
+  if (!placedInline) document.documentElement.style.overflow = "hidden";
 
   // ───────────── プレビューとのやり取り ─────────────
 
@@ -593,8 +673,10 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
         break;
       case "error":
         setStatus(`${previewName(frame)}の描画に失敗しました: ${message.message}`);
+        notifyShown(frame);
         break;
       case "rendered":
+        notifyShown(frame);
         break;
     }
   }
@@ -909,9 +991,33 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
 
   /** 保存している間（画像のアップロード中を含む）。二重の保存と、閉じることを止める */
   let saving = false;
+  /** 保存している途中の save() の結果。handle の save() が、終わるのを待ってから確かめ直すのに使う */
+  let saveInFlight: Promise<boolean> | null = null;
 
-  async function save(): Promise<boolean> {
-    if (saving) return false;
+  /** 保存する（「保存」のボタン・Ctrl+S・閉じるときの確認）。保存している途中なら何もせずに false */
+  function save(): Promise<boolean> {
+    if (saving) return Promise.resolve(false);
+    const run = saveNow();
+    saveInFlight = run;
+    const settle = (): void => {
+      if (saveInFlight === run) saveInFlight = null;
+    };
+    run.then(settle, settle);
+    return run;
+  }
+
+  /**
+   * 呼び出し元からの保存（EditorHandle の save。CORE_DESIGN.md 13.3.1）。管理画面の「保存する」が、送る前に呼ぶ。
+   * 保存している途中なら終わるのを待ち、変更が残っていれば保存する。変更が無ければ保存せずに true。閉じた後は何もせずに true
+   * （保存していない変更は、閉じるときに破棄を選んだもの）
+   */
+  async function saveFromCaller(): Promise<boolean> {
+    while (saveInFlight) await saveInFlight;
+    if (destroyed || !session.dirty) return true;
+    return save();
+  }
+
+  async function saveNow(): Promise<boolean> {
     session.sealHistory();
     const snap = session.snapshot();
     const version = session.version;
@@ -993,13 +1099,18 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
       ]);
       if (choice === "cancel" || destroyed) return false;
       if (choice === "save") {
-        // 保存できなければ閉じない（理由はツールバーに出ている）。保存を待つ間に変えた分があれば、もう一度確かめる
-        if (!(await save())) return false;
+        // 保存できなければ閉じない（理由はツールバーに出ている）。確かめている間に呼び出し元の保存（EditorHandle の save）が
+        // 始まっていれば、終わるのを待ってから保存する。保存を待つ間に変えた分があれば、もう一度確かめる
+        if (!(await saveFromCaller())) return false;
         if (session.dirty) return close();
       }
     }
     destroy();
-    options.onClose?.({ saved: savedOnce });
+    try {
+      options.onClose?.({ saved: savedOnce });
+    } finally {
+      restoreFocus(); // onClose で、開く前の要素（無効にしていた「編集」のボタンなど）を使えるようにしてから戻す
+    }
     return true;
   }
 
@@ -1025,7 +1136,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     closeButton.disabled = saving;
     const message = notice ?? previews.active.mismatch;
     status.textContent = message ?? (session.dirty ? text.dirty : "");
-    // 狭い画面では、保存しました・エラーなどの通知だけを出す（未保存かどうかは「保存」が押せるかで分かる）
+    // Editor が狭いときは、保存しました・エラーなどの通知だけを出す（未保存かどうかは「保存」が押せるかで分かる）
     status.toggleAttribute("data-notice", message !== null);
   }
 
@@ -1737,18 +1848,19 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     if (drawer) setDrawer(null);
     else void close();
   }
-  // dialog の既定（そのまま閉じる）は止める
+  // dialog の既定（そのまま閉じる）は止める。"inline" では、Esc はドロワーを閉じるだけで、Editor は閉じない
+  // （枠の中の UI が Esc 1 つで自分ごと閉じに行くのは思いがけないため。CORE_DESIGN.md 13.3.2）
   screen.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || confirming) return;
+    if (e.key !== "Escape" || confirming || (placedInline && !drawer)) return;
     e.preventDefault();
     requestClose();
   });
 
-  // ───────────── 狭い画面のドロワー ─────────────
+  // ───────────── Editor が狭いときのドロワー ─────────────
 
   /**
-   * プレビューの上に開いているパネル。パレットは 960px 以下、インスペクタは 640px 以下でドロワーになる（editor.css）。
-   * 広い画面では data-drawer が付いていても見た目は変わらない
+   * プレビューの上に開いているパネル。Editor の幅が、パレットは 960px 以下、インスペクタは 640px 以下でドロワーになる（editor.css）。
+   * 広いときは data-drawer が付いていても見た目は変わらない
    */
   const drawers = {
     palette: { panel: palette, toggle: paletteToggle },
@@ -1770,26 +1882,30 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
     drawers[name].toggle.addEventListener("click", () => setDrawer(drawer === name ? null : name));
   }
   scrim.addEventListener("click", () => setDrawer(null));
-  // 画面の幅がドロワーになる境目をまたいだら閉じる
-  const drawerQueries = [matchMedia("(max-width: 960px)"), matchMedia("(max-width: 640px)")];
-  const closeDrawer = (): void => setDrawer(null, false);
-  for (const query of drawerQueries) query.addEventListener("change", closeDrawer);
-  // 640px 以下では倍率の操作を出さない（editor.css）ので、狭くなったら幅に合わせる（戻せない倍率のまま残さない）
-  const narrowQuery = drawerQueries[1]!;
-  const fitWhenNarrow = (): void => {
-    if (!narrowQuery.matches) return;
-    for (const frame of frames) if (frame.zoom !== "fit") previews.setZoom(frame, "fit");
-  };
-  narrowQuery.addEventListener("change", fitWhenNarrow);
-  screen.addEventListener("cancel", (e) => {
+  // Editor の幅がドロワーになる境目をまたいだら閉じる。画面の幅ではなく Editor の幅で見る（editor.css の @container と同じく、
+  // .screen の内容の幅。CORE_DESIGN.md 13.3.2）。初めの段は、大きさの監視が最初に知らせたとき（描く前）に決める
+  let widthStep: ReturnType<typeof editorWidthStep> | undefined;
+  const widthObserver = new ResizeObserver(([entry]) => {
+    const width = entry!.contentBoxSize[0]!.inlineSize;
+    // 描いていない間（置いた枠を display: none にしたときなど）は 0 になる。狭いとはみなさず、前の段のままにする
+    if (width === 0) return;
+    const next = editorWidthStep(width);
+    if (next === widthStep) return;
+    if (widthStep !== undefined) setDrawer(null, false);
+    widthStep = next;
+    // 640px 以下では倍率の操作を出さない（editor.css）ので、幅に合わせる（戻せない倍率のまま残さない。edit() で引き継いだ倍率も）
+    if (next === "narrow") for (const frame of frames) if (frame.zoom !== "fit") previews.setZoom(frame, "fit");
+  });
+  widthObserver.observe(screen);
+  dialog?.addEventListener("cancel", (e) => {
     e.preventDefault();
     requestClose();
   });
   // それでもブラウザが閉じた（閉じる要求を止めきれなかった）ときは、開き直して閉じる手順を踏む。
   // destroy() で閉じたときは、close が届く前に Editor を外しているので何もしない
-  screen.addEventListener("close", () => {
-    if (!screen.isConnected) return;
-    screen.showModal();
+  dialog?.addEventListener("close", () => {
+    if (!dialog.isConnected) return;
+    dialog.showModal();
     void close();
   });
 
@@ -1797,30 +1913,85 @@ export async function mountEditor(options: MountEditorOptions): Promise<EditorHa
   redoButton.addEventListener("click", () => session.redo());
   saveButton.addEventListener("click", () => void save());
   closeButton.addEventListener("click", () => void close());
-  addEventListener("keydown", onKeyDown);
+  // Ctrl+Z などのキー。"dialog" は背面を止めているので、ページのどこで押しても Editor へのキーとして受ける。
+  // "inline" は、Editor の中にフォーカスがあるときだけ受ける（管理画面のほかの場所のキーを横取りしない）。
+  // プレビューの中で押したキーは、どちらでも iframe から command で送られてくる
+  const keyTarget: Pick<HTMLElement, "addEventListener" | "removeEventListener"> = placedInline ? screen : window;
+  const { handle, release: releaseHandle } = releasableHandle({ close, save: saveFromCaller, dirty: () => session.dirty });
+  keyTarget.addEventListener("keydown", onKeyDown);
   addEventListener("beforeunload", onBeforeUnload);
 
   function destroy(): void {
     destroyed = true;
+    releaseHandle();
     cancelAnimationFrame(renderFrame);
     clearTimeout(noticeTimer);
+    clearTimeout(showTimer);
     unsubscribe();
-    removeEventListener("keydown", onKeyDown);
+    keyTarget.removeEventListener("keydown", onKeyDown);
     removeEventListener("beforeunload", onBeforeUnload);
     previews.destroy();
-    for (const query of drawerQueries) query.removeEventListener("change", closeDrawer);
-    narrowQuery.removeEventListener("change", fitWhenNarrow);
-    document.documentElement.style.overflow = previousOverflow;
-    screen.close();
+    widthObserver.disconnect();
+    if (!placedInline) document.documentElement.style.overflow = previousOverflow;
+    dialog?.close();
     host.remove();
-    if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     assets?.destroy();
+  }
+
+  /** 閉じたら、フォーカスを開く前の要素に戻す。onClose などがほかへ移していたら（Editor の外にあれば）、そのままにする */
+  function restoreFocus(): void {
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
   }
 
   updateToolbar();
   updateOnlyDevice();
   renderInspector();
-  return { close };
+  return {
+    handle,
+    destroy: () => {
+      if (destroyed) return;
+      destroy();
+      restoreFocus();
+    },
+  };
+}
+
+/** フォーカスのある要素。Shadow DOM の中にあれば、その中の要素（document.activeElement は、一番外の host を返す） */
+function deepActiveElement(): Element | null {
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  return active;
+}
+
+/**
+ * 隠して開いた Editor（mountPreview の edit()）のプレビューが描けないまま、この時間がたったら見せる（ミリ秒）。
+ * Preview Agent が起動しないページ（URL の間違いなど）でも、隠れたまま止まらないように
+ */
+const SHOW_TIMEOUT = 5000;
+
+/**
+ * 呼び出し元に返す EditorHandle。閉じたら（release）中身を手放し、閉じた後の値を返す。
+ * 中身は Editor の状態（Session・画面）を抱えた関数なので、handle を持ち続けられても、閉じた Editor を残さないように
+ */
+function releasableHandle(live: { close(): Promise<boolean>; save(): Promise<boolean>; dirty(): boolean }): {
+  handle: EditorHandle;
+  release(): void;
+} {
+  let impl: typeof live | null = live;
+  return {
+    handle: {
+      close: () => impl?.close() ?? Promise.resolve(false),
+      save: () => impl?.save() ?? Promise.resolve(true),
+      get dirty() {
+        return impl?.dirty() ?? false;
+      },
+    },
+    release: () => {
+      impl = null;
+    },
+  };
 }
 
 /** 編集画面のプレビュー 1 つと、その iframe の状態 */
@@ -1850,7 +2021,7 @@ const BUTTON_ICONS = {
   ),
 };
 
-/** ツールバーのボタンのアイコン（狭い画面で文字の代わりに出す） */
+/** ツールバーのボタンのアイコン（Editor が狭いときに、文字の代わりに出す） */
 const TOOLBAR_ICONS = {
   undo: strokeIcon('<path d="M5.5 4 2.5 7l3 3"/><path d="M2.75 7H10a3.25 3.25 0 0 1 0 6.5H8"/>', { strokeWidth: 1.75, size: "16" }),
   redo: strokeIcon('<path d="m10.5 4 3 3-3 3"/><path d="M13.25 7H6a3.25 3.25 0 0 0 0 6.5h2"/>', { strokeWidth: 1.75, size: "16" }),
@@ -1860,7 +2031,7 @@ const TOOLBAR_ICONS = {
   fit: strokeIcon('<path d="M2 3v10M14 3v10"/><path d="M4.75 8h6.5"/><path d="m6.5 6-2 2 2 2M9.5 6l2 2-2 2"/>', { strokeWidth: 1.5, size: "16" }),
 };
 
-/** ツールバーのボタン。狭い画面では文字を隠してアイコンだけにする（aria-label で読み上げは同じ）。title はポインタを載せたときの説明 */
+/** ツールバーのボタン。Editor が狭いときは文字を隠してアイコンだけにする（aria-label で読み上げは同じ）。title はポインタを載せたときの説明 */
 function toolbarButton(name: keyof typeof TOOLBAR_ICONS, label: string, title: string): HTMLButtonElement {
   return h(
     "button",
@@ -1870,13 +2041,28 @@ function toolbarButton(name: keyof typeof TOOLBAR_ICONS, label: string, title: s
   );
 }
 
-/** 狭い画面で、パレット・インスペクタのドロワーを開け閉めするボタン（広い画面では出さない） */
+/** Editor が狭いときに、パレット・インスペクタのドロワーを開け閉めするボタン（広いときは出さない） */
 function drawerToggle(panelId: "palette" | "inspector", label: string): HTMLButtonElement {
   return h(
     "button",
     { type: "button", class: `drawer-toggle ${panelId}-toggle`, "aria-controls": panelId, "aria-expanded": "false" },
     label,
   );
+}
+
+/** placement の値を確かめる。省いたら "dialog" */
+function checkPlacement(placement: unknown): EditorPlacement {
+  if (placement === undefined || placement === "dialog") return "dialog";
+  if (placement === "inline") return "inline";
+  throw new Error(`placement は "dialog" か "inline" にしてください: ${String(placement)}`);
+}
+
+/**
+ * Editor の幅の段。境目は editor.css の @container と同じにする。"medium"（960px 以下）でパレットが、
+ * "narrow"（640px 以下）でインスペクタもドロワーになり、倍率の操作を出さない
+ */
+function editorWidthStep(width: number): "wide" | "medium" | "narrow" {
+  return width <= 640 ? "narrow" : width <= 960 ? "medium" : "wide";
 }
 
 /** ブロック操作のボタンのアイコン */
