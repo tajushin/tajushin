@@ -310,17 +310,38 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
   const saveButton = h("button", { type: "button", class: "primary" }, text.save);
   const closeButton = h("button", { type: "button" }, "閉じる");
   /**
-   * パレットの「〈端末〉だけに出す」（CORE_DESIGN.md 10.6.6）。入れていれば、足すブロックに、見せているプレビューの端末の条件を付ける。
-   * 見せているプレビューの文脈に、devices にある端末があるときだけ出す。保存せず、プレビューを切り替えたら外す
+   * パレットの「表示する端末を絞る」（CORE_DESIGN.md 10.6.6）。開閉できる欄に、devices の端末ごとのチェックボックスを並べ、
+   * チェックした端末にだけ出すブロックとして足す（足すブロックに端末の条件を付ける）。初めはすべてチェックしてあり、すべてなら条件を付けない
+   * （端末で絞らないブロックになり、後から devices に足した端末にも出る）。どれもチェックしていない状態にはしない（最後の 1 つは外せない）。
+   * devices が空なら出さない。保存しない。見せているプレビューとは別に選ぶので、プレビューを切り替えても外さない
    */
-  const onlyDeviceInput = h("input", { type: "checkbox" });
-  const onlyDeviceText = h("span", {});
-  const onlyDevice = h("label", { class: "checkbox only-device" }, onlyDeviceInput, onlyDeviceText);
+  // 見た目はスイッチ（editor.css の .switch）。最後の 1 つを押せなくしても、オンのまま色で分かるように
+  const deviceInputs = devices.map((device) => ({
+    device,
+    input: h("input", { type: "checkbox", role: "switch", class: "switch", checked: "" }),
+  }));
+  const onlyDevice = h(
+    "details",
+    { class: "palette-set only-device" },
+    h("summary", {}, "表示する端末を絞る"),
+    h(
+      "div",
+      { class: "palette-blocks" },
+      h("p", { class: "hint" }, "チェックした端末にだけ出すブロックとして足します。"),
+      ...deviceInputs.map(({ device, input }) => h("label", { class: "checkbox" }, input, device.label)),
+    ),
+  );
+  /** 欄を閉じているときに、見出しの下に出す、絞っている端末（すべてチェックしてあれば出さない） */
+  const onlyDeviceChosen = h("p", { class: "only-device-chosen", hidden: "" });
+  const onlyDeviceBox = h("div", {}, onlyDevice, onlyDeviceChosen);
+  onlyDeviceBox.hidden = devices.length === 0;
+  for (const { input } of deviceInputs) input.addEventListener("change", updateOnlyDevice);
+  onlyDevice.addEventListener("toggle", updateOnlyDevice);
   /**
    * パレットとインスペクタの中身（スクロールする部分）。aside は、"overlay" ではドロワーの取っ手も入れ、取っ手を aside の外へはみ出させるので、
    * aside 自体はスクロールさせない（はみ出したものが切れる）
    */
-  const paletteBody = h("div", { class: "drawer-body" }, h("h2", {}, "ブロックを追加"), onlyDevice);
+  const paletteBody = h("div", { class: "drawer-body" }, h("h2", {}, "ブロックを追加"), onlyDeviceBox);
   const palette = h("aside", { class: "palette", id: "palette" }, paletteBody);
   const inspectorBody = h("div", { class: "drawer-body" });
   const inspector = h("aside", { class: "inspector", id: "inspector" }, inspectorBody);
@@ -577,7 +598,6 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
     updateFrames();
     updateZoom();
     updateToolbar();
-    updateOnlyDevice();
     scheduleRender(); // 読み込み中なら、scheduleRender は送らずに、ready の描画に持ち越す
   }
 
@@ -600,20 +620,24 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
     return devices.find((d) => d.value === name);
   }
 
-  /** 見せているプレビューの端末（文脈の device のうち、devices にあるもの）。無ければ null */
-  function activeDevice(): DeviceOption | null {
-    return deviceOf(previews.active.entry.context?.device) ?? null;
+  /** パレットの「表示する端末を絞る」でチェックしている端末（devices の順） */
+  function chosenDevices(): DeviceOption[] {
+    return deviceInputs.flatMap(({ device, input }) => (input.checked ? [device] : []));
   }
 
   /**
-   * パレットの「〈端末〉だけに出す」を、見せているプレビューに合わせる。切り替えるたびに外す
-   * （切り替えた先の端末の条件を、気付かずに付けないように）
+   * 「表示する端末を絞る」の表示を、チェックに合わせる。最後の 1 つは外せなくする。欄を閉じていて、すべてはチェックしていなければ、
+   * 見出しの下に絞っている端末を並べる（閉じていても、絞っていることが分かるように）
    */
   function updateOnlyDevice(): void {
-    const device = activeDevice();
-    onlyDevice.hidden = device === null;
-    onlyDeviceInput.checked = false;
-    onlyDeviceText.textContent = device ? withParticle(device.label, "だけに出す") : "";
+    const chosen = chosenDevices();
+    for (const { input } of deviceInputs) {
+      input.disabled = input.checked && chosen.length === 1;
+      input.title = input.disabled ? "どれか 1 つは選んでおく必要があるため、外せません" : "";
+    }
+    const narrowed = chosen.length < devices.length;
+    onlyDeviceChosen.hidden = onlyDevice.open || !narrowed;
+    onlyDeviceChosen.textContent = narrowed ? `${chosen.map((d) => d.label).join("・")}のみ` : "";
   }
 
 
@@ -778,22 +802,26 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
       return false;
     }
     const node = registry.createNode(type);
-    // 「〈端末〉だけに出す」を入れていれば、その端末の条件を付けて足す（1 つの変更なので、取り消しも 1 回で済む）
-    let device = onlyDeviceInput.checked ? activeDevice() : null;
-    // 型の表示条件で、その端末には出ない型なら付けない（付けると、どの端末にも出ないブロックになる）
+    // 「表示する端末を絞る」で絞っていれば（すべてはチェックしていなければ）、その端末の条件を付けて足す
+    // （1 つの変更なので、取り消しも 1 回で済む）。すべてなら条件を付けない（後から devices に足した端末にも出る）
+    const all = chosenDevices();
+    const chosen = all.length < devices.length ? all : [];
+    // 型の表示条件で、その型が出ない端末は外す。どれも出ない端末なら付けない（付けると、どの端末にも出ないブロックになる）
     const allowed = typeDevices(registry.get(type));
-    const skipped = device !== null && allowed !== null && !allowed.includes(device.value) ? device : null;
-    if (skipped) device = null;
-    if (device) node.when = [{ kind: DEVICE_CONDITION.kind, in: [device.value] }];
+    const shown = allowed === null ? chosen : chosen.filter((d) => allowed.includes(d.value));
+    const skipped = chosen.length > 0 && shown.length === 0;
+    const names = shown.map((d) => d.label).join("・");
+    if (shown.length > 0) node.when = [{ kind: DEVICE_CONDITION.kind, in: shown.map((d) => d.value) }];
     const ok = report(
       session.apply({
         ops: [{ op: "insert", ...target, node }],
-        meta: { label: device ? `${labels[type]}を追加（${withParticle(device.label, "だけ")}）` : `${labels[type]}を追加` },
+        meta: { label: shown.length > 0 ? `${labels[type]}を追加（${withParticle(names, "だけ")}）` : `${labels[type]}を追加` },
       }),
     );
     if (ok) select(node.id, true);
     if (ok && skipped) {
-      setStatus(`${labels[type]}は、型の表示条件で${withParticle(skipped.label, "には出ない")}ため、端末の条件を付けずに足しました`);
+      const chosenNames = chosen.map((d) => d.label).join("・");
+      setStatus(`${labels[type]}は、型の表示条件で${withParticle(chosenNames, "には出ない")}ため、端末の条件を付けずに足しました`);
     }
     return ok;
   }

@@ -230,6 +230,35 @@ test("「ページの中で編集」は、プレビューが描けるまで隠�
   await expect(screen).not.toHaveAttribute("data-hidden");
 });
 
+test("パレットの「表示する端末を絞る」でチェックした端末にだけ出すブロックとして足せる", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "全画面で編集" }).click();
+  const dialog = editorDialog(page);
+  await expect(dialog).toBeVisible();
+  // 初めは閉じている。開くと説明と、端末（mountEditor の devices）ごとのチェックボックスが出る。初めはすべてチェックしてある
+  const pc = dialog.getByRole("switch", { name: "PC" });
+  const sp = dialog.getByRole("switch", { name: "スマートフォン" });
+  const chosen = dialog.locator(".only-device-chosen");
+  await expect(sp).toBeHidden();
+  await expect(chosen).toBeHidden();
+  await dialog.getByText("表示する端末を絞る").click();
+  await expect(dialog.getByText("チェックした端末にだけ出すブロックとして足します。")).toBeVisible();
+  await expect(pc).toBeChecked();
+  await expect(sp).toBeChecked();
+  // 最後の 1 つは外せない
+  await pc.uncheck();
+  await expect(sp).toBeDisabled();
+  // 閉じると、見出しの下に絞っている端末を並べる
+  await dialog.getByText("表示する端末を絞る").click();
+  await expect(chosen).toHaveText("スマートフォンのみ");
+
+  await dialog.getByRole("button", { name: "＋ テキスト", exact: true }).click();
+  // PC のプレビューでは、スマートフォンにだけ出すブロックとして畳んで描く
+  const preview = dialog.locator("iframe").first().contentFrame();
+  await expect(preview.getByText("スマートフォンのみ")).toBeVisible();
+});
+
 test("テンプレートのページでは、ページの編集のボタンは押せないままで、テンプレートごとのボタンで開ける", async ({ page }) => {
   await page.goto("/layouts.html");
   await expect(page.getByRole("button", { name: "ページの中で編集" })).toBeDisabled();
