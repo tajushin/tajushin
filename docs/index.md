@@ -126,7 +126,7 @@ onUnmounted(() => observer?.disconnect());
 
 **Vue・React・Svelte で作ったサイトの部品を、そのまま並べて組む。**\
 サイトのカード（特長・料金・お客様の声など）がパレットに並び、基本ブロックのグリッドの中にも置ける。編集のために部品を作り直さない。\
-→ [Vue の部品で描く](/guide/vue)・[React](/guide/react)・[Svelte](/guide/svelte)（experimental）・<a href="../vue-lp/" target="_self">デモの「Vue の LP」</a>・<a href="../react-lp/" target="_self">「React の LP」</a>・<a href="../svelte-lp/" target="_self">「Svelte の LP」</a>
+→ [Vue の部品で描く](/guide/vue)・[React](/guide/react)・[Svelte](/guide/svelte)（experimental）
 
 ### 守る・出し分ける … 編集する人が迷わず、間違えないようにする
 

@@ -11,7 +11,7 @@ Framework-agnostic visual editing for existing web applications.
 部品はパレットに並び、プレビューの中で選ぶ・props を変える・その場で文字を直す・並べ替えるができる。基本ブロックと混ぜて置け、
 同じ内容をどのフレームワークでも描ける（`docs/guide/vue.md`・`react.md`・`svelte.md`。React と Svelte は experimental。
 Adapter はまだ配布物に入れておらず、リポジトリの `src/` から読む）。
-デモの「Vue の LP」「React の LP」「Svelte の LP」は、同じ LP を 3 つのフレームワークで作り、Definition と CSS を共通にしたもの。
+例は、同じ LP を 3 つのフレームワークで作り、Definition と CSS を共通にしたもの（`demo/vue-lp/`・`demo/react-lp/`・`demo/svelte-lp/`。開発サーバでだけ開ける）。
 
 tajushin が担うのは、画面の構成（Composition）と編集画面まで。コンテンツの管理（保存先・版の履歴・認証・権限・
 公開の流れ・URL と階層）は持たない。それは別のリポジトリで作る予定の CMS が担い、tajushin とは保存の契約
@@ -38,7 +38,7 @@ npm run dev      # http://localhost:5173/
 ブロック（見出し・テキスト・リスト・画像・ボタン・区切り線・枠線・ディスクロージャー・タブ・グリッドなど）を
 追加・選択・編集・並べ替え・削除して保存できる。ブロックには、表示する端末と期間の条件（表示条件）も付けられる。ブロックは tajushin が用意する**基本ブロックセット**（`src/blocks/`）で、
 デモのサイトは、それを元にしたカスタムブロック（装飾見出し・お知らせ枠）と、テンプレートごとのブロックを足している。
-上のメニューの「Vue の LP」（`demo/vue-lp/`）・「React の LP」（`demo/react-lp/`）・「Svelte の LP」（`demo/svelte-lp/`）は、
+開発サーバでは、`/vue-lp/`（`demo/vue-lp/`）・`/react-lp/`（`demo/react-lp/`）・`/svelte-lp/`（`demo/svelte-lp/`）も開ける。メニューには出さず、GitHub Pages にも出さない。
 同じ LP を Vue 3・React・Svelte 5 で作り、`tajushin/vue`・`tajushin/react`・`tajushin/svelte`（React と Svelte は experimental）で編集するページで、
 フレームワークの部品のカード（特長・料金・お客様の声）がパレットに出る。Definition・初期の内容・CSS は 3 つで共通（`demo/lp/`）。
 テンプレートのページには、テンプレートごとに編集画面を開くボタンがある。
@@ -65,8 +65,9 @@ npm run dev      # http://localhost:5173/
 | `npm run check` | 型検査と単体テスト |
 | `npm run typecheck` | 型検査。Core が DOM に依存していないことも `tsconfig.core.json` で検査する。Vue の LP の `.vue` は vue-tsc（`tools/vue-tsc/`）で、Svelte の LP と `tajushin/svelte` の `.svelte` は svelte-check（`tools/svelte-check/`）で検査する |
 | `npm test` | 単体テスト（Vitest） |
-| `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを import map で読むバンドラ無しのデモを作る（ドキュメントも `dist/docs/` に入る）。Vue・React・Svelte の LP は Vite でバンドルして `dist/vue-lp/`・`dist/react-lp/`・`dist/svelte-lp/` に出す。写して使う例（`examples/`）も、配布物と一緒に `dist/quick-start/`・`dist/tajushin-php/` に出す |
-| `npm run build:site` | `npm run build` のうち、写して使う例を除いたもの（配布物・デモ・LP・ドキュメント）。GitHub Pages に出すもの（`.github/workflows/pages.yml`）。デモと LP は相対の URL で書いてあり、どこに置いても動く。ドキュメントだけは置く場所を知る必要があるので、サイトの一番上でないなら `TAJUSHIN_SITE_BASE`（`/tajushin/` など）で渡す |
+| `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを import map で読むバンドラ無しのデモを作る（ドキュメントも `dist/docs/` に入る）。Vue・React・Svelte の LP も（`npm run build:lp`）。写して使う例（`examples/`）も、配布物と一緒に `dist/quick-start/`・`dist/tajushin-php/` に出す |
+| `npm run build:site` | `npm run build` のうち、LP と写して使う例を除いたもの（配布物・デモ・ドキュメント）。GitHub Pages に出すもの（`.github/workflows/pages.yml`）。デモと LP は相対の URL で書いてあり、どこに置いても動く。ドキュメントだけは置く場所を知る必要があるので、サイトの一番上でないなら `TAJUSHIN_SITE_BASE`（`/tajushin/` など）で渡す |
+| `npm run build:lp` | Vue・React・Svelte の LP を Vite でバンドルして `dist/vue-lp/`・`dist/react-lp/`・`dist/svelte-lp/` に出す。`npm run build:site` の後に流す（build:site は `dist/` の中を作り直す）。Pages には出さないが、E2E の build モードがバンドルした Adapter を確かめるために使う |
 | `npm run build:lib` | 配布物（`dist/tajushin/`）だけを作る。バンドラを使わないサイトが `<script type="module">` と import map で読む、役割ごとの 4 つの ES モジュール（runtime・client・editor・richtext）と CSS、型（`types/`） |
 | `npm run preview` | `npm run build` で作った `dist/` を http://localhost:4173/ で配信する |
 | `npm run docs:dev` | 使い方のドキュメント（VitePress）の開発サーバ |

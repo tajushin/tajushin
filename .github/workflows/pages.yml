@@ -1,5 +1,6 @@
-# デモ・LP・ドキュメント（npm run build:site が dist/ に作るもの）を GitHub Pages（https://tajushin.github.io/tajushin/）に出す。
-# 写して使う例（examples/）は出さない。サイトの一番上に置く前提で作ってあり、Pages の下では動かない（build:site は作らない）。
+# デモ・ドキュメント（npm run build:site が dist/ に作るもの）を GitHub Pages（https://tajushin.github.io/tajushin/）に出す。
+# Vue・React・Svelte の LP（npm run build:lp）と、写して使う例（examples/）は出さない。LP は開発サーバ（npm run dev）で見る。
+# 例（examples/）はサイトの一番上に置く前提で作ってあり、Pages の下では動かない（build:site は作らない）。
 # 置く場所は actions/configure-pages の base_path から求めて渡すので、独自ドメインに変えても、ここは直さなくてよい。
 # Pages は、organization の無料プランでは public のリポジトリでしか使えないので、private の間は何もしない。
 # public にしたら、リポジトリの Settings → Pages の Source を「GitHub Actions」にすること。

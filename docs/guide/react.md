@@ -7,7 +7,7 @@
 `tajushin/react` は、React の部品をブロックの描き方に使う Adapter。**React 19.3 以上**が要る（Node の範囲を Fragment ref で知るため）。
 考え方と使えることは [Vue の部品で描く](/guide/vue) と同じで、違うのは部品の書き方と、プレビューで Node の範囲を知る仕組み。
 
-デモの「React の LP」（`demo/react-lp/`）が例になっている。Vue の LP と同じ Definition・初期の内容・CSS（`demo/lp/`）を使い、
+リポジトリの `demo/react-lp/` が例になっている（開発サーバ `npm run dev` の `/react-lp/` で開ける）。Vue の LP と同じ Definition・初期の内容・CSS（`demo/lp/`）を使い、
 部品だけを React で書いている。
 
 ```ts

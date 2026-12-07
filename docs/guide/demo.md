@@ -3,18 +3,20 @@
 リポジトリの `demo/` には、tajushin を後付けした「既存サイト」役のデモが入っている。
 ここではデモの起動と、デモで試せることを説明する。編集画面の操作そのものは[操作](/guide/editing)にある。
 
-デモサイトには 6 つのページがある。
+デモサイトには 3 つのページがある。
 
 - **トップ**（`demo/index.html`）… サイトのカスタムブロック（基本ブロックの派生の「装飾見出し」「お知らせ枠」）を主にしたページ
 - **基本ブロック**（`demo/blocks.html`）… tajushin の[基本ブロックセット](/guide/blocks)をひととおり並べたページ
 - **テンプレート**（`demo/layouts.html`）… 同じ内容を、骨格の違うページ（[テンプレート](/preview/)。お知らせ・特集・キャンペーン）に入れて
   編集するページ。テンプレートごとの解説と、そのテンプレートで編集画面を開くボタンがあり、
   テンプレートごとのカード（テンプレート固有ブロック）が出る
-- **Vue の LP**（`demo/vue-lp/`）… Vue 3 で作った LP。カード（特長・料金・お客様の声）とカードの並びは Vue の部品で、
+開発サーバ（`npm run dev`）では、Vue・React・Svelte の部品で描く例として、次の 3 つの LP も開ける。メニューには出さず、GitHub Pages にも出さない。
+
+- **Vue の LP**（`demo/vue-lp/`。`/vue-lp/`）… Vue 3 で作った LP。カード（特長・料金・お客様の声）とカードの並びは Vue の部品で、
   [tajushin/vue](/guide/vue) で描く。パレットの「LP のカード」から足せ、基本ブロックのグリッドの中にも置ける
-- **React の LP**（`demo/react-lp/`）… 同じ LP を React で作ったもの。[tajushin/react](/guide/react)（experimental）で描く。
+- **React の LP**（`demo/react-lp/`。`/react-lp/`）… 同じ LP を React で作ったもの。[tajushin/react](/guide/react)（experimental）で描く。
   Definition・初期の内容・CSS は Vue の LP と共通（`demo/lp/`）で、描き方（部品）だけが違う
-- **Svelte の LP**（`demo/svelte-lp/`）… 同じ LP を Svelte 5 で作ったもの。[tajushin/svelte](/guide/svelte)（experimental）で描く
+- **Svelte の LP**（`demo/svelte-lp/`。`/svelte-lp/`）… 同じ LP を Svelte 5 で作ったもの。[tajushin/svelte](/guide/svelte)（experimental）で描く
 
 ページの内容は別々に保存する（Root はトップが `home`、基本ブロックが `blocks`、テンプレートのページが `layouts`。`#content` の `data-root` に書く。Vue の LP は `vue-lp`、React の LP は `react-lp`、Svelte の LP は `svelte-lp`）。
 

@@ -7,7 +7,7 @@
 `tajushin/svelte` は、Svelte 5 の部品をブロックの描き方に使う Adapter。
 考え方と使えることは [Vue の部品で描く](/guide/vue) と同じで、違うのは部品の書き方と、公開ページで描く部品の渡し方。
 
-デモの「Svelte の LP」（`demo/svelte-lp/`）が例になっている。Vue・React の LP と同じ Definition・初期の内容・CSS（`demo/lp/`）を使い、
+リポジトリの `demo/svelte-lp/` が例になっている（開発サーバ `npm run dev` の `/svelte-lp/` で開ける）。Vue・React の LP と同じ Definition・初期の内容・CSS（`demo/lp/`）を使い、
 部品だけを Svelte で書いている。
 
 ```ts
