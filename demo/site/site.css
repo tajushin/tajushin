@@ -92,7 +92,7 @@ body {
   font-weight: 700;
 }
 
-/* 右上のデモの操作。ドキュメントへのリンク・初期の内容に戻す・編集のボタン */
+/* 右上のデモの操作。ドキュメントへのリンク・編集画面の 3 つの開き方・初期の内容に戻す（右端） */
 .edit-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -109,7 +109,20 @@ body {
   color: var(--site-ink);
 }
 
+/*
+ * 編集画面の 3 つの開き方（ページの中で編集・全画面で編集・管理画面の枠で編集）。ほかの操作と少し離してまとめる。
+ * 左から ?tour の吹き出しが指す順に並べ、吹き出しの「次へ」で右へ進むようにする
+ */
+.edit-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 4px;
+}
+
+/* 「管理画面の枠で編集」はほかのページに移るのでリンク（<a>）だが、ほかの 2 つと同じボタンの見た目にする */
 .edit-button {
+  display: inline-block;
   padding: 5px 12px;
   border: 1px solid var(--site-ink);
   border-radius: 999px;
@@ -117,6 +130,8 @@ body {
   color: #fff;
   font: inherit;
   font-size: 13px;
+  line-height: inherit;
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -137,7 +152,7 @@ body {
   outline-offset: 2px;
 }
 
-/* 枠線のボタン。「全画面で編集」（主に勧める「ページの中で編集」より一段控えめにし、「初期の内容に戻す」よりは目立たせる） */
+/* 枠線のボタン。「全画面で編集」と「管理画面の枠で編集」（主に勧める「ページの中で編集」より一段控えめにし、「初期の内容に戻す」よりは目立たせる） */
 .edit-button--outline {
   background: #fff;
   color: var(--site-ink);
@@ -178,6 +193,7 @@ body {
 
 .tour-title {
   margin: 0 0 4px;
+  padding-right: 24px;
   font-size: 15px;
   font-weight: 700;
 }
@@ -186,9 +202,40 @@ body {
   margin: 0;
 }
 
+/* 吹き出しの右上の ×。見出しは × に重ならないよう右を空ける（.tour-title） */
 .tour-close {
-  display: block;
-  margin: 10px 0 0 auto;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* 吹き出しの下の操作。右に何段目かと「戻る」「次へ」（最後の段は「閉じる」） */
+.tour-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.tour-count {
+  margin-right: auto;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+.tour-back,
+.tour-next {
   padding: 3px 12px;
   border: 1px solid rgb(255 255 255 / 0.5);
   border-radius: 999px;
@@ -198,13 +245,31 @@ body {
   cursor: pointer;
 }
 
-.tour-close:hover {
+/* 進む操作は塗って目立たせる */
+.tour-next {
+  border-color: #fff;
+  background: #fff;
+  color: var(--site-ink);
+}
+
+.tour-close:hover,
+.tour-back:hover {
   background: rgb(255 255 255 / 0.12);
 }
 
-.tour-close:focus-visible {
+.tour-next:hover {
+  background: rgb(255 255 255 / 0.85);
+}
+
+.tour-close:focus-visible,
+.tour-back:focus-visible,
+.tour-next:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
+}
+
+.tour-nav [hidden] {
+  display: none;
 }
 
 /* 吹き出しを出している間、本文を少し暗くする幕。上メニュー（z-index: 10）の下で、本文の上に重ねる */

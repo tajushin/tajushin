@@ -289,7 +289,7 @@ for (const lp of ["vue-lp", "react-lp", "svelte-lp"]) {
 }
 
 test.describe("?tour を付けて開いたときの吹き出し", () => {
-  test("「ページの中で編集」を指し、「閉じる」で消えて URL から ?tour が外れる。?tour を付けて開き直すとまた出る", async ({ page }) => {
+  test("「ページの中で編集」を指し、右上の × で消えて URL から ?tour が外れる。?tour を付けて開き直すとまた出る", async ({ page }) => {
     await page.goto("/?tour");
     const tour = page.locator(".tour");
     await expect(tour).toBeVisible();
@@ -301,7 +301,7 @@ test.describe("?tour を付けて開いたときの吹き出し", () => {
     const box = (await tour.boundingBox())!;
     expect(box.y).toBeGreaterThan(button.y + button.height);
 
-    await tour.getByRole("button", { name: "閉じる" }).click();
+    await tour.getByRole("button", { name: "吹き出しを閉じる" }).click();
     await expect(tour).toHaveCount(0);
     await expect(target).toBeFocused();
     // 説明は、ボタンの title に戻る
@@ -316,6 +316,63 @@ test.describe("?tour を付けて開いたときの吹き出し", () => {
     // 閉じたことは覚えないので、?tour を付けて開き直すとまた出る
     await page.goto("/?tour");
     await expect(page.locator(".tour")).toBeVisible();
+  });
+
+  test("「次へ」「戻る」で 3 つの開き方を順に指し、URL の番号も書き換える（履歴は増やさない）", async ({ page }) => {
+    await page.goto("/?tour");
+    const tour = page.locator(".tour");
+    await expect(tour).toContainText("1 / 3");
+    await expect(tour.getByRole("button", { name: "戻る" })).toBeHidden();
+    const historyLength = await page.evaluate(() => history.length);
+
+    const overlay = page.getByRole("button", { name: "ページの中で編集" });
+    const dialog = page.getByRole("button", { name: "全画面で編集" });
+    const admin = page.getByRole("link", { name: "管理画面の枠で編集" });
+    await expect(admin).toHaveAttribute("href", "admin.html");
+
+    await tour.getByRole("button", { name: "次へ" }).click();
+    await expect(tour).toContainText("2 / 3");
+    await expect(page).toHaveURL((url) => url.searchParams.get("tour") === "2");
+    await expect(dialog).toHaveAttribute("data-tour-target");
+    await expect(dialog).toHaveAccessibleDescription(/画面全体を覆う編集画面が開きます/);
+    // 前の段のボタンからは、印と説明が外れる
+    await expect(overlay).not.toHaveAttribute("data-tour-target");
+    await expect(overlay).toHaveAccessibleDescription("このページを見ているまま、その上に編集の道具を重ねて開く");
+    // 吹き出しは、指すボタンの下に出る
+    const button = (await dialog.boundingBox())!;
+    expect((await tour.boundingBox())!.y).toBeGreaterThan(button.y + button.height);
+
+    await tour.getByRole("button", { name: "次へ" }).click();
+    await expect(tour).toContainText("3 / 3");
+    await expect(page).toHaveURL((url) => url.searchParams.get("tour") === "3");
+    await expect(admin).toHaveAttribute("data-tour-target");
+    await expect(admin).toHaveAccessibleDescription(/管理画面の中に編集画面を置いた例です/);
+    // 最後の段では「次へ」が「閉じる」になる
+    await expect(tour.getByRole("button", { name: "次へ" })).toHaveCount(0);
+    await expect(tour.getByRole("button", { name: "閉じる", exact: true })).toBeFocused();
+
+    await tour.getByRole("button", { name: "戻る" }).click();
+    await expect(tour).toContainText("2 / 3");
+    await expect(page).toHaveURL((url) => url.searchParams.get("tour") === "2");
+    await expect(admin).not.toHaveAttribute("data-tour-target");
+    expect(await page.evaluate(() => history.length)).toBe(historyLength);
+
+    // 最後の段の「閉じる」で消え、指していたリンクにフォーカスが移る
+    await tour.getByRole("button", { name: "次へ" }).click();
+    await tour.getByRole("button", { name: "閉じる", exact: true }).click();
+    await expect(tour).toHaveCount(0);
+    await expect(admin).toBeFocused();
+    await expect(page).toHaveURL((url) => !url.searchParams.has("tour"));
+  });
+
+  test("?tour=3 で開くとその段から始まり、範囲の外の番号なら 1 段目から始まる", async ({ page }) => {
+    await page.goto("/?tour=3");
+    await expect(page.locator(".tour")).toContainText("3 / 3");
+    await expect(page.getByRole("link", { name: "管理画面の枠で編集" })).toHaveAttribute("data-tour-target");
+
+    await page.goto("/?tour=9");
+    await expect(page.locator(".tour")).toContainText("1 / 3");
+    await expect(page).toHaveURL((url) => url.searchParams.get("tour") === "1");
   });
 
   test("?tour が無ければ出ない", async ({ page }) => {

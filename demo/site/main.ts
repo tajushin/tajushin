@@ -234,9 +234,8 @@ if (isPreview) {
   document.querySelector("#reset-demo")!.addEventListener("click", async () => {
     if (await resetDemo()) await renderPage();
   });
-  // URL に ?tour があれば、「ページの中で編集」のボタンを吹き出しで示す（テンプレートのページでは押せないので出さない）
-  const tourTarget = document.querySelector<HTMLButtonElement>('button[data-preview="page"][data-placement="overlay"]');
-  if (tourTarget) startTour(tourTarget);
+  // URL に ?tour があれば、編集画面の 3 つの開き方を吹き出しで順に示す（テンプレートのページでは編集のボタンを押せないので出さない）
+  startTour();
   if (import.meta.hot) {
     import.meta.hot.accept("./renderer", (mod) => {
       if (!mod) return;
