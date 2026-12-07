@@ -343,14 +343,20 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
   const zoomValue = h("button", { type: "button", class: "zoom-value", title: "100% にする" }, "100%");
   const zoomInButton = h("button", { type: "button", title: "拡大", "aria-label": "拡大" }, "＋");
   const zoomGroup = h("div", { class: "zoom", role: "group", "aria-label": "プレビューの倍率" }, zoomOutButton, zoomValue, zoomInButton);
-  const fitToggle = toolbarButton("fit", "幅に合わせる", "プレビューの幅が枠より広ければ、枠の幅に収まるまで縮める（50% まで）");
-  fitToggle.classList.add("fit-toggle");
+  const fitToggle = toolbarButton("fit", "幅に合わせる", "幅に合わせる: プレビューの幅が枠より広ければ、枠の幅に収まるまで縮める（50% まで）");
+  // 使う機会が少ないので、幅によらずアイコンだけにする（名前は読み上げと title で伝える。editor.css）
+  fitToggle.classList.add("fit-toggle", "icon-only");
   zoomOutButton.addEventListener("click", () => stepZoom(-1));
   zoomInButton.addEventListener("click", () => stepZoom(1));
   zoomValue.addEventListener("click", () => previews.setZoom(previews.active, 1));
   fitToggle.addEventListener("click", () => previews.setZoom(previews.active, previews.active.zoom === "fit" ? 1 : "fit"));
   /** 畳むかの切り替え。文脈を持つプレビューがあるときだけ出す */
-  const collapseToggle = toolbarButton("collapse", "出ないブロックを畳む", "今のプレビューで表示条件を満たさないブロックを、名札だけの行に畳む");
+  const collapseToggle = toolbarButton(
+    "collapse",
+    "出ないブロックを畳む",
+    "出ないブロックを畳む: 今のプレビューで表示条件を満たさないブロックを、名札だけの行に畳む",
+  );
+  collapseToggle.classList.add("icon-only"); // 「幅に合わせる」と同じく、アイコンだけにする
   collapseToggle.setAttribute("aria-pressed", "true");
   collapseToggle.addEventListener("click", () => {
     collapseUnshown = !collapseUnshown;
@@ -429,9 +435,10 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
     h("span", { class: "page-id" }, `ページ: ${session.rootId}`),
     ...(placedOverlay ? [] : [paletteToggle]),
     ...(switchable ? [previewSwitch] : []),
-    ...(hasContext ? [collapseToggle] : []),
+    // 倍率の操作の右に、使う機会の少ない切り替え（幅に合わせる・出ないブロックを畳む）をアイコンだけで並べる
     zoomGroup,
     fitToggle,
+    ...(hasContext ? [collapseToggle] : []),
     h("span", { class: "spacer" }),
     status,
     ...(placedOverlay ? [] : [inspectorToggle]),

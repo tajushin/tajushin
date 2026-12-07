@@ -258,6 +258,43 @@ h2 {
 }
 
 /*
+ * 使う機会の少ない切り替え（幅に合わせる・出ないブロックを畳む）は、幅によらずアイコンだけにする。
+ * 名前は aria-label（読み上げ）と title（ポインタを載せたとき）で伝える
+ */
+.toolbar button.icon-only {
+  padding: 4px 8px;
+}
+
+.toolbar button.icon-only .toolbar-icon {
+  display: inline-flex;
+}
+
+.toolbar button.icon-only .toolbar-label {
+  display: none;
+}
+
+/*
+ * 押してある見た目も控えめにする。押していなければ背景を付けずにアイコンを暗く、押してあれば黒地のままアイコンだけを明るくする
+ * （ほかの切り替えのように明るい背景にすると、使う機会が少ないのに目立つ）
+ */
+.toolbar button.icon-only:not([aria-pressed="true"]) {
+  border-color: transparent;
+  background: transparent;
+  color: #9198a1;
+}
+
+.toolbar button.icon-only[aria-pressed="true"] {
+  border-color: #3d444d;
+  background: #2d333b;
+  color: #fff;
+}
+
+.toolbar button.icon-only:hover:not(:disabled) {
+  background: #3d444d;
+  color: #fff;
+}
+
+/*
  * ボタンをつなげて並べる組。プレビューの切り替え（見せているものを明るくする）と、
  * プレビューの倍率（縮小・今の倍率・拡大）
  */
