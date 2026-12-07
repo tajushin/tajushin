@@ -107,3 +107,66 @@ for (const lp of ["vue-lp", "react-lp", "svelte-lp"]) {
     await expect(dialog).toBeHidden();
   });
 }
+
+test.describe("?tour を付けて開いたときの吹き出し", () => {
+  test("「ページの中で編集」を指し、「閉じる」で消えて URL から ?tour が外れる。?tour を付けて開き直すとまた出る", async ({ page }) => {
+    await page.goto("/?tour");
+    const tour = page.locator(".tour");
+    await expect(tour).toBeVisible();
+    await expect(tour).toContainText("まずはここをクリック");
+    const target = page.getByRole("button", { name: "ページの中で編集" });
+    await expect(target).toHaveAccessibleDescription(/このページの中に編集画面が開きます/);
+    // 吹き出しはボタンの下に出る
+    const button = (await target.boundingBox())!;
+    const box = (await tour.boundingBox())!;
+    expect(box.y).toBeGreaterThan(button.y + button.height);
+
+    await tour.getByRole("button", { name: "閉じる" }).click();
+    await expect(tour).toHaveCount(0);
+    await expect(target).toBeFocused();
+    // 説明は、ボタンの title に戻る
+    await expect(target).toHaveAccessibleDescription("上のメニューを残したまま、このページの中に編集画面を開く");
+
+    // URL から ?tour が外れ、読み込み直しても出ない
+    await expect(page).toHaveURL((url) => !url.searchParams.has("tour") && url.pathname === "/");
+    await page.reload();
+    await expect(page.locator("#content .tajushin-block").first()).toBeVisible();
+    await expect(page.locator(".tour")).toHaveCount(0);
+
+    // 閉じたことは覚えないので、?tour を付けて開き直すとまた出る
+    await page.goto("/?tour");
+    await expect(page.locator(".tour")).toBeVisible();
+  });
+
+  test("?tour が無ければ出ない", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("#content .tajushin-block").first()).toBeVisible();
+    await expect(page.locator(".tour")).toHaveCount(0);
+  });
+
+  test("出ている間は本文に幕を重ね、幕を押すと吹き出しと一緒に消える", async ({ page }) => {
+    await page.goto("/?tour");
+    const backdrop = page.locator(".tour-backdrop");
+    await expect(backdrop).toBeVisible();
+    // 本文の上を押す（上メニューのボタンが幕の上にあることは、次のテストが押して確かめる）
+    const header = (await page.locator(".site-header").boundingBox())!;
+    await page.mouse.click(header.x + 20, header.y + header.height + 200);
+    await expect(backdrop).toHaveCount(0);
+    await expect(page.locator(".tour")).toHaveCount(0);
+  });
+
+  test("編集のボタンを押しても消え、ほかのクエリとハッシュを残して ?tour だけが外れる", async ({ page }) => {
+    await page.goto("/blocks.html?tour&x=1#top");
+    await expect(page.locator(".tour")).toBeVisible();
+    await page.getByRole("button", { name: "全画面で編集" }).click();
+    await expect(page.locator(".tour")).toHaveCount(0);
+    await expect(page.locator(".tour-backdrop")).toHaveCount(0);
+    await expect(page).toHaveURL((url) => url.pathname === "/blocks.html" && url.search === "?x=1" && url.hash === "#top");
+  });
+
+  test("テンプレートのページには出ない（ページの編集のボタンを押せない）", async ({ page }) => {
+    await page.goto("/layouts.html?tour");
+    await expect(page.locator("#content .tajushin-block").first()).toBeVisible();
+    await expect(page.locator(".tour")).toHaveCount(0);
+  });
+});

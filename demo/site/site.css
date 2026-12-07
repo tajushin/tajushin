@@ -147,6 +147,112 @@ body {
   background: var(--site-bg);
 }
 
+/*
+ * ?tour を付けて開いた人への吹き出し（site/tour.ts）。上メニューの中に置き、指すボタンの下に出す（位置は tour.ts が top・left で決める）。
+ * 矢印は --tour-arrow-x（吹き出しの左端からの距離）を指す
+ */
+.tour {
+  position: absolute;
+  width: min(320px, calc(100vw - 16px));
+  margin-top: 14px;
+  padding: 14px 16px 12px;
+  border-radius: 10px;
+  background: var(--site-ink);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.7;
+  box-shadow: 0 12px 32px -8px rgb(29 36 51 / 0.45);
+  animation: tour-in 0.25s ease-out;
+}
+
+.tour::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: var(--tour-arrow-x, 50%);
+  width: 12px;
+  height: 12px;
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.tour-title {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.tour-text {
+  margin: 0;
+}
+
+.tour-close {
+  display: block;
+  margin: 10px 0 0 auto;
+  padding: 3px 12px;
+  border: 1px solid rgb(255 255 255 / 0.5);
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tour-close:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+
+.tour-close:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* 吹き出しを出している間、本文を少し暗くする幕。上メニュー（z-index: 10）の下で、本文の上に重ねる */
+.tour-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: rgb(29 36 51 / 0.4);
+  animation: tour-fade 0.25s ease-out;
+}
+
+/* 吹き出しが指しているボタン。周りに輪を出し、繰り返し広げて目を引く */
+.edit-button[data-tour-target] {
+  box-shadow: 0 0 0 3px var(--site-accent);
+  animation: tour-pulse 1.6s ease-out infinite;
+}
+
+@keyframes tour-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes tour-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes tour-pulse {
+  0% {
+    box-shadow: 0 0 0 3px var(--site-accent), 0 0 0 3px color-mix(in srgb, var(--site-accent) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 3px var(--site-accent), 0 0 0 14px transparent;
+  }
+}
+
+/* アニメーションを減らす設定では、輪は広げずに出したままにする */
+@media (prefers-reduced-motion: reduce) {
+  .tour,
+  .tour-backdrop,
+  .edit-button[data-tour-target] {
+    animation: none;
+  }
+}
+
 /* 押せないボタン（テンプレートのページの「ページの中で編集」「全画面で編集」と、編集画面を開いている間の編集のボタン・「初期の内容に戻す」） */
 .edit-button:disabled {
   border-color: var(--site-line);

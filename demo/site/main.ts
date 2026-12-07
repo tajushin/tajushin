@@ -10,6 +10,7 @@ import { DEMO_STORAGE_PREFIX, resetDemo } from "./reset";
 import { renderer as initialRenderer } from "./renderer";
 import { addTemplateBlocks, createBlocksSeed, createHomeSeed, createLayoutsSeed } from "./seed";
 import { TEMPLATES, campaignHue } from "./template-blocks";
+import { startTour } from "./tour";
 
 // サイトの CSS は index.html の <link> で読む。HTML で渡すテンプレートにも足すので URL を求めておく
 // （バンドラを使わない npm run build のデモでも同じコードで動くように、Vite の ?url を使わない）
@@ -253,6 +254,9 @@ if (isPreview) {
   document.querySelector("#reset-demo")!.addEventListener("click", async () => {
     if (await resetDemo()) await renderPage();
   });
+  // URL に ?tour があれば、「ページの中で編集」のボタンを吹き出しで示す（テンプレートのページでは押せないので出さない）
+  const tourTarget = document.querySelector<HTMLButtonElement>('button[data-preview="page"][data-placement="inline"]');
+  if (tourTarget) startTour(tourTarget);
   if (import.meta.hot) {
     import.meta.hot.accept("./renderer", (mod) => {
       if (!mod) return;
