@@ -1,5 +1,6 @@
 import "../lp/lp.css";
 import { mount } from "svelte";
+import type { EditorPlacement } from "tajushin/editor";
 import { createLpHost } from "../lp/host";
 import App from "./App.svelte";
 import { renderer } from "./renderer";
@@ -12,7 +13,12 @@ const host = createLpHost("svelte-lp", "Svelte 5");
 // 外枠の DOM は mount の中で作られるので、この後すぐに本文の場所（.lp-root）を使える
 const app = mount(App, {
   target: document.querySelector("#app")!,
-  props: { renderer, preview: host.isPreview, onEdit: () => void host.openEditor(), onReset: () => void host.reset() },
+  props: {
+    renderer,
+    preview: host.isPreview,
+    onEdit: (placement: EditorPlacement) => void host.openEditor(placement),
+    onReset: () => void host.reset(),
+  },
 });
 const root = document.querySelector<HTMLElement>(".lp-root")!;
 

@@ -1,6 +1,6 @@
 import { enableBlocks } from "tajushin/blocks/client";
 import { isFixedTemplateBlock, type Node, type Registry, type RootSnapshot } from "tajushin/core";
-import type { MountEditorPreviews } from "tajushin/editor";
+import type { EditorPlacement, MountEditorPreviews } from "tajushin/editor";
 import { renderPublished } from "tajushin/renderer";
 import { createLocalStorageAdapter, loadOrCreate } from "tajushin/storage";
 import { basicBlockSet } from "tajushin/blocks";
@@ -26,6 +26,9 @@ const noticeTemplateUrl = new URL("templates/notice.html", siteRoot).href;
 // 同じページが 2 通りに動く:
 //   通常       … 保存された内容を公開モードで描き、「編集」の各ボタンで Editor を開く
 //   ?tajushin=preview … Editor のプレビュー iframe として、Preview Agent を起動する
+// Editor の置き方は 2 通り。ボタンの data-placement で選ぶ（省いたら全画面）:
+//   ページの中（"inline"） … 上メニューの下に置き、ページの内容と入れ替える。上メニューは使えるまま
+//   全画面（"dialog"）     … 画面全体を覆う
 
 /**
  * ページごとの、内容を保存する単位（Root）。名前は描く場所（#content）の data-root に書く。
@@ -166,7 +169,22 @@ async function renderPage(): Promise<void> {
 
 let editorOpen = false;
 
-async function openEditor(mode: PreviewMode): Promise<void> {
+/**
+ * 編集のボタンと「初期の内容に戻す」。Editor を開いている間は押せなくする（ページの中に置いた Editor では、上メニューが使えるまま。
+ * 開いている内容を消したり、2 つ目を開こうとしたりしない）。HTML で初めから押せないもの（テンプレートのページの編集のボタン）は含めない
+ */
+const demoButtons = [...document.querySelectorAll<HTMLButtonElement>("button[data-preview], #reset-demo")].filter(
+  (button) => !button.disabled,
+);
+
+/** Editor を開いている間の、ページの状態。ページの中に置くときは、上メニューの下を Editor で埋める（site.css） */
+function setEditing(placement: EditorPlacement | null): void {
+  for (const button of demoButtons) button.disabled = placement !== null;
+  if (placement === "inline") document.body.dataset.editing = placement;
+  else delete document.body.dataset.editing;
+}
+
+async function openEditor(mode: PreviewMode, placement: EditorPlacement): Promise<void> {
   if (editorOpen) return;
   editorOpen = true;
   try {
@@ -174,8 +192,9 @@ async function openEditor(mode: PreviewMode): Promise<void> {
       import("tajushin/editor"),
       previewSource(mode),
     ]);
-    await mountEditor({
+    const opening = mountEditor({
       container: document.querySelector<HTMLElement>("#tajushin-editor")!,
+      placement,
       registry,
       storage,
       rootId: ROOT_ID,
@@ -186,13 +205,20 @@ async function openEditor(mode: PreviewMode): Promise<void> {
       // 画像は保存するときに IndexedDB に入れ、サイトの media/ の下で公開する。公開パスは指定でき、
       // 空欄なら中身の SHA-256 から自動で決まる（"auto" は自動だけ、"manual" は指定だけ）
       assets: createMediaDriver("either", siteRoot),
+      // 閉じたら、押したボタンにフォーカスが戻る（ここで押せるようにしておく）
       onClose: ({ saved }) => {
         editorOpen = false;
+        setEditing(null);
         if (saved) void renderPage();
       },
     });
+    // ボタンを押せなくするのは、Editor が開く前のフォーカス（押したボタン）を覚えてから（mountEditor を呼んだ直後）。
+    // 先に押せなくすると、読み込みを待つ間にフォーカスがボタンから外れ、閉じたときに戻せない
+    setEditing(placement);
+    await opening;
   } catch (err) {
     editorOpen = false;
+    setEditing(null);
     console.error(err);
     // 知らせは tajushin のダイアログで出す（window.alert() の代わり）。Editor を読み込めなかったときは alert に戻る
     const message = err instanceof Error ? err.message : String(err);
@@ -221,7 +247,8 @@ if (isPreview) {
   // 端末の境目をまたいだら、表示条件を評価し直して描き直す
   spQuery.addEventListener("change", () => void renderPage());
   for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-preview]")) {
-    button.addEventListener("click", () => void openEditor(button.dataset.preview as PreviewMode));
+    const placement = (button.dataset.placement ?? "dialog") as EditorPlacement;
+    button.addEventListener("click", () => void openEditor(button.dataset.preview as PreviewMode, placement));
   }
   document.querySelector("#reset-demo")!.addEventListener("click", async () => {
     if (await resetDemo()) await renderPage();

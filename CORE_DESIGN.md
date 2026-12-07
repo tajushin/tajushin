@@ -987,7 +987,7 @@ defineType({
 
 1〜4 は実装した（利用者向けの説明は `docs/guide/open-editor.md` の「プレビューを切り替える」、`docs/guide/conditions.md` の
 「プレビューに出ないブロックを畳む」「今のプレビューの端末だけに出すブロックを足す」、`docs/preview/template-blocks.md` の
-「端末で骨格の違うテンプレート」）。デモの「このページを編集」と LP（Vue・React・Svelte）の編集画面は、PC と SP（幅 375px）の
+「端末で骨格の違うテンプレート」）。デモのページの編集のボタン（「ページの中で編集」「全画面で編集」）と LP（Vue・React・Svelte）の編集画面は、PC と SP（幅 375px）の
 プレビューを切り替える。
 
 ### 10.7 プレビューの倍率

@@ -6,7 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 async function openEditor(page: Page): Promise<void> {
   await page.goto("/");
-  await page.getByRole("button", { name: "このページを編集" }).click();
+  await page.getByRole("button", { name: "全画面で編集" }).click();
   await expect(page.getByRole("button", { name: "閉じる" })).toBeVisible();
 }
 

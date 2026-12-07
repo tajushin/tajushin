@@ -137,7 +137,17 @@ body {
   outline-offset: 2px;
 }
 
-/* 押せない編集のボタン（テンプレートのページの「このページを編集」） */
+/* 枠線のボタン。「全画面で編集」（主に勧める「ページの中で編集」より一段控えめにし、「初期の内容に戻す」よりは目立たせる） */
+.edit-button--outline {
+  background: #fff;
+  color: var(--site-ink);
+}
+
+.edit-button--outline:hover {
+  background: var(--site-bg);
+}
+
+/* 押せないボタン（テンプレートのページの「ページの中で編集」「全画面で編集」と、編集画面を開いている間の編集のボタン・「初期の内容に戻す」） */
 .edit-button:disabled {
   border-color: var(--site-line);
   background: var(--site-line);
@@ -149,6 +159,25 @@ body {
   max-width: 720px;
   margin: 0 auto;
   padding: 40px 24px 64px;
+}
+
+/*
+ * ページの中で編集している間（main.ts の openEditor。mountEditor の placement: "inline"）。上メニューの下を編集画面で埋め、
+ * ページの内容（.content）は隠す（編集画面のプレビューに同じものが出る）。編集画面の高さは、置いた要素（#tajushin-editor）の高さで決まる
+ */
+body[data-editing="inline"] {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+body[data-editing="inline"] .content {
+  display: none;
+}
+
+body[data-editing="inline"] #tajushin-editor {
+  flex: 1;
+  min-height: 0;
 }
 
 /* テンプレートのページ（layouts.html）。解説はサイトの HTML で、その下に tajushin が描く「保存した内容」を続ける */

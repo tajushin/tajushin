@@ -1,6 +1,12 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
-// デモのサイト（demo/）が、保存した内容を描き、編集画面を開けること。E2E の仕組みが動いているかの確かめを兼ねる
+// デモのサイト（demo/）が、保存した内容を描き、編集画面を開けること。E2E の仕組みが動いているかの確かめを兼ねる。
+// 編集画面の置き方は 2 通り。「ページの中で編集」は上メニューの下に置き（placement: "inline"）、「全画面で編集」は画面全体を覆う
+
+/** ページの中に置いた編集画面（領域）。全画面のものは dialog */
+function editorRegion(page: Page): Locator {
+  return page.getByRole("region", { name: "tajushin の編集画面" });
+}
 
 test("トップに、保存した内容（初めは初期の内容）が描かれる @smoke", async ({ page }) => {
   await page.goto("/");
@@ -17,12 +23,87 @@ test("基本ブロックのページに、タブのブロックが描かれ、�
   await expect(tab).toHaveAttribute("aria-selected", "true");
 });
 
-test("「このページを編集」で編集画面が開き、閉じられる @smoke", async ({ page }) => {
+test("「全画面で編集」で編集画面が開き、閉じられる @smoke", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "このページを編集" }).click();
+  await page.getByRole("button", { name: "全画面で編集" }).click();
   // 編集画面は Shadow DOM の中の <dialog>（Playwright のロケータは開いた Shadow DOM の中も探す）
-  const close = page.getByRole("button", { name: "閉じる" });
-  await expect(close).toBeVisible();
-  await close.click();
-  await expect(close).toBeHidden();
+  const dialog = page.getByRole("dialog", { name: "tajushin の編集画面" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await expect(dialog).toBeHidden();
 });
+
+test("「ページの中で編集」で、上メニューの下に編集画面が開き、閉じるとページの内容に戻る @smoke", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  const content = page.locator("#content");
+  await expect(content.locator(".tajushin-block").first()).toBeVisible();
+  const open = page.getByRole("button", { name: "ページの中で編集" });
+  await open.click();
+
+  // 上メニューは残り、その下から画面の下端までを編集画面が埋める。ページの内容は隠す
+  const editor = editorRegion(page);
+  await expect(editor).toBeVisible();
+  await expect(content).toBeHidden();
+  const header = (await page.locator(".site-header").boundingBox())!;
+  const box = (await editor.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+  expect(Math.round(box.y + box.height)).toBe(800);
+
+  // 開いている間は、編集のボタンと「初期の内容に戻す」を押せない（上メニューのリンクは使える）
+  await expect(open).toBeDisabled();
+  await expect(page.getByRole("button", { name: "全画面で編集" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "初期の内容に戻す" })).toBeDisabled();
+  await expect(page.getByRole("link", { name: "基本ブロック" })).toBeEnabled();
+
+  await editor.getByRole("button", { name: "閉じる" }).click();
+  await expect(editor).toBeHidden();
+  await expect(content).toBeVisible();
+  await expect(open).toBeEnabled();
+  await expect(open).toBeFocused();
+  await expect(page.getByRole("button", { name: "初期の内容に戻す" })).toBeEnabled();
+});
+
+test("テンプレートのページでは、ページの編集のボタンは押せないままで、テンプレートごとのボタンで開ける", async ({ page }) => {
+  await page.goto("/layouts.html");
+  await expect(page.getByRole("button", { name: "ページの中で編集" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "全画面で編集" })).toBeDisabled();
+  await page.getByRole("button", { name: "お知らせのテンプレートで編集" }).click();
+  const dialog = page.getByRole("dialog", { name: "tajushin の編集画面" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await expect(dialog).toBeHidden();
+  // 閉じても、ページの編集のボタンは押せないまま
+  await expect(page.getByRole("button", { name: "ページの中で編集" })).toBeDisabled();
+});
+
+for (const lp of ["vue-lp", "react-lp", "svelte-lp"]) {
+  test(`${lp} の「ページの中で編集」で、ヘッダーの下に編集画面が開き、閉じると LP に戻る`, async ({ page }) => {
+    await page.goto(`/${lp}/`);
+    const content = page.locator(".lp-content");
+    await expect(content.locator(".tajushin-block").first()).toBeVisible();
+    const open = page.getByRole("button", { name: "ページの中で編集" });
+    await open.click();
+
+    const editor = editorRegion(page);
+    await expect(editor).toBeVisible();
+    await expect(content).toBeHidden();
+    await expect(page.locator(".lp-footer")).toBeHidden();
+    await expect(page.locator(".lp-header")).toBeVisible();
+    await expect(open).toBeDisabled();
+    await expect(page.getByRole("button", { name: "全画面で編集" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "初期の内容に戻す" })).toBeDisabled();
+
+    await editor.getByRole("button", { name: "閉じる" }).click();
+    await expect(editor).toBeHidden();
+    await expect(content).toBeVisible();
+    // 押せるように戻してから、編集画面がフォーカスを戻す（フレームワークの描き直しを待たない）
+    await expect(open).toBeFocused();
+
+    await page.getByRole("button", { name: "全画面で編集" }).click();
+    const dialog = page.getByRole("dialog", { name: "tajushin の編集画面" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "閉じる" }).click();
+    await expect(dialog).toBeHidden();
+  });
+}

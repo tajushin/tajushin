@@ -14,7 +14,7 @@ export function createHomeSeed(registry: Registry): Node {
     textOf(
       registry,
       "<p>このデモサイトは、<strong><span class=\"tajushin-highlight-marker tajushin-highlight-bold\">tajushin</span></strong> を後付けした「既存のサイト」です。" +
-        "右上の「このページを編集」から、このページの内容をその場で変えられます。</p>",
+        "右上の「ページの中で編集」から、このページの内容をその場で変えられます（「全画面で編集」なら、画面全体に開きます）。</p>",
     ),
     frameOf(registry, "demo:callout", "このページのブロック", [
       textOf(
@@ -88,7 +88,7 @@ export function createBlocksSeed(registry: Registry): Node {
     }),
     textOf(
       registry,
-      "<p>tajushin が用意する基本ブロックセットを並べたページです。<br>右上の「このページを編集」から、このページの内容を変更できます。</p>" +
+      "<p>tajushin が用意する基本ブロックセットを並べたページです。<br>右上の「ページの中で編集」か「全画面で編集」から、このページの内容を変更できます。</p>" +
         "<p>編集画面でテキストを選び、もう一度クリックすると、その場で書き換えたり" +
         '<strong>重要</strong>・<span class="tajushin-italic">斜体</span>・' +
         '<span style="color: #dc2626">文字の色</span>・<span class="tajushin-color-accent">色の役割</span>・' +

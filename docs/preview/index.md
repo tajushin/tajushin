@@ -47,7 +47,7 @@ Editor とプレビューは postMessage だけでやり取りし、相手のオ
 
 ## デモでの切り替え
 
-デモでは、ヘッダーの「このページを編集」（ページ全体）と、テンプレートのページ（`demo/layouts.html`）のテンプレートごとの 3 つのボタンで方式を選ぶ。`demo/site/main.ts` の `previewSource` が、
+デモでは、ヘッダーの「ページの中で編集」「全画面で編集」（ページ全体）と、テンプレートのページ（`demo/layouts.html`）のテンプレートごとの 3 つのボタンで方式を選ぶ。`demo/site/main.ts` の `previewSource` が、
 ボタンごとに `preview` に渡すものを返している。
 
 <<< @/../demo/site/main.ts#previewSource

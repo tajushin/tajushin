@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ResolvedNode } from "tajushin/core";
+import type { EditorPlacement } from "tajushin/editor";
 import type { VueRenderer } from "tajushin/vue";
 
 // LP の外枠（ヘッダー・フッター）。tajushin が描くのは本文の場所（.lp-root）だけ。
@@ -8,7 +9,7 @@ import type { VueRenderer } from "tajushin/vue";
 // renderer は main.ts から受け取る（ここで import すると、renderer.ts を保存したときにこの部品も差し替えられ、
 // Agent が描いている .lp-root が作り直される）
 defineProps<{ renderer: VueRenderer; tree: ResolvedNode | null; preview: boolean }>();
-defineEmits<{ edit: []; reset: [] }>();
+defineEmits<{ edit: [placement: EditorPlacement]; reset: [] }>();
 </script>
 
 <template>
@@ -19,8 +20,10 @@ defineEmits<{ edit: []; reset: [] }>();
       <a class="lp-nav__link" href="../react-lp/">React の LP</a>
       <a class="lp-nav__link" href="../svelte-lp/">Svelte の LP</a>
       <a class="lp-nav__link" href="../docs/">ドキュメント</a>
-      <button type="button" class="lp-button lp-button--quiet" @click="$emit('reset')">初期の内容に戻す</button>
-      <button type="button" class="lp-button" @click="$emit('edit')">このページを編集</button>
+      <!-- data-lp-control は、編集画面を開いている間に押せなくするボタン（demo/lp/host.ts） -->
+      <button type="button" class="lp-button lp-button--quiet" data-lp-control @click="$emit('reset')">初期の内容に戻す</button>
+      <button type="button" class="lp-button lp-button--outline" data-lp-control @click="$emit('edit', 'dialog')">全画面で編集</button>
+      <button type="button" class="lp-button" data-lp-control @click="$emit('edit', 'inline')">ページの中で編集</button>
     </nav>
   </header>
   <main class="lp-content">
