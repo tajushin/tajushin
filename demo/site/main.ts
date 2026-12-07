@@ -28,8 +28,9 @@ const noticeTemplateUrl = new URL("templates/notice.html", siteRoot).href;
 //   通常       … 保存された内容を公開モードで描き、「編集」の各ボタンで Editor を開く
 //   ?tajushin=preview … Editor のプレビュー iframe として、Preview Agent を起動する
 // Editor の置き方は 2 通り。ボタンの data-placement で選ぶ（省いたら全画面）:
-//   ページの中（"inline"） … 上メニューの下に置き、ページの内容と入れ替える。上メニューは使えるまま
-//   全画面（"dialog"）     … 画面全体を覆う
+//   ページの中（"overlay"） … 見ているページと同じ大きさ・同じスクロール位置のプレビューを重ね、編集の道具をその上に出す
+//   全画面（"dialog"）      … 画面全体を覆い、プレビューを道具の間に描く
+// 管理画面の枠の中に置く置き方（"inline"）は、管理画面の例（admin.html・site/admin.ts）
 
 /**
  * ページごとの、内容を保存する単位（Root）。名前は描く場所（#content）の data-root に書く。
@@ -170,21 +171,6 @@ async function renderPage(): Promise<void> {
 
 let editorOpen = false;
 
-/**
- * 編集のボタンと「初期の内容に戻す」。Editor を開いている間は押せなくする（ページの中に置いた Editor では、上メニューが使えるまま。
- * 開いている内容を消したり、2 つ目を開こうとしたりしない）。HTML で初めから押せないもの（テンプレートのページの編集のボタン）は含めない
- */
-const demoButtons = [...document.querySelectorAll<HTMLButtonElement>("button[data-preview], #reset-demo")].filter(
-  (button) => !button.disabled,
-);
-
-/** Editor を開いている間の、ページの状態。ページの中に置くときは、上メニューの下を Editor で埋める（site.css） */
-function setEditing(placement: EditorPlacement | null): void {
-  for (const button of demoButtons) button.disabled = placement !== null;
-  if (placement === "inline") document.body.dataset.editing = placement;
-  else delete document.body.dataset.editing;
-}
-
 async function openEditor(mode: PreviewMode, placement: EditorPlacement): Promise<void> {
   if (editorOpen) return;
   editorOpen = true;
@@ -193,7 +179,7 @@ async function openEditor(mode: PreviewMode, placement: EditorPlacement): Promis
       import("tajushin/editor"),
       previewSource(mode),
     ]);
-    const opening = mountEditor({
+    await mountEditor({
       container: document.querySelector<HTMLElement>("#tajushin-editor")!,
       placement,
       registry,
@@ -206,20 +192,14 @@ async function openEditor(mode: PreviewMode, placement: EditorPlacement): Promis
       // 画像は保存するときに IndexedDB に入れ、サイトの media/ の下で公開する。公開パスは指定でき、
       // 空欄なら中身の SHA-256 から自動で決まる（"auto" は自動だけ、"manual" は指定だけ）
       assets: createMediaDriver("either", siteRoot),
-      // 閉じたら、押したボタンにフォーカスが戻る（ここで押せるようにしておく）
+      // "overlay" では、プレビューで見ていた位置へページをスクロールさせてから呼ばれる
       onClose: ({ saved }) => {
         editorOpen = false;
-        setEditing(null);
         if (saved) void renderPage();
       },
     });
-    // ボタンを押せなくするのは、Editor が開く前のフォーカス（押したボタン）を覚えてから（mountEditor を呼んだ直後）。
-    // 先に押せなくすると、読み込みを待つ間にフォーカスがボタンから外れ、閉じたときに戻せない
-    setEditing(placement);
-    await opening;
   } catch (err) {
     editorOpen = false;
-    setEditing(null);
     console.error(err);
     // 知らせは tajushin のダイアログで出す（window.alert() の代わり）。Editor を読み込めなかったときは alert に戻る
     const message = err instanceof Error ? err.message : String(err);
@@ -255,7 +235,7 @@ if (isPreview) {
     if (await resetDemo()) await renderPage();
   });
   // URL に ?tour があれば、「ページの中で編集」のボタンを吹き出しで示す（テンプレートのページでは押せないので出さない）
-  const tourTarget = document.querySelector<HTMLButtonElement>('button[data-preview="page"][data-placement="inline"]');
+  const tourTarget = document.querySelector<HTMLButtonElement>('button[data-preview="page"][data-placement="overlay"]');
   if (tourTarget) startTour(tourTarget);
   if (import.meta.hot) {
     import.meta.hot.accept("./renderer", (mod) => {

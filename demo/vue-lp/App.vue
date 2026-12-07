@@ -20,10 +20,9 @@ defineEmits<{ edit: [placement: EditorPlacement]; reset: [] }>();
       <a class="lp-nav__link" href="../react-lp/">React の LP</a>
       <a class="lp-nav__link" href="../svelte-lp/">Svelte の LP</a>
       <a class="lp-nav__link" href="../docs/">ドキュメント</a>
-      <!-- data-lp-control は、編集画面を開いている間に押せなくするボタン（demo/lp/host.ts） -->
-      <button type="button" class="lp-button lp-button--quiet" data-lp-control @click="$emit('reset')">初期の内容に戻す</button>
-      <button type="button" class="lp-button lp-button--outline" data-lp-control @click="$emit('edit', 'dialog')">全画面で編集</button>
-      <button type="button" class="lp-button" data-lp-control @click="$emit('edit', 'inline')">ページの中で編集</button>
+      <button type="button" class="lp-button lp-button--quiet" @click="$emit('reset')">初期の内容に戻す</button>
+      <button type="button" class="lp-button lp-button--outline" @click="$emit('edit', 'dialog')">全画面で編集</button>
+      <button type="button" class="lp-button" @click="$emit('edit', 'overlay')">ページの中で編集</button>
     </nav>
   </header>
   <main class="lp-content">

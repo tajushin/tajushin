@@ -20,7 +20,7 @@ export function startTour(target: HTMLButtonElement): void {
   text.className = "tour-text";
   text.id = "demo-tour-text";
   text.textContent =
-    "このページの中に編集画面が開きます。ブロックを足したり、文字を書き換えたりしてみてください。隣の「全画面で編集」は、画面全体に開きます。";
+    "見ているこのページの上に、編集の道具が重なって開きます。ブロックを足したり、文字を書き換えたりしてみてください。隣の「全画面で編集」は、道具を並べた編集画面を開きます。";
   const title = document.createElement("p");
   title.className = "tour-title";
   title.textContent = "まずはここをクリック";

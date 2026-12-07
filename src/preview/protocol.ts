@@ -88,6 +88,11 @@ export type ToPreview =
          * プレビューは、その Node を名札と文言の細い行で描く（RenderContext.collapsed）。省けば畳まない
          */
         collapsed?: Record<string, string>;
+        /**
+         * 描いた後に、文書をこの位置（文書の座標の px）へスクロールしてから rendered を返す（placement: "overlay" で、ページと位置を
+         * 合わせる。CORE_DESIGN.md 13.4.3）。読み込んで最初の描画にだけ付く。受けたプレビューは、その後のスクロールを scroll で知らせる
+         */
+        scroll?: { x: number; y: number };
       }
     >
   | Message<"select", { key: string | null; reveal: boolean; moves: BlockMoves; insertion: InsertionPoint | null }>
@@ -132,6 +137,8 @@ export type FromPreview =
   | Message<"setProp", { id: string; prop: string; value: string }>
   /** その場での編集を始めた・終えた。親は undo の履歴の区切りに使う */
   | Message<"editing", { active: boolean }>
+  /** 文書がスクロールした（render で scroll を受けたプレビューだけが、描くフレームごとに 1 回まで送る） */
+  | Message<"scroll", { x: number; y: number }>
   | Message<"error", { message: string }>;
 
 export function isProtocolMessage(data: unknown): data is { protocol: typeof PROTOCOL; type: string } {

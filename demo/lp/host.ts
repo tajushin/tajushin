@@ -27,8 +27,8 @@ export interface LpHost {
   /** プレビューとして、root に Preview Agent を起動する */
   startPreview(root: HTMLElement, renderer: Renderer): Promise<PreviewAgent>;
   /**
-   * 編集画面を開く。"inline" はヘッダーの下に置き、LP の本文とフッターと入れ替える（lp.css）。"dialog" は画面全体を覆う。
-   * 開いている間は、LP のアプリが描いた data-lp-control のボタン（編集・初期の内容に戻す）を押せなくする
+   * 編集画面を開く。"overlay" は、見ているページと同じ大きさ・同じスクロール位置のプレビューを重ね、編集の道具をその上に出す。
+   * "dialog" は画面全体を覆い、プレビューを道具の間に描く
    */
   openEditor(placement: EditorPlacement): Promise<void>;
   /** デモのすべてのページの内容と画像を消して、初期の内容に戻す（確かめてから） */
@@ -48,20 +48,6 @@ export function createLpHost(rootId: string, framework: string): LpHost {
   let show: ((tree: ResolvedNode) => void) | null = null;
   let renderCount = 0;
   let editorOpen = false;
-
-  /**
-   * 編集画面を開いている間の、ページの状態。ヘッダーの下に置くときは、ヘッダーの下を編集画面で埋める（lp.css）。
-   * 編集のボタンと「初期の内容に戻す」は押せなくする（ヘッダーの下に置いた編集画面では、ヘッダーが使えるまま。開いている内容を消したり、
-   * 2 つ目を開こうとしたりしない）。
-   * ボタンはフレームワークが描いたものだが、押せるかはここで DOM に直に付け外しする。編集画面は閉じた直後（onClose の直後）に
-   * 押したボタンへフォーカスを戻すので、それまでに押せるようにしておく必要があり、フレームワークの描き直し（Vue は次のマイクロタスク）では
-   * 間に合わない。部品は disabled を描かないので、フレームワークの描き直しとはぶつからない
-   */
-  function setEditing(placement: EditorPlacement | null): void {
-    if (placement === "inline") document.body.dataset.editing = placement;
-    else delete document.body.dataset.editing;
-    for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-lp-control]")) button.disabled = placement !== null;
-  }
 
   async function renderPage(): Promise<void> {
     const count = ++renderCount;
@@ -97,7 +83,7 @@ export function createLpHost(rootId: string, framework: string): LpHost {
       editorOpen = true;
       try {
         const { mountEditor } = await import("tajushin/editor");
-        const opening = mountEditor({
+        await mountEditor({
           container: document.querySelector<HTMLElement>("#tajushin-editor")!,
           placement,
           registry,
@@ -111,19 +97,13 @@ export function createLpHost(rootId: string, framework: string): LpHost {
           // パレットは、LP のカード → 基本ブロックセットの順
           blockSets: [lpBlockSet, basicBlockSet],
           assets: createMediaDriver("either", siteRoot),
-          // 閉じたら、押したボタンにフォーカスが戻る（ここで押せるようにしておく）
           onClose: ({ saved }) => {
             editorOpen = false;
-            setEditing(null);
             if (saved) void renderPage();
           },
         });
-        // ボタンを押せなくするのは、Editor が開く前のフォーカス（押したボタン）を覚えてから（site/main.ts と同じ）
-        setEditing(placement);
-        await opening;
       } catch (err) {
         editorOpen = false;
-        setEditing(null);
         console.error(err);
         const { alertDialog } = await import("tajushin/editor");
         await alertDialog({ title: "編集画面を開けませんでした", message: err instanceof Error ? err.message : String(err), error: true });

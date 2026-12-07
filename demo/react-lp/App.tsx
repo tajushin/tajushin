@@ -40,14 +40,13 @@ export function App({
             <a className="lp-nav__link" href="../docs/">
               ドキュメント
             </a>
-            {/* data-lp-control は、編集画面を開いている間に押せなくするボタン（demo/lp/host.ts） */}
-            <button type="button" className="lp-button lp-button--quiet" data-lp-control onClick={onReset}>
+            <button type="button" className="lp-button lp-button--quiet" onClick={onReset}>
               初期の内容に戻す
             </button>
-            <button type="button" className="lp-button lp-button--outline" data-lp-control onClick={() => onEdit("dialog")}>
+            <button type="button" className="lp-button lp-button--outline" onClick={() => onEdit("dialog")}>
               全画面で編集
             </button>
-            <button type="button" className="lp-button" data-lp-control onClick={() => onEdit("inline")}>
+            <button type="button" className="lp-button" onClick={() => onEdit("overlay")}>
               ページの中で編集
             </button>
           </nav>

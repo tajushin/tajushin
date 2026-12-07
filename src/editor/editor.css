@@ -15,7 +15,11 @@
   margin: 0;
   padding: 0;
   border: 0;
-  overflow: hidden;
+  /*
+   * はみ出しは切り、スクロールもさせない（hidden ではスクリプトからはスクロールできる。閉じたドロワーを画面の外に置いているので、
+   * 要素を画面内に出す処理などで編集画面ごと横にずれうる）
+   */
+  overflow: clip;
   font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
   color: #1f2328;
   background: #eef0f3;
@@ -76,6 +80,27 @@
   padding: 0 12px;
   background: #1f2328;
   color: #fff;
+}
+
+/* 左端の「tajushin」。編集中のアイコン（バッジ）を前に付ける */
+.brand-icon {
+  display: inline-flex;
+  margin-right: 6px;
+  vertical-align: -6px;
+}
+
+.toolbar-toggle-icon {
+  display: inline-flex;
+}
+
+.brand-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.toolbar-toggle-icon svg {
+  width: 24px;
+  height: 24px;
 }
 
 .brand {
@@ -140,16 +165,31 @@ input:disabled {
   background: #1a7f37;
 }
 
+/*
+ * パレットとインスペクタ。aside は枠と背景で、中身（.drawer-body）がスクロールする（aside をスクロールさせると、
+ * "overlay" で aside の外へはみ出させるドロワーの取っ手が切れる）
+ */
 .palette,
 .inspector {
-  overflow: auto;
-  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   background: #fff;
 }
 
+.drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 12px;
+}
+
 .palette {
-  padding-inline: 10px;
   border-right: 1px solid #d0d7de;
+}
+
+.palette .drawer-body {
+  padding-inline: 10px;
 }
 
 .inspector {
@@ -638,11 +678,15 @@ input[type="range"]:focus {
     padding: 4px 8px;
   }
 
+  /*
+   * 開くときは、すぐに見えるようにする（開いてすぐ、中へフォーカスを移せるように。見えない要素にはフォーカスが移らない）。
+   * 閉じるときは、動き終えてから見えなくする
+   */
   .palette,
   .inspector {
     transition:
       transform 160ms ease,
-      visibility 160ms;
+      visibility 0s 160ms;
   }
 
   .palette {
@@ -658,10 +702,13 @@ input[type="range"]:focus {
   }
 
   /* インスペクタは 640px 以下でだけドロワーになる（下の @container）。開いたときの見た目はパレットと同じ */
-  .app[data-drawer="palette"] .palette,
-  .app[data-drawer="inspector"] .inspector {
+  .app[data-drawer~="palette"] .palette,
+  .app[data-drawer~="inspector"] .inspector {
     transform: none;
     visibility: visible;
+    transition:
+      transform 160ms ease,
+      visibility 0s;
   }
 
   .app[data-drawer] .scrim {
@@ -736,9 +783,282 @@ input[type="range"]:focus {
   }
 }
 
+/*
+ * ページに重ねるとき（placement: "overlay"。CORE_DESIGN.md 13.4）。プレビューを Editor 全体（ウィンドウ全体）に余白なしで描き、
+ * ツールバー・パレット・インスペクタをその上に重ねる。パレットとインスペクタは Editor の幅によらずドロワーにし、幕は出さない
+ * （ドロワーを開いたまま、プレビューのブロックを選べる）。ツールバーは畳める。
+ * 狭いときの規則（上の @container）より後ろに置き、:host の分だけ強くして、どの幅でもこちらを効かせる
+ */
+:host([data-placement="overlay"]) {
+  /* ツールバーの高さ。押しやすいよう、"dialog" の 48px より高くする */
+  --toolbar-height: 56px;
+  /* ツールバーの下にぶら下げる取っ手の高さと、左右の取っ手の幅、取っ手どうしの隙間（index.ts の TAB_GAP と同じ） */
+  --tab-height: 30px;
+  --tab-side: 120px;
+  /* 開いているドロワーの取っ手の幅（文字は ◀・▶ だけにする） */
+  --tab-open: 36px;
+  --tab-gap: 8px;
+  /* ツールバーを畳む・出す取っ手の余白（上下左右でそろえる）と幅（アイコン 24px と左右の余白）。幅は開け閉めで変えない */
+  --toggle-padding: 6px;
+  --toggle-width: calc(24px + 2 * var(--toggle-padding));
+  /* ドロワーの幅（ツールバーを畳む取っ手が、開いたドロワーの取っ手を避けるのにも使う） */
+  --palette-width: min(280px, calc(100% - 48px));
+  --inspector-width: min(340px, calc(100% - 48px));
+}
+
+:host([data-placement="overlay"]) .app {
+  display: block;
+}
+
+:host([data-placement="overlay"]) .stage {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+}
+
+/* 幅を決めていないプレビューは、ページそのものに見えるよう、角丸と影を付けない */
+:host([data-placement="overlay"]) .frames .frame:not([data-width]) {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/*
+ * ツールバー（header）は 2 段の grid にする。上の段がボタンの列（.toolbar-row）、下の段がツールバーを畳む・出す取っ手。
+ * 畳むときは header ごと上の段の高さだけ上へずらし、取っ手を一緒に動かす（取っ手は上の端に残る）。
+ * header の下の段の、取っ手でないところはプレビューを覆うので、ポインタを受けない
+ */
+:host([data-placement="overlay"]) .toolbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-rows: var(--toolbar-height) var(--tab-height);
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  background: none;
+  pointer-events: none;
+  transition: transform 160ms ease;
+}
+
+:host([data-placement="overlay"]) .app[data-toolbar-hidden] .toolbar {
+  transform: translateY(calc(-1 * var(--toolbar-height)));
+}
+
+:host([data-placement="overlay"]) .toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-inline: 16px;
+  background: #1f2328;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.24);
+  pointer-events: auto;
+  /*
+   * 出すときは、すぐに見えるようにする（出してすぐ、中のボタンへフォーカスを移せるように）。
+   * 隠すときは、動き終えてから見えなくする（下の規則）。ドロワーも同じ
+   */
+  transition: visibility 0s;
+}
+
+:host([data-placement="overlay"]) .app[data-toolbar-hidden] .toolbar-row {
+  visibility: hidden;
+  transition: visibility 0s 160ms;
+}
+
+/*
+ * ツールバーの下にぶら下げる取っ手（index.ts の toolbarToggle と、パレット・インスペクタの開け閉めのボタン）の見た目。
+ * 開いているドロワーの取っ手は白くし、ドロワーとつなげて見せる
+ */
+:host([data-placement="overlay"]) .app .toolbar-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--tab-height);
+  padding: 0 14px;
+  border: 0;
+  border-radius: 0 0 8px 8px;
+  background: #1f2328;
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  box-shadow: 0 4px 10px rgb(0 0 0 / 0.2);
+  pointer-events: auto;
+}
+
+:host([data-placement="overlay"]) .app .toolbar-tab:hover {
+  background: #2d333b;
+}
+
+:host([data-placement="overlay"]) .app .toolbar-tab:focus-visible {
+  outline: 2px solid #0969da;
+  outline-offset: 2px;
+}
+
+/*
+ * ドロワーの取っ手。aside の上の端から外へはみ出させ、ドロワーと一緒に動かす（閉じていれば画面の端、開けばドロワーの外の端に付く）。
+ * aside は閉じている間 visibility: hidden なので、取っ手だけは見せる
+ */
+:host([data-placement="overlay"]) .app .palette-toggle,
+:host([data-placement="overlay"]) .app .inspector-toggle {
+  position: absolute;
+  top: 0;
+  width: var(--tab-side);
+  visibility: visible;
+}
+
+:host([data-placement="overlay"]) .app .palette-toggle {
+  left: 100%;
+  border-radius: 0 0 8px 0;
+}
+
+:host([data-placement="overlay"]) .app .inspector-toggle {
+  right: 100%;
+  border-radius: 0 0 0 8px;
+}
+
+:host([data-placement="overlay"]) .app .palette-toggle[aria-expanded="true"],
+:host([data-placement="overlay"]) .app .inspector-toggle[aria-expanded="true"] {
+  width: var(--tab-open);
+  padding: 0;
+  background: #fff;
+  color: #1f2328;
+}
+
+/*
+ * ツールバーを畳む・出す取っ手。header の下の段に置き、横の位置は --handle-position（0 が動ける範囲の左端、1 が右端。
+ * index.ts がドラッグと ← → で変える）。動ける範囲は、左右の取っ手の間（ドロワーを開いていれば、ドロワーの外の端に付いた取っ手の間）、
+ * 畳んでいるときは Editor の幅いっぱい（index.ts の handleRange と同じ）。範囲が変わると、ドロワーと同じ速さで避ける。
+ * 左の位置と、取っ手の幅に対するずらしを同じ割合にすると、0 でも 1 でも範囲からはみ出さない
+ */
+:host([data-placement="overlay"]) .app .toolbar-toggle {
+  --tab-min: calc(var(--tab-side) + var(--tab-gap));
+  --tab-max: calc(100% - var(--tab-side) - var(--tab-gap));
+  position: relative;
+  justify-self: start;
+  align-self: start;
+  width: var(--toggle-width);
+  padding: 0;
+  left: calc(var(--tab-min) + var(--handle-position, 0.5) * (var(--tab-max) - var(--tab-min)));
+  transform: translateX(calc(var(--handle-position, 0.5) * -100%));
+  /* 位置は left と transform の両方で決まるので、両方を同じように動かす（片方だけだと、途中で取っ手がずれて見える） */
+  transition:
+    left 160ms ease,
+    transform 160ms ease;
+  cursor: grab;
+  /* ドラッグで横に動かす。タッチでページをスクロールさせない */
+  touch-action: none;
+}
+
+:host([data-placement="overlay"]) .app .toolbar-toggle[data-dragging] {
+  transition: none;
+}
+
+:host([data-placement="overlay"]) .app .toolbar-toggle:active {
+  cursor: grabbing;
+}
+
+:host([data-placement="overlay"]) .app[data-drawer~="palette"] .toolbar-toggle {
+  --tab-min: calc(var(--palette-width) + var(--tab-open) + var(--tab-gap));
+}
+
+:host([data-placement="overlay"]) .app[data-drawer~="inspector"] .toolbar-toggle {
+  --tab-max: calc(100% - var(--inspector-width) - var(--tab-open) - var(--tab-gap));
+}
+
+
+/*
+ * 畳んだときの取っ手は、アイコンの左右と下の余白をそろえ、上は上の端に付くので詰める（高さはアイコンと余白で決まる）。
+ * 下の角は、取っ手の幅の半分で丸める（アイコンの丸に沿わせる）
+ */
+:host([data-placement="overlay"]) .app[data-toolbar-hidden] .toolbar-toggle {
+  height: auto;
+  padding: 3px var(--toggle-padding) var(--toggle-padding);
+  border-radius: 0 0 18px 18px;
+}
+
+/*
+ * ツールバーを畳んだら、ツールバーを出す取っ手だけを残し、左右の取っ手は隠す。
+ * 取っ手の動ける範囲は変えない（閉じた左右の取っ手の間。範囲を変えると、開け閉めのたびに取っ手が横に動く）
+ */
+:host([data-placement="overlay"]) .app[data-toolbar-hidden] .palette-toggle,
+:host([data-placement="overlay"]) .app[data-toolbar-hidden] .inspector-toggle {
+  display: none;
+}
+
+/* ドロワーは、ツールバーのすぐ下から出す */
+:host([data-placement="overlay"]) .palette,
+:host([data-placement="overlay"]) .inspector {
+  position: absolute;
+  top: var(--toolbar-height);
+  bottom: 0;
+  z-index: 2;
+  visibility: hidden;
+  transition:
+    transform 160ms ease,
+    visibility 0s 160ms;
+}
+
+/* 縁は影で見せ、枠線は付けない（枠線があると、外へはみ出させた取っ手がその分だけ内側にずれる） */
+:host([data-placement="overlay"]) .palette {
+  left: 0;
+  width: var(--palette-width);
+  border-right: 0;
+  box-shadow: 4px 0 16px rgb(31 35 40 / 0.16);
+  transform: translateX(-100%);
+}
+
+:host([data-placement="overlay"]) .inspector {
+  right: 0;
+  width: var(--inspector-width);
+  border-left: 0;
+  box-shadow: -4px 0 16px rgb(31 35 40 / 0.16);
+  transform: translateX(100%);
+}
+
+:host([data-placement="overlay"]) .app[data-drawer~="palette"] .palette,
+:host([data-placement="overlay"]) .app[data-drawer~="inspector"] .inspector {
+  transform: none;
+  visibility: visible;
+  transition:
+    transform 160ms ease,
+    visibility 0s;
+}
+
+:host([data-placement="overlay"]) .app .scrim {
+  display: none;
+}
+
+/* 狭いときに通知を出す帯（上の @container）は、高くしたツールバーと取っ手の下に出す */
+:host([data-placement="overlay"]) .status[data-notice] {
+  top: calc(var(--toolbar-height) + var(--tab-height));
+}
+
+/* 狭いときは、ボタンの列を詰める（"dialog" のツールバーと同じ） */
+@container tajushin-editor (max-width: 640px) {
+  :host([data-placement="overlay"]) .toolbar-row {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+}
+
+/* アニメーションを減らす設定では、ドロワーとツールバーを動かさない。開け閉めのどちらの状態の規則より強くする */
 @media (prefers-reduced-motion: reduce) {
-  .palette,
-  .inspector {
+  .app .palette,
+  .app .inspector,
+  .app[data-drawer] .palette,
+  .app[data-drawer] .inspector,
+  :host([data-placement="overlay"]) .app .palette,
+  :host([data-placement="overlay"]) .app .inspector,
+  :host([data-placement="overlay"]) .app[data-drawer] .palette,
+  :host([data-placement="overlay"]) .app[data-drawer] .inspector,
+  :host([data-placement="overlay"]) .app .toolbar,
+  :host([data-placement="overlay"]) .app[data-toolbar-hidden] .toolbar,
+  :host([data-placement="overlay"]) .app .toolbar-row,
+  :host([data-placement="overlay"]) .app[data-toolbar-hidden] .toolbar-row,
+  :host([data-placement="overlay"]) .app .toolbar-toggle {
     transition: none;
   }
 }

@@ -1,11 +1,23 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // デモのサイト（demo/）が、保存した内容を描き、編集画面を開けること。E2E の仕組みが動いているかの確かめを兼ねる。
-// 編集画面の置き方は 2 通り。「ページの中で編集」は上メニューの下に置き（placement: "inline"）、「全画面で編集」は画面全体を覆う
+// 編集画面の置き方は 2 通り。「ページの中で編集」はページに重ね（placement: "overlay"。CORE_DESIGN.md 13.4）、
+// 「全画面で編集」は道具の間にプレビューを描く（"dialog"）。どちらも Shadow DOM の中の <dialog> で開く
+// （Playwright のロケータは開いた Shadow DOM の中も探す）
 
-/** ページの中に置いた編集画面（領域）。全画面のものは dialog */
-function editorRegion(page: Page): Locator {
-  return page.getByRole("region", { name: "tajushin の編集画面" });
+/** 編集画面（"overlay" も "dialog" も、名前の付いた dialog） */
+function editorDialog(page: Page): Locator {
+  return page.getByRole("dialog", { name: "tajushin の編集画面" });
+}
+
+/** 要素（と中の要素）の動き（CSS の transition）が終わるのを待つ。位置を測る前に呼ぶ */
+async function settled(locator: Locator): Promise<void> {
+  await locator.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+}
+
+/** 編集画面の中の、見せているプレビューの iframe（プレビューが 1 つ目のもの） */
+function previewIframe(page: Page): Locator {
+  return page.locator(".tajushin-editor iframe").first();
 }
 
 test("トップに、保存した内容（初めは初期の内容）が描かれる @smoke", async ({ page }) => {
@@ -26,42 +38,196 @@ test("基本ブロックのページに、タブのブロックが描かれ、�
 test("「全画面で編集」で編集画面が開き、閉じられる @smoke", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "全画面で編集" }).click();
-  // 編集画面は Shadow DOM の中の <dialog>（Playwright のロケータは開いた Shadow DOM の中も探す）
-  const dialog = page.getByRole("dialog", { name: "tajushin の編集画面" });
+  const dialog = editorDialog(page);
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "閉じる" }).click();
   await expect(dialog).toBeHidden();
 });
 
-test("「ページの中で編集」で、上メニューの下に編集画面が開き、閉じるとページの内容に戻る @smoke", async ({ page }) => {
+test("「ページの中で編集」で、ページと同じ大きさ・同じスクロール位置のプレビューを重ね、閉じるとプレビューの位置へページを戻す @smoke", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/");
-  const content = page.locator("#content");
-  await expect(content.locator(".tajushin-block").first()).toBeVisible();
+  await page.goto("/blocks.html");
+  await expect(page.locator("#content .tajushin-block").first()).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 600));
   const open = page.getByRole("button", { name: "ページの中で編集" });
   await open.click();
 
-  // 上メニューは残り、その下から画面の下端までを編集画面が埋める。ページの内容は隠す
-  const editor = editorRegion(page);
-  await expect(editor).toBeVisible();
-  await expect(content).toBeHidden();
-  const header = (await page.locator(".site-header").boundingBox())!;
-  const box = (await editor.boundingBox())!;
-  expect(box.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
-  expect(Math.round(box.y + box.height)).toBe(800);
+  const dialog = editorDialog(page);
+  await expect(dialog).toBeVisible();
+  // プレビューはウィンドウと同じ大きさで、ページと同じ位置までスクロールしてある
+  expect(await previewIframe(page).boundingBox()).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
+  const preview = previewIframe(page).contentFrame().locator("html");
+  await expect.poll(() => preview.evaluate(() => scrollY)).toBe(600);
+  // ツールバーは上に重なる
+  expect((await dialog.locator(".toolbar").boundingBox())!.y).toBe(0);
 
-  // 開いている間は、編集のボタンと「初期の内容に戻す」を押せない（上メニューのリンクは使える）
-  await expect(open).toBeDisabled();
-  await expect(page.getByRole("button", { name: "全画面で編集" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "初期の内容に戻す" })).toBeDisabled();
-  await expect(page.getByRole("link", { name: "基本ブロック" })).toBeEnabled();
+  // パレットとインスペクタは、広い画面でもドロワー。幕は出さない
+  const palette = dialog.locator(".palette");
+  await expect(palette).toBeHidden();
+  await dialog.locator(".palette-toggle").click();
+  await expect(palette).toBeVisible();
+  await expect(palette.locator(":focus")).toHaveCount(1); // 開いたら中へフォーカスを移す
+  await expect(dialog.locator(".scrim")).toBeHidden();
+  // 広いときは、パレットとインスペクタを同時に開ける
+  await dialog.locator(".inspector-toggle").click();
+  await expect(dialog.locator(".inspector")).toBeVisible();
+  await expect(palette).toBeVisible();
 
-  await editor.getByRole("button", { name: "閉じる" }).click();
-  await expect(editor).toBeHidden();
-  await expect(content).toBeVisible();
-  await expect(open).toBeEnabled();
+  // プレビューをスクロールしてから閉じると、ページをその位置へスクロールさせる（ページの端を超えるなら端まで）
+  await preview.evaluate(() => scrollTo(0, 900));
+  await expect.poll(() => preview.evaluate(() => scrollY)).toBe(900);
+  await page.keyboard.press("Escape"); // 開いているドロワーをすべて閉じる
+  await expect(dialog.locator(".inspector")).toBeHidden();
+  await expect(palette).toBeHidden();
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await expect(dialog).toBeHidden();
+  const expected = await page.evaluate(() => Math.min(900, document.documentElement.scrollHeight - innerHeight));
+  expect(await page.evaluate(() => scrollY)).toBe(expected);
   await expect(open).toBeFocused();
-  await expect(page.getByRole("button", { name: "初期の内容に戻す" })).toBeEnabled();
+});
+
+test("「ページの中で編集」のツールバーの下に、パレット・ツールバーを畳む・インスペクタの取っ手を並べる", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "ページの中で編集" }).click();
+  const dialog = editorDialog(page);
+  await expect(dialog).toBeVisible();
+  // ツールバーのボタンの列（header の上の段。下の段に、ツールバーを畳む取っ手が入る）
+  const toolbar = (await dialog.locator(".toolbar-row").boundingBox())!;
+  const paletteTab = dialog.locator(".palette-toggle");
+  const inspectorTab = dialog.locator(".inspector-toggle");
+  const toggle = dialog.getByRole("button", { name: "ツールバーを隠す" });
+
+  // 左端にパレット、右端にインスペクタ、その間にツールバーを畳む取っ手。どれもツールバーのすぐ下
+  const left = (await paletteTab.boundingBox())!;
+  const right = (await inspectorTab.boundingBox())!;
+  const middle = (await toggle.boundingBox())!;
+  expect(left.x).toBe(0);
+  expect(right.x + right.width).toBe(1280);
+  for (const box of [left, right, middle]) expect(box.y).toBe(toolbar.y + toolbar.height);
+  expect(middle.x).toBeGreaterThan(left.x + left.width);
+  expect(middle.x + middle.width).toBeLessThan(right.x);
+  // ツールバーの中には、ドロワーの開け閉めのボタンを置かない
+  await expect(dialog.locator(".toolbar .drawer-toggle")).toHaveCount(0);
+
+  // 真ん中の取っ手は、ツールバーを出しているときは左右の取っ手の間で動く
+  await page.mouse.move(middle.x + middle.width / 2, middle.y + middle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(0, middle.y + middle.height / 2, { steps: 5 });
+  await page.mouse.up();
+  expect((await toggle.boundingBox())!.x).toBe(left.x + left.width + 8);
+  await expect(dialog.locator(".toolbar-row")).toBeVisible(); // 動かしただけでは畳まない
+
+  // パレットを開くと、パレットの取っ手はドロワーの外の端に付いて動き（文字は ◀ だけ。読み上げの名前は変えない）、
+  // 真ん中の取っ手はそれを避ける
+  await paletteTab.click();
+  await settled(dialog.locator(".palette"));
+  await settled(toggle);
+  const palette = (await dialog.locator(".palette").boundingBox())!;
+  const opened = (await paletteTab.boundingBox())!;
+  expect(opened.x).toBe(palette.x + palette.width);
+  expect((await toggle.boundingBox())!.x).toBe(opened.x + opened.width + 8);
+  await expect(paletteTab).toHaveText("◀");
+  await expect(paletteTab).toHaveAccessibleName("ブロックを追加");
+  await inspectorTab.click();
+  await expect(inspectorTab).toHaveText("▶");
+  await paletteTab.click();
+  await expect(paletteTab).toHaveText("ブロックを追加");
+});
+
+test("「ページの中で編集」で編集画面が狭いときは、パレットとインスペクタの一方を開くと、もう一方は閉じる", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 720 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "ページの中で編集" }).click();
+  const dialog = editorDialog(page);
+  await expect(dialog).toBeVisible();
+  await dialog.locator(".palette-toggle").click();
+  await expect(dialog.locator(".palette")).toBeVisible();
+  await dialog.locator(".inspector-toggle").click();
+  await expect(dialog.locator(".inspector")).toBeVisible();
+  await expect(dialog.locator(".palette")).toBeHidden();
+});
+
+test("「ページの中で編集」のツールバーは畳め、畳んだら取っ手から出せる", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "ページの中で編集" }).click();
+  const dialog = editorDialog(page);
+  await expect(dialog).toBeVisible();
+  const toolbar = dialog.locator(".toolbar-row");
+  // ドロワーを閉じているときの、ツールバーを畳む取っ手の位置と幅
+  const shown = (await dialog.getByRole("button", { name: "ツールバーを隠す" }).boundingBox())!;
+  await dialog.locator(".palette-toggle").click();
+  await expect(dialog.locator(".palette")).toBeVisible();
+
+  // 畳むと、開いていたドロワーも閉じ、ツールバーを出す取っ手だけが残る（パレットとインスペクタの取っ手は隠す）
+  await dialog.getByRole("button", { name: "ツールバーを隠す" }).click();
+  await expect(toolbar).toBeHidden();
+  await expect(dialog.locator(".palette")).toBeHidden();
+  await expect(dialog.locator(".palette-toggle")).toBeHidden();
+  await expect(dialog.locator(".inspector-toggle")).toBeHidden();
+  const handle = dialog.getByRole("button", { name: "ツールバーを出す" });
+  await expect(handle).toBeFocused();
+  await expect(handle.locator("svg")).toBeVisible(); // 編集中のアイコン
+  await settled(dialog.locator(".toolbar"));
+  // 上の端に移るだけで、横の位置と幅は変わらない（矢印が同じところに出る）
+  const hiddenBox = (await handle.boundingBox())!;
+  expect(hiddenBox.y).toBe(0);
+  expect(hiddenBox.x).toBe(shown.x);
+  expect(hiddenBox.width).toBe(shown.width);
+
+  // 取っ手はドラッグで左右に動かせる。動かしただけでは、ツールバーを出さない
+  const before = (await handle.boundingBox())!;
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(0, before.y + before.height / 2, { steps: 5 });
+  await page.mouse.up();
+  // 畳んでいても、閉じた左右の取っ手の間でだけ動く（開け閉めのたびに、取っ手が横に動かないように）
+  expect((await handle.boundingBox())!.x).toBe(120 + 8);
+  await expect(toolbar).toBeHidden();
+  // ← → でも動かせる
+  await handle.focus();
+  await page.keyboard.press("ArrowRight");
+  await settled(handle);
+  const moved = (await handle.boundingBox())!.x;
+  expect(moved).toBeGreaterThan(0);
+
+  await handle.click();
+  await expect(toolbar).toBeVisible();
+  await expect(dialog.locator(".palette-toggle")).toBeVisible();
+  // 同じ取っ手が、ツールバーを隠す取っ手に戻る（フォーカスはそのまま）
+  await expect(dialog.getByRole("button", { name: "ツールバーを隠す" })).toBeFocused();
+
+  // 閉じて開き直しても、取っ手の位置は保つ
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await page.getByRole("button", { name: "ページの中で編集" }).click();
+  await dialog.getByRole("button", { name: "ツールバーを隠す" }).click();
+  await settled(dialog.locator(".toolbar"));
+  expect((await handle.boundingBox())!.x).toBe(moved);
+});
+
+test("「ページの中で編集」は、プレビューが描けるまで隠し、下のページを見せておく", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#content .tajushin-block").first()).toBeVisible();
+  // プレビューのページの読み込みを止めておく
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.searchParams.get("tajushin") === "preview",
+    async (route) => {
+      await released;
+      await route.continue();
+    },
+  );
+  await page.getByRole("button", { name: "ページの中で編集" }).click();
+  const screen = page.locator(".tajushin-editor dialog");
+  await expect(screen).toHaveAttribute("data-hidden");
+  await expect(editorDialog(page)).toBeHidden();
+
+  release();
+  await expect(editorDialog(page)).toBeVisible();
+  await expect(screen).not.toHaveAttribute("data-hidden");
 });
 
 test("テンプレートのページでは、ページの編集のボタンは押せないままで、テンプレートごとのボタンで開ける", async ({ page }) => {
@@ -69,7 +235,7 @@ test("テンプレートのページでは、ページの編集のボタンは�
   await expect(page.getByRole("button", { name: "ページの中で編集" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "全画面で編集" })).toBeDisabled();
   await page.getByRole("button", { name: "お知らせのテンプレートで編集" }).click();
-  const dialog = page.getByRole("dialog", { name: "tajushin の編集画面" });
+  const dialog = editorDialog(page);
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "閉じる" }).click();
   await expect(dialog).toBeHidden();
@@ -78,33 +244,18 @@ test("テンプレートのページでは、ページの編集のボタンは�
 });
 
 for (const lp of ["vue-lp", "react-lp", "svelte-lp"]) {
-  test(`${lp} の「ページの中で編集」で、ヘッダーの下に編集画面が開き、閉じると LP に戻る`, async ({ page }) => {
+  test(`${lp} の「ページの中で編集」と「全画面で編集」で編集画面が開き、閉じると押したボタンに戻る`, async ({ page }) => {
     await page.goto(`/${lp}/`);
-    const content = page.locator(".lp-content");
-    await expect(content.locator(".tajushin-block").first()).toBeVisible();
-    const open = page.getByRole("button", { name: "ページの中で編集" });
-    await open.click();
-
-    const editor = editorRegion(page);
-    await expect(editor).toBeVisible();
-    await expect(content).toBeHidden();
-    await expect(page.locator(".lp-footer")).toBeHidden();
-    await expect(page.locator(".lp-header")).toBeVisible();
-    await expect(open).toBeDisabled();
-    await expect(page.getByRole("button", { name: "全画面で編集" })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "初期の内容に戻す" })).toBeDisabled();
-
-    await editor.getByRole("button", { name: "閉じる" }).click();
-    await expect(editor).toBeHidden();
-    await expect(content).toBeVisible();
-    // 押せるように戻してから、編集画面がフォーカスを戻す（フレームワークの描き直しを待たない）
-    await expect(open).toBeFocused();
-
-    await page.getByRole("button", { name: "全画面で編集" }).click();
-    const dialog = page.getByRole("dialog", { name: "tajushin の編集画面" });
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: "閉じる" }).click();
-    await expect(dialog).toBeHidden();
+    await expect(page.locator(".lp-content .tajushin-block").first()).toBeVisible();
+    const dialog = editorDialog(page);
+    for (const name of ["ページの中で編集", "全画面で編集"]) {
+      const open = page.getByRole("button", { name });
+      await open.click();
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "閉じる" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(open).toBeFocused();
+    }
   });
 }
 
@@ -115,7 +266,7 @@ test.describe("?tour を付けて開いたときの吹き出し", () => {
     await expect(tour).toBeVisible();
     await expect(tour).toContainText("まずはここをクリック");
     const target = page.getByRole("button", { name: "ページの中で編集" });
-    await expect(target).toHaveAccessibleDescription(/このページの中に編集画面が開きます/);
+    await expect(target).toHaveAccessibleDescription(/見ているこのページの上に、編集の道具が重なって開きます/);
     // 吹き出しはボタンの下に出る
     const button = (await target.boundingBox())!;
     const box = (await tour.boundingBox())!;
@@ -125,7 +276,7 @@ test.describe("?tour を付けて開いたときの吹き出し", () => {
     await expect(tour).toHaveCount(0);
     await expect(target).toBeFocused();
     // 説明は、ボタンの title に戻る
-    await expect(target).toHaveAccessibleDescription("上のメニューを残したまま、このページの中に編集画面を開く");
+    await expect(target).toHaveAccessibleDescription("このページを見ているまま、その上に編集の道具を重ねて開く");
 
     // URL から ?tour が外れ、読み込み直しても出ない
     await expect(page).toHaveURL((url) => !url.searchParams.has("tour") && url.pathname === "/");

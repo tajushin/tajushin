@@ -30,10 +30,9 @@
       <a class="lp-nav__link" href="../vue-lp/">Vue の LP</a>
       <a class="lp-nav__link" href="../react-lp/">React の LP</a>
       <a class="lp-nav__link" href="../docs/">ドキュメント</a>
-      <!-- data-lp-control は、編集画面を開いている間に押せなくするボタン（demo/lp/host.ts） -->
-      <button type="button" class="lp-button lp-button--quiet" data-lp-control onclick={onReset}>初期の内容に戻す</button>
-      <button type="button" class="lp-button lp-button--outline" data-lp-control onclick={() => onEdit("dialog")}>全画面で編集</button>
-      <button type="button" class="lp-button" data-lp-control onclick={() => onEdit("inline")}>ページの中で編集</button>
+      <button type="button" class="lp-button lp-button--quiet" onclick={onReset}>初期の内容に戻す</button>
+      <button type="button" class="lp-button lp-button--outline" onclick={() => onEdit("dialog")}>全画面で編集</button>
+      <button type="button" class="lp-button" onclick={() => onEdit("overlay")}>ページの中で編集</button>
     </nav>
   {/if}
 </header>
