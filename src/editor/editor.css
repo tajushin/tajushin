@@ -21,8 +21,8 @@
    */
   overflow: clip;
   font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
-  color: #1f2328;
-  background: #eef0f3;
+  color: #1c1f33;
+  background: #eeedf5;
   /* 狭いときのドロワーは、画面ではなく Editor の幅で決める（下の @container。CORE_DESIGN.md 13.3.2） */
   container: tajushin-editor / inline-size;
 }
@@ -78,7 +78,8 @@
   align-items: center;
   gap: 8px;
   padding: 0 12px;
-  background: #1f2328;
+  /* 日が沈んだ後の空。夜空（ロゴの #0B1530）より少し暗い紺から、右へ瑠璃に寄せる */
+  background: linear-gradient(100deg, #070c1f 0%, #10112f 55%, #1c1644 100%);
   color: #fff;
 }
 
@@ -126,15 +127,15 @@
 button {
   font: inherit;
   padding: 4px 12px;
-  border: 1px solid #d0d7de;
+  border: 1px solid #d6d5e6;
   border-radius: 6px;
-  background: #f6f8fa;
-  color: #1f2328;
+  background: #f7f6fb;
+  color: #1c1f33;
   cursor: pointer;
 }
 
 button:hover:not(:disabled) {
-  background: #eaeef2;
+  background: #ebeaf5;
 }
 
 /* 無効にしたボタンと入力欄（数値の toggle がチェック中のスライダーなど） */
@@ -145,24 +146,24 @@ input:disabled {
 }
 
 .toolbar button {
-  border-color: #3d444d;
-  background: #2d333b;
+  border-color: #292e5c;
+  background: #1b1f45;
   color: #fff;
   /* 長い通知（版の違うプレビューなど）が出ても、ボタンの文字を折り返さない（通知の方を折り返す） */
   white-space: nowrap;
 }
 
 .toolbar button:hover:not(:disabled) {
-  background: #3d444d;
+  background: #292e5c;
 }
 
 .toolbar button.primary {
-  border-color: #1f883d;
-  background: #1f883d;
+  border-color: #4a36c8;
+  background: #4a36c8;
 }
 
 .toolbar button.primary:hover:not(:disabled) {
-  background: #1a7f37;
+  background: #3d2cb0;
 }
 
 /*
@@ -185,7 +186,7 @@ input:disabled {
 }
 
 .palette {
-  border-right: 1px solid #d0d7de;
+  border-right: 1px solid #d6d5e6;
 }
 
 .palette .drawer-body {
@@ -193,14 +194,14 @@ input:disabled {
 }
 
 .inspector {
-  border-left: 1px solid #d0d7de;
+  border-left: 1px solid #d6d5e6;
 }
 
 h2 {
   margin: 0 0 12px;
   font-size: 12px;
   font-weight: 600;
-  color: #59636e;
+  color: #5a5f78;
 }
 
 /* パレット。ブロックセットごとに、見出し（開け閉めできる）の下にブロックを並べる */
@@ -211,14 +212,14 @@ h2 {
 .palette-set summary {
   margin-bottom: 8px;
   font-weight: 600;
-  color: #1f2328;
+  color: #1c1f33;
   cursor: pointer;
 }
 
 .palette-blocks {
   margin-left: 2px;
   padding-left: 6px;
-  border-left: 2px solid #d0d7de;
+  border-left: 2px solid #d6d5e6;
 }
 
 /* 「表示する端末を絞る」。ブロックセットと同じ開閉できる欄で、中に説明と端末ごとのチェックボックスを並べる */
@@ -226,7 +227,7 @@ h2 {
 .palette .only-device-chosen {
   margin: -8px 0 12px 18px;
   font-size: 12px;
-  color: #59636e;
+  color: #5a5f78;
 }
 
 .palette .only-device-chosen[hidden] {
@@ -236,7 +237,7 @@ h2 {
 .palette .only-device .hint {
   margin: 0 0 6px;
   font-size: 12px;
-  color: #59636e;
+  color: #5a5f78;
 }
 
 .palette .only-device .checkbox {
@@ -246,7 +247,7 @@ h2 {
   margin: 4px 0;
 }
 
-/* チェックボックスをスイッチの形で描く（role="switch"）。オンは緑で、つまみが右。汎用の .checkbox input より強くする */
+/* チェックボックスをスイッチの形で描く（role="switch"）。オンは瑠璃で、つまみが右。汎用の .checkbox input より強くする */
 .checkbox .switch {
   appearance: none;
   flex: none;
@@ -255,7 +256,7 @@ h2 {
   height: 16px;
   margin: 0;
   border-radius: 999px;
-  background: #d0d7de;
+  background: #d6d5e6;
   cursor: pointer;
   transition: background 120ms ease;
 }
@@ -269,12 +270,12 @@ h2 {
   height: 12px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 2px rgb(31 35 40 / 0.3);
+  box-shadow: 0 1px 2px rgb(16 20 48 / 0.3);
   transition: transform 120ms ease;
 }
 
 .checkbox .switch:checked {
-  background: #1f883d;
+  background: #4a36c8;
 }
 
 .checkbox .switch:checked::before {
@@ -288,7 +289,7 @@ h2 {
 }
 
 .checkbox .switch:focus-visible {
-  outline: 2px solid #0969da;
+  outline: 2px solid #4a36c8;
   outline-offset: 2px;
 }
 
@@ -349,17 +350,17 @@ h2 {
 .toolbar button.icon-only:not([aria-pressed="true"]) {
   border-color: transparent;
   background: transparent;
-  color: #9198a1;
+  color: #a3a6cc;
 }
 
 .toolbar button.icon-only[aria-pressed="true"] {
-  border-color: #3d444d;
-  background: #2d333b;
+  border-color: #292e5c;
+  background: #1b1f45;
   color: #fff;
 }
 
 .toolbar button.icon-only:hover:not(:disabled) {
-  background: #3d444d;
+  background: #292e5c;
   color: #fff;
 }
 
@@ -372,7 +373,7 @@ h2 {
   display: inline-flex;
   min-width: 0;
   margin-left: 8px;
-  border: 1px solid #3d444d;
+  border: 1px solid #292e5c;
   border-radius: 6px;
   overflow: hidden;
 }
@@ -390,7 +391,7 @@ h2 {
 
 .toolbar .preview-switch button + button,
 .toolbar .zoom button + button {
-  border-left: 1px solid #3d444d;
+  border-left: 1px solid #292e5c;
 }
 
 .toolbar .preview-switch button {
@@ -412,18 +413,18 @@ h2 {
 
 .toolbar .preview-switch button:not([aria-pressed="true"]):hover,
 .toolbar .zoom button:hover:not(:disabled) {
-  background: #3d444d;
+  background: #292e5c;
 }
 
 /* 押してあるボタン（見せているプレビュー・出ないブロックを畳む）は明るくする */
 .toolbar button[aria-pressed="true"] {
-  border-color: #e6edf3;
-  background: #e6edf3;
-  color: #1f2328;
+  border-color: #e6e4f5;
+  background: #e6e4f5;
+  color: #1c1f33;
 }
 
 .toolbar button[aria-pressed="true"]:hover {
-  background: #d0d7de;
+  background: #d6d5e6;
 }
 
 /* 選んだ Node の祖先。押すとその祖先を選ぶ（マスで埋まったグリッドを選ぶときなど） */
@@ -434,24 +435,24 @@ h2 {
   gap: 2px 4px;
   margin: 0 0 8px;
   font-size: 12px;
-  color: #59636e;
+  color: #5a5f78;
 }
 
 .breadcrumb button {
   padding: 0 4px;
   border: 0;
   background: none;
-  color: #0969da;
+  color: #4a36c8;
 }
 
 .breadcrumb button:hover:not(:disabled) {
-  background: #ddf4ff;
+  background: #ebe8fc;
   text-decoration: underline;
 }
 
 .breadcrumb .current {
   padding: 0 4px;
-  color: #1f2328;
+  color: #1c1f33;
   font-weight: 600;
 }
 
@@ -465,14 +466,14 @@ h2 {
   font-weight: 600;
 }
 
-/* ブロックの種類のアイコン。色はプレビューの選択枠と合わせる（通常: 青、テンプレート固有: 紫） */
+/* ブロックの種類のアイコン。色はプレビューの選択枠と合わせる（通常: 青、テンプレート固有: 瑠璃） */
 .node-title .icon {
   display: inline-flex;
-  color: #0969da;
+  color: #2448c8;
 }
 
 .node-title.template .icon {
-  color: #8250df;
+  color: #4a36c8;
 }
 
 /* 小さな札（テンプレート固有・既定）。色は札ごとに付ける */
@@ -485,8 +486,8 @@ h2 {
 }
 
 .node-title .tag {
-  background: #fbefff;
-  color: #8250df;
+  background: #ebe8fc;
+  color: #4a36c8;
   line-height: 18px;
 }
 
@@ -507,7 +508,7 @@ select {
   width: 100%;
   font: inherit;
   padding: 6px 8px;
-  border: 1px solid #d0d7de;
+  border: 1px solid #d6d5e6;
   border-radius: 6px;
   background: #fff;
   color: inherit;
@@ -521,7 +522,7 @@ textarea {
 input:focus,
 textarea:focus,
 select:focus {
-  outline: 2px solid #0969da;
+  outline: 2px solid #4a36c8;
   outline-offset: -1px;
 }
 
@@ -530,7 +531,7 @@ select:focus {
 .prop-group {
   margin-top: 20px;
   padding-top: 16px;
-  border-top: 1px solid #d0d7de;
+  border-top: 1px solid #d6d5e6;
 }
 
 .actions h2 {
@@ -560,7 +561,7 @@ button.danger {
 
 .hint {
   margin: 0;
-  color: #59636e;
+  color: #5a5f78;
 }
 
 /* インスペクタの先頭に出す、ブロックについての案内 */
@@ -574,17 +575,17 @@ button.danger {
   place-items: center;
   min-height: 96px;
   margin-top: 4px;
-  border: 1px dashed #d0d7de;
+  border: 1px dashed #d6d5e6;
   border-radius: 6px;
-  background: repeating-conic-gradient(#f6f8fa 0 25%, #fff 0 50%) 0 0 / 16px 16px;
-  color: #59636e;
+  background: repeating-conic-gradient(#f7f6fb 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+  color: #5a5f78;
   font-size: 12px;
   overflow: hidden;
 }
 
 .image-thumb.dragover {
-  border-color: #0969da;
-  background: #ddf4ff;
+  border-color: #4a36c8;
+  background: #ebe8fc;
 }
 
 .image-thumb img {
@@ -615,7 +616,7 @@ button.danger {
 
 .path-input .base {
   flex: none;
-  color: #59636e;
+  color: #5a5f78;
   font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
@@ -648,7 +649,7 @@ button.danger {
 .checkbox input {
   width: auto;
   margin: 0;
-  accent-color: #0969da;
+  accent-color: #4a36c8;
 }
 
 .checkbox span {
@@ -701,7 +702,7 @@ input[type="range"] {
   padding: 0;
   border: 0;
   background: none;
-  accent-color: #0969da;
+  accent-color: #4a36c8;
 }
 
 .number-input {
@@ -731,12 +732,12 @@ input[type="range"]:focus {
 
 .color-input output {
   font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: #59636e;
+  color: #5a5f78;
 }
 
 /* 組の props と表示条件は、見出しを押して開け閉めする（初めは閉じている） */
 .prop-group > summary {
-  color: #59636e;
+  color: #5a5f78;
   cursor: pointer;
 }
 
@@ -756,8 +757,8 @@ input[type="range"]:focus {
 /* 値の無い数値が、既定（共通の値・型ごとの既定）を使っている印 */
 .tag-default {
   margin-left: 6px;
-  background: #eaeef2;
-  color: #59636e;
+  background: #ebeaf5;
+  color: #5a5f78;
 }
 
 /*
@@ -802,7 +803,7 @@ input[type="range"]:focus {
     left: 0;
     z-index: 2;
     width: min(280px, calc(100% - 48px));
-    box-shadow: 4px 0 16px rgb(31 35 40 / 0.16);
+    box-shadow: 4px 0 16px rgb(16 20 48 / 0.16);
     transform: translateX(-100%);
     visibility: hidden;
   }
@@ -822,7 +823,7 @@ input[type="range"]:focus {
     position: absolute;
     inset: 48px 0 0;
     z-index: 1;
-    background: rgb(31 35 40 / 0.32);
+    background: rgb(16 20 48 / 0.32);
   }
 }
 
@@ -865,7 +866,7 @@ input[type="range"]:focus {
     right: 0;
     z-index: 2;
     width: min(340px, calc(100% - 48px));
-    box-shadow: -4px 0 16px rgb(31 35 40 / 0.16);
+    box-shadow: -4px 0 16px rgb(16 20 48 / 0.16);
     transform: translateX(100%);
     visibility: hidden;
   }
@@ -884,7 +885,7 @@ input[type="range"]:focus {
     z-index: 3;
     margin: 0;
     padding: 4px 12px;
-    background: #1f2328;
+    background: #0f1230;
     opacity: 1;
   }
 }
@@ -959,7 +960,7 @@ input[type="range"]:focus {
   gap: 8px;
   min-width: 0;
   padding-inline: 16px;
-  background: #1f2328;
+  background: #0f1230;
   box-shadow: 0 2px 12px rgb(0 0 0 / 0.24);
   pointer-events: auto;
   /*
@@ -986,7 +987,7 @@ input[type="range"]:focus {
   padding: 0 14px;
   border: 0;
   border-radius: 0 0 8px 8px;
-  background: #1f2328;
+  background: #0f1230;
   color: #fff;
   font-size: 12px;
   white-space: nowrap;
@@ -995,11 +996,11 @@ input[type="range"]:focus {
 }
 
 :host([data-placement="overlay"]) .app .toolbar-tab:hover {
-  background: #2d333b;
+  background: #1b1f45;
 }
 
 :host([data-placement="overlay"]) .app .toolbar-tab:focus-visible {
-  outline: 2px solid #0969da;
+  outline: 2px solid #4a36c8;
   outline-offset: 2px;
 }
 
@@ -1030,7 +1031,7 @@ input[type="range"]:focus {
   width: var(--tab-open);
   padding: 0;
   background: #fff;
-  color: #1f2328;
+  color: #1c1f33;
 }
 
 /*
@@ -1112,7 +1113,7 @@ input[type="range"]:focus {
   left: 0;
   width: var(--palette-width);
   border-right: 0;
-  box-shadow: 4px 0 16px rgb(31 35 40 / 0.16);
+  box-shadow: 4px 0 16px rgb(16 20 48 / 0.16);
   transform: translateX(-100%);
 }
 
@@ -1120,7 +1121,7 @@ input[type="range"]:focus {
   right: 0;
   width: var(--inspector-width);
   border-left: 0;
-  box-shadow: -4px 0 16px rgb(31 35 40 / 0.16);
+  box-shadow: -4px 0 16px rgb(16 20 48 / 0.16);
   transform: translateX(100%);
 }
 

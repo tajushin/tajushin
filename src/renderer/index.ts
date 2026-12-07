@@ -228,8 +228,8 @@ function columnCount(table: HTMLTableElement | null): number {
 }
 
 const COLLAPSED_STYLE =
-  "box-sizing:border-box;margin:8px 0;padding:2px 8px;border:1px dashed #8c959f;border-radius:4px;background:#f6f8fa;" +
-  "color:#57606a;font:12px/20px system-ui,sans-serif;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
+  "box-sizing:border-box;margin:8px 0;padding:2px 8px;border:1px dashed #8f93ad;border-radius:4px;background:#f7f6fb;" +
+  "color:#5a5f78;font:12px/20px system-ui,sans-serif;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
 
 /** Renderer の契約。SSR のために文字列を返す形を必須にする */
 export interface Renderer {

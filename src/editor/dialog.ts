@@ -48,7 +48,7 @@ export interface DialogChoice<T extends string> {
   /** 押したときに解決する値。"cancel" は、Esc・枠の外のクリックと同じ扱い */
   value: T;
   label: string;
-  /** 見た目。primary は緑、danger は赤（取り消せない操作）。既定は secondary */
+  /** 見た目。primary は瑠璃、danger は赤（取り消せない操作）。既定は secondary */
   variant?: "primary" | "danger" | "secondary";
   /** ほかのボタンから離して、左に置く（破棄など、うっかり押したくないもの） */
   apart?: boolean;
@@ -134,41 +134,41 @@ const DIALOG_CSS = `
     width: min(420px, calc(100vw - 32px));
     margin: auto;
     padding: 0;
-    border: 1px solid #d1d9e0;
+    border: 1px solid #d6d5e6;
     border-radius: 12px;
     background: #fff;
-    color: #1f2328;
+    color: #1c1f33;
     font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
-    box-shadow: 0 1px 3px rgb(31 35 40 / 0.12), 0 16px 48px rgb(31 35 40 / 0.24);
+    box-shadow: 0 1px 3px rgb(16 20 48 / 0.12), 0 16px 48px rgb(16 20 48 / 0.24);
   }
   dialog.wide { width: min(500px, calc(100vw - 32px)); }
   dialog[open] { animation: dialog-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   dialog::backdrop {
-    background: rgb(31 35 40 / 0.45);
+    background: rgb(16 20 48 / 0.45);
     backdrop-filter: blur(2px);
   }
   dialog[open]::backdrop { animation: backdrop-in 160ms ease-out; }
   form { padding: 20px 20px 16px; }
   h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; line-height: 1.4; }
-  p { margin: 0; color: #59636e; white-space: pre-wrap; overflow-wrap: anywhere; }
+  p { margin: 0; color: #5a5f78; white-space: pre-wrap; overflow-wrap: anywhere; }
   .error h2 { color: #cf222e; }
   /* ボタンが多くて入らなければ折り返す。離して置くもの（.apart）は左に寄せる */
   .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
   .actions .apart { margin-right: auto; }
   button {
     padding: 6px 14px;
-    border: 1px solid #d1d9e0;
+    border: 1px solid #d6d5e6;
     border-radius: 6px;
-    background: #f6f8fa;
-    color: #1f2328;
+    background: #f7f6fb;
+    color: #1c1f33;
     font: inherit;
     font-weight: 600;
     cursor: pointer;
   }
-  button:hover { background: #eff2f5; }
-  button:focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
-  .primary { border-color: #1f883d; background: #1f883d; color: #fff; }
-  .primary:hover { background: #1c8139; }
+  button:hover { background: #eeedf6; }
+  button:focus-visible { outline: 2px solid #4a36c8; outline-offset: 2px; }
+  .primary { border-color: #4a36c8; background: #4a36c8; color: #fff; }
+  .primary:hover { background: #3d2cb0; }
   .danger { border-color: #cf222e; background: #cf222e; color: #fff; }
   .danger:hover { background: #a40e26; }
   .danger:focus-visible { outline-color: #cf222e; }

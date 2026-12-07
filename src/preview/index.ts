@@ -1200,7 +1200,7 @@ function embedPlaceholder(el: Element): HTMLElement {
   const box = el.ownerDocument.createElement("div");
   box.setAttribute("data-tajushin-inert", "");
   box.style.cssText =
-    "padding:12px;border:1px dashed #8c959f;border-radius:4px;background:#f6f8fa;color:#57606a;font:12px/1.5 system-ui,sans-serif;";
+    "padding:12px;border:1px dashed #8f93ad;border-radius:4px;background:#f7f6fb;color:#5a5f78;font:12px/1.5 system-ui,sans-serif;";
   box.textContent = `埋め込み（${el.localName}）は、編集画面では表示しません`;
   return box;
 }
@@ -1356,16 +1356,16 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
   const { host, shadow } = createUiHost(document, "tajushin-overlay", {
     style: "inset:0;pointer-events:none;transform-origin:0 0;",
     css: `
-      :host { --block: #0969da; --template: #8250df; --condition: #9a6700; }
+      :host { --block: #2448c8; --template: #4a36c8; --condition: #9a6700; }
       [hidden] { display: none !important; }
       .box { position: fixed; box-sizing: border-box; pointer-events: none; border-radius: 2px; }
       .hover { outline: 1px dashed var(--block); outline-offset: 2px; }
       .selected { outline: 2px solid var(--block); outline-offset: 2px; }
       .box.template { outline-color: var(--template); }
       .selected.template .label { background: var(--template); }
-      /* その場で編集している間は、選択中（青・紫）と見分けられるよう緑にする */
-      .selected.editing { outline-color: #1a7f37; }
-      .selected.editing .label { background: #1a7f37; }
+      /* その場で編集している間は、選択中（青・瑠璃）と見分けられるよう水色（濃い方）にする */
+      .selected.editing { outline-color: #0a7fa3; }
+      .selected.editing .label { background: #0a7fa3; }
       .label {
         position: absolute; left: -4px; bottom: 100%; margin-bottom: 4px;
         display: inline-flex; align-items: center; gap: 4px;
@@ -1411,8 +1411,8 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
       /* テンプレート固有ブロックの覆い。少し灰色にし、斜線で「テンプレートの部分」とわかるようにする */
       .tint {
         background:
-          repeating-linear-gradient(135deg, rgb(87 96 106 / 0.10) 0 6px, transparent 6px 12px),
-          rgb(87 96 106 / 0.10);
+          repeating-linear-gradient(135deg, rgb(90 95 120 / 0.10) 0 6px, transparent 6px 12px),
+          rgb(90 95 120 / 0.10);
         outline: 1px dashed color-mix(in srgb, var(--template) 45%, transparent); outline-offset: 2px;
       }`,
     html: `

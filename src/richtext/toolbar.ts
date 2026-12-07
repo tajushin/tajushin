@@ -719,21 +719,21 @@ const CSS = `
   :host { all: initial; }
   .bar {
     position: relative;
-    font: 13px/1 system-ui, sans-serif; color: #1f2328;
+    font: 13px/1 system-ui, sans-serif; color: #1c1f33;
   }
   .row, .panel {
-    background: #fff; border: 1px solid #d0d7de; border-radius: 6px;
+    background: #fff; border: 1px solid #d6d5e6; border-radius: 6px;
     box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
   }
   .row { display: flex; align-items: center; gap: 2px; padding: 3px; }
-  .sep { width: 1px; height: 18px; margin: 0 3px; background: #d0d7de; }
+  .sep { width: 1px; height: 18px; margin: 0 3px; background: #d6d5e6; }
   button {
     min-width: 28px; height: 26px; padding: 0 6px; border: 0; border-radius: 4px;
     background: transparent; color: inherit; font: inherit; cursor: pointer;
   }
-  button:hover:not(:disabled) { background: #f3f4f6; }
-  button[aria-pressed="true"], button[aria-expanded="true"] { background: #ddf4ff; color: #0969da; }
-  button:disabled { color: #8c959f; cursor: default; }
+  button:hover:not(:disabled) { background: #f1f0f8; }
+  button[aria-pressed="true"], button[aria-expanded="true"] { background: #ebe8fc; color: #4a36c8; }
+  button:disabled { color: #8f93ad; cursor: default; }
   .glyph-italic .glyph { font-style: italic; font-family: Georgia, serif; }
   .glyph-underline .glyph { text-decoration: underline; }
   .align, .move { display: inline-grid; place-items: center; padding: 0; }
@@ -746,8 +746,8 @@ const CSS = `
     content: ""; position: absolute; left: -1px; right: -1px; top: 50%;
     border-top: 1.5px solid currentColor; transform: rotate(-45deg);
   }
-  .hint { margin: 0; color: #59636e; font-size: 11px; }
-  .section { margin: 0; color: #59636e; font-size: 11px; }
+  .hint { margin: 0; color: #5a5f78; font-size: 11px; }
+  .section { margin: 0; color: #5a5f78; font-size: 11px; }
 
   .panel {
     position: absolute; right: 0; padding: 8px;
@@ -762,7 +762,7 @@ const CSS = `
     background: var(--swatch); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
   }
   .swatch:hover:not(:disabled) { background: var(--swatch); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.4); }
-  .swatch[aria-pressed="true"] { background: var(--swatch); outline: 2px solid #0969da; outline-offset: 1px; }
+  .swatch[aria-pressed="true"] { background: var(--swatch); outline: 2px solid #4a36c8; outline-offset: 1px; }
   .swatch.role { border-radius: 50%; }
   .swatch.none, .swatch.none:hover, .swatch.none[aria-pressed="true"] {
     background: linear-gradient(to top right, #fff calc(50% - 1px), #cf222e calc(50% - 1px) calc(50% + 1px), #fff calc(50% + 1px));
@@ -771,19 +771,19 @@ const CSS = `
   .heights button { display: flex; flex-direction: column; align-items: center; gap: 3px; height: auto; padding: 4px 6px; font-size: 11px; }
   .sample { font-size: 16px; line-height: 1.2; padding: 0 2px; }
   .picker { display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
-  .picker input { width: 28px; height: 22px; padding: 0; border: 1px solid #d0d7de; border-radius: 4px; background: none; cursor: pointer; }
+  .picker input { width: 28px; height: 22px; padding: 0; border: 1px solid #d6d5e6; border-radius: 4px; background: none; cursor: pointer; }
 
   .link-panel { width: 280px; gap: 6px; }
   .link-panel input[type="text"], .link-panel select {
     width: 100%; height: 26px; padding: 0 6px; box-sizing: border-box;
-    border: 1px solid #d0d7de; border-radius: 4px; font: inherit; background: #fff;
+    border: 1px solid #d6d5e6; border-radius: 4px; font: inherit; background: #fff;
   }
   .link-panel input[aria-invalid="true"] { border-color: #cf222e; outline-color: #cf222e; }
-  .field { display: flex; flex-direction: column; gap: 3px; color: #59636e; font-size: 11px; }
+  .field { display: flex; flex-direction: column; gap: 3px; color: #5a5f78; font-size: 11px; }
   .check { display: flex; align-items: center; gap: 6px; }
   .actions { display: flex; align-items: center; gap: 4px; }
   .spacer { flex: 1; }
   .remove { color: #cf222e; }
-  .apply { background: #0969da; color: #fff; }
-  .apply:hover:not(:disabled) { background: #0860ca; }
+  .apply { background: #4a36c8; color: #fff; }
+  .apply:hover:not(:disabled) { background: #3d2cb0; }
 `;
