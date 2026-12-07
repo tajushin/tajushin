@@ -75,7 +75,7 @@ onUnmounted(() => observer?.disconnect());
   <video ref="video" muted loop playsinline preload="none" poster="/demo/poster.webp" width="1280" height="800">
     <source src="/demo/editing.mp4" type="video/mp4" />
   </video>
-  <figcaption>デモサイトのトップを開き、見出しを書き換え、お知らせ枠を足して「注意」にし、保存すると公開ページに同じ見た目で出る（23 秒・音声なし）</figcaption>
+  <figcaption>デモサイトのトップで「ページの中で編集」を押し、見ているページのまま見出しを書き換え、お知らせ枠を足して「注意」にし、保存して閉じるとページがそのまま変わっている（30 秒・音声なし）</figcaption>
 </figure>
 
 <style scoped>
