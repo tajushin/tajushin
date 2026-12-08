@@ -13,8 +13,9 @@
 npm install tajushin
 ```
 
-バンドラ（Vite・webpack など）を使わないサイトには、GitHub の Releases の zip を置いて、import map で読み込む。
-PHP のレンタルサーバなら、`tajushin.php` を 1 つ置く例（`examples/tajushin-php/`。このパッケージにも入っている）から始められる。
+バンドラ（Vite・webpack など）を使わないサイトには、GitHub の Releases の `tajushin-<版>.zip` を置いて、import map で読み込む。
+PHP のレンタルサーバなら、Releases の `tajushin-php-<版>.zip`（`tajushin.php` を 1 つ置く例。配布物も入っている）から始められる。
+PHP の例は、このパッケージには入れていない（公開ディレクトリに写したときに、例の `tajushin.php` まで公開されないように）。
 手順はドキュメントの「はじめる」にある。
 
 ## 入口

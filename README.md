@@ -87,8 +87,12 @@ npm run dev      # http://localhost:5173/
 AI エージェントが読む組み込みの手引き（`docs/public/llms-full.txt`）も、その版で変わったことに照らして読み直し、
 先頭の「この手引きの版」を同じにする（違えば `src/docs/llms.test.ts` が落ちる。手引きで入口を添えた API の名前
 （`` `validValue`（`tajushin/core`） `` の形）・示したドキュメントのページと見出しも、そのテストが確かめる。入口を添えていない名前は確かめない）。
-公開するときは、`CHANGELOG.md` の「未公開」の節の見出しを版と日付（`## 0.1.1 — 2027-01-10` の形）にし、その節を GitHub の
-Releases に写す。次の変更のために、上に空の「未公開」の節を足す。
+公開するときは、`CHANGELOG.md` の「未公開」の節の見出しを版と日付（`## 0.1.1 — 2027-01-10` の形）にし、次の変更のために、
+上に空の「未公開」の節を足してコミットする。そのコミットに版のタグ（`v0.1.1`）を付けて push すると、
+`.github/workflows/release.yml` が検査を通して配布物を作り、GitHub の Release を下書きで作る。本文は CHANGELOG のその版の節で、
+npm に出す tgz・配布物の zip・配布物を入れた PHP の例の zip を添付する。下書きの中身を確かめてから公開する。
+npm には、Trusted Publishing を設定した後（リポジトリの変数 `NPM_TRUSTED_PUBLISHING` を `true` にした後）は、同じ workflow が出す。
+最初の版（0.1.0）は、Trusted Publishing を設定できないので、Release に添付した tgz を手元から `npm publish` で出す（手順は workflow の冒頭）。
 
 ### HMR
 
