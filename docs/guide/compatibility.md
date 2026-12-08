@@ -117,6 +117,5 @@ Preview Agent（`tajushin/preview`）は、同じ版にする。
 
 - 古いデータを新しい形に変える仕組み（`format` と、Definition の Migration）。今は形が 1 つ（`tajushin/1`）だけで、
   基本ブロックセットも版を上げる変更をしていない。
-- リリースノートの置き場所（npm で出すときに決める）。
 - 前の版が書き出した HTML を、後の版の CSS・`tajushin/client` で表示できるかを、自動で確かめる仕組み
   （今は、描く HTML が変わったことをテストで知らせるだけ）。

@@ -20,8 +20,9 @@ tajushin が担うのは、画面の構成（Composition）と編集画面まで
 設計は `DESIGN_PLAN.md`（コンセプト）と `CORE_DESIGN.md`（Core の設計）にある。
 使い方は `docs/`（VitePress）にあり、ビルドしたものをデモの `/docs/`（`npm run dev` なら http://localhost:5173/docs/ ）で読める。
 初めて読むなら、しくみと用語をまとめた「tajushin とは」（`docs/guide/overview.md`）から。
-既存サイトには、`npm run build` で作る配布物（`dist/tajushin/`）を置き、`<script type="module">` と import map で読み込む
-（バンドラは要らない。`docs/guide/installation.md`）。
+入れ方は 3 通り。PHP のレンタルサーバなら GitHub の Releases の `tajushin-php-<版>.zip`（`tajushin.php` を 1 つ置く例。
+`docs/guide/tajushin-php.md`）、バンドラのあるサイトなら `npm install tajushin`（`docs/guide/bundler.md`）、
+バンドラを使わないサイトなら Releases の `tajushin-<版>.zip` の配布物を置き、import map で読み込む（`docs/guide/installation.md`）。
 
 ## 開発
 

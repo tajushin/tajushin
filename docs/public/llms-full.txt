@@ -32,7 +32,7 @@
 
 | 決めること | 選択肢と目安 | 読むページ |
 | --- | --- | --- |
-| 配布物の読み方 | バンドラが無いなら、配布物を写して import map で読む。Vue・React・Svelte の部品で描くなら、バンドラ（Vite など）でリポジトリの `src/` を読む | `docs/guide/installation.md` |
+| 配布物の読み方 | バンドラが無いなら、Releases の zip の配布物を写して import map で読む。バンドラがあるなら `npm install tajushin`。Vue・React・Svelte の部品で描くなら、バンドラ（Vite など）でリポジトリの `src/` を読む（Adapter は npm のパッケージにまだ入っていない） | `docs/guide/installation.md`・`docs/guide/bundler.md` |
 | 公開ページで描く場所 | 試すならブラウザ。Node のサーバがあるならサーバ。PHP など Node が無いなら、編集画面で保存するとき（編集する人を信頼できるときだけ） | `docs/guide/publish.md` |
 | 保存先 | 試すだけなら localStorage。ふだんはサイトの API。PHP が動くレンタルサーバの静的なサイトなら、tajushin.php の例 | `docs/guide/storage.md`・`docs/guide/tajushin-php.md` |
 | 保存のしかた | 本文だけを保存して公開ページに出すなら、保存（既定）。本文とページの設定（URL・メタ情報など）を管理画面の保存でまとめて送るなら、反映（`saveMode: "apply"` と `createMemoryStorageAdapter`） | `docs/guide/open-editor.md` の「保存の使い方と文言」・`docs/guide/storage.md` の「保存先を呼び出し元のフォームにする」 |
@@ -46,7 +46,8 @@
 
 | すること | 読むページ |
 | --- | --- |
-| 配布物を作って置く・import map・CSS | `docs/guide/installation.md` |
+| 配布物を置く・import map・CSS | `docs/guide/installation.md` |
+| npm から入れる（バンドラのあるサイト） | `docs/guide/bundler.md` |
 | 最小の組み込みを動かす | `docs/guide/quick-start.md`（コードは `examples/quick-start/`） |
 | ブロックの型を書く | `docs/guide/definition.md`（基本ブロックの一覧は `docs/guide/blocks.md`） |
 | 描き方を書く | `docs/guide/renderer.md`（リッチテキストは `docs/guide/richtext.md` の「描き方で使う」） |
@@ -65,8 +66,10 @@
 
 ### 入れる・読み込む（`docs/guide/installation.md`）
 
-- **`npm install tajushin` をしない。** npm のレジストリにはまだ公開していない。
-  配布物は tajushin のリポジトリで `npm install`・`npm run build` をして作り、`dist/tajushin/` を使う。
+- **入れ方はサイトで決まる。** バンドラを使うサイトは `npm install tajushin`（`docs/guide/bundler.md`）。
+  バンドラを使わないサイトは、GitHub の Releases の `tajushin-<版>.zip` の `tajushin/` を置いて import map で読む。
+  PHP のレンタルサーバは、Releases の `tajushin-php-<版>.zip`（配布物も入った例）から始める（`docs/guide/tajushin-php.md`）。
+  npm のパッケージには PHP の例を入れていない。ブラウザに置く配布物と、サーバ（Node）や型のために npm で入れるものは、同じ版にする。
 - **配布物は、版ごとのフォルダ（`/tajushin/0.1.0/`）に、構成を変えずに写す。** 同じフォルダに新しい版を上書きしない。
   URL にクエリ（`?v=3`）を付けない。ファイルを別々のホストに分けない。どれも同じモジュールを 2 回読み込ませ、`Registry`・`SafeHtml`
   などのクラスが二重になって、正しく動かなくなる。キャッシュ対策はフォルダの名前（版）で行う。
@@ -76,7 +79,7 @@
 - **`tajushin.css` は、サイトの CSS より先に読み込む**（サイトの CSS で上書きできるように）。
 - **`file://` では動かない。** HTTP のサーバで開く。
 - **バンドラを使わないなら、相対の import に拡張子を付ける**（`./site.js`。ブラウザは補わない）。
-- **バンドラで配布物の写しを読むなら、サイトの `package.json` に `"tajushin": "file:./vendor/tajushin"` と書いて `npm install` する**
+- **バンドラで（npm ではなく）配布物の写しを読むなら、サイトの `package.json` に `"tajushin": "file:./vendor/tajushin"` と書いて `npm install` する**
   （`docs/guide/installation.md` の「TypeScript で使う」）。alias で向けるなら、名前ごとに完全一致で書く（Vite なら `find: /^tajushin\/blocks$/`）。
   `tajushin/blocks` と `tajushin/blocks/html` のように前の同じ名前があり、`find` を文字列で書くと前方一致になって、
   `tajushin/blocks/html` が `…/tajushin.min.js/html` に向いてしまう。`tsconfig.json` の `paths` も名前ごとに書く。

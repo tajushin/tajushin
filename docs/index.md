@@ -26,8 +26,11 @@ hero:
       text: デモの使い方
       link: /guide/demo
     - theme: alt
-      text: クイックスタート
-      link: /guide/quick-start
+      text: PHP のレンタルサーバで
+      link: /guide/tajushin-php
+    - theme: alt
+      text: バンドラのあるサイトで（npm）
+      link: /guide/bundler
 
 features:
   - title: サイトの描画をそのまま使う
