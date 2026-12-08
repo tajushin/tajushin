@@ -17,6 +17,7 @@ import { CSS_FILES, PACKAGE_DIR, PACKAGE_FILES, ROOT, type PackageFile } from ".
 // - ブラウザが直接読むので圧縮する（ES 形式のライブラリビルドは、既定では空白を消さない）
 // - package.json の exports は import map と同じ名前にする。Node は import map を読まないので、サーバで描く
 //   （SSR）ときは npm install dist/tajushin でこれを入れ、ブラウザと同じ名前で読む
+// - npm のページに出る README.md を置く（scripts/package-readme.md。リポジトリの README は開発する人向けなので使わない）
 // - LICENSE と、中に含めたパッケージのライセンスを置く（MIT は写しに表示を含めることを求める）
 // - AI エージェントが読む組み込みの手引き（docs/public/llms-full.txt）を置く。写した先でも、配布物と同じ版の手引きを読める
 // - 変更の記録（CHANGELOG.md）を置く。版を上げる人が、写した配布物の中で何が変わったかと移り方を読める
@@ -59,7 +60,14 @@ const rootPackage = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
   name: string;
   version: string;
   repository: { type: string; url: string };
+  dependencies: Record<string, string>;
 };
+
+/**
+ * 型（types/richtext/）が参照する ProseMirror のパッケージ。JS は中に含めるので実行には要らないが、型は ProseMirror の型を
+ * import する。npm から入れた人が、型を引けるように任意の peerDependencies にする（skipLibCheck を切ったときだけ要る）
+ */
+const TYPE_PEERS = ["prosemirror-model", "prosemirror-state", "prosemirror-view"];
 
 /**
  * 配布物を作ったコミット。dirty は、作業ツリーにコミットしていない変更があったか（追跡していないファイルは見ない）。
@@ -205,13 +213,19 @@ function packageJson(): string {
   const pkg = {
     name: rootPackage.name,
     version: rootPackage.version,
-    description: "既存の Web アプリケーションに後付けするビジュアル編集",
+    description: "既存の Web サイトに後付けするビジュアル編集",
+    keywords: ["visual-editor", "page-builder", "cms", "wysiwyg", "editor"],
     license: "MIT",
     // ソースのリポジトリ。ルートの package.json と同じにする
     repository: rootPackage.repository,
-    private: true, // npm にはまだ公開しない（dist/tajushin/ で npm publish してしまわないように）
+    homepage: "https://tajushin.github.io/tajushin/docs/",
+    bugs: "https://github.com/tajushin/tajushin/issues",
     type: "module",
+    // CSS は import するだけで効く（バンドラが使っていないとみなして消さないように）
+    sideEffects: ["*.css"],
     exports,
+    peerDependencies: Object.fromEntries(TYPE_PEERS.map((name) => [name, rootPackage.dependencies[name]])),
+    peerDependenciesMeta: Object.fromEntries(TYPE_PEERS.map((name) => [name, { optional: true }])),
     // 作ったコミット。dirty が true なら、コミットしていない変更を含む
     ...(builtFrom ? { build: builtFrom } : {}),
   };
@@ -311,6 +325,7 @@ await declarations;
 await addTypeExtensions();
 await writeFile(join(outDir, "package.json"), packageJson());
 await copyFile(join(ROOT, "LICENSE"), join(outDir, "LICENSE"));
+await copyFile(join(ROOT, "scripts", "package-readme.md"), join(outDir, "README.md"));
 await copyFile(join(ROOT, "docs", "public", "llms-full.txt"), join(outDir, "llms-full.txt"));
 await copyFile(join(ROOT, "CHANGELOG.md"), join(outDir, "CHANGELOG.md"));
 await writeFile(join(outDir, "THIRD_PARTY_LICENSES.md"), thirdPartyLicenses(built));
