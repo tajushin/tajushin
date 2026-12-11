@@ -7,12 +7,29 @@
 
 set -euo pipefail
 
-CONTRACT_VERSION_REQUIRED=1.5.3
+CONTRACT_VERSION_REQUIRED=1.5.6
 
 # --- 小物 --------------------------------------------------------------------
 msg()  { printf '  \033[36m%s\033[0m %s\n' "→" "$*" >&2; }
 warn() { printf '  \033[33m%s\033[0m %s\n' "!" "$*" >&2; }
 die()  { printf '  \033[31m%s\033[0m %s\n' "✗" "$*" >&2; exit 1; }
+# 呼び方の誤り。**終了コードは die (1) ではなく 2** — 1 は「テストが落ちた」なので、
+# 終了コードで分岐する agent が取り違える。
+usage_error() { printf '  \033[31m%s\033[0m %s\n' "✗" "$*" >&2; exit 2; }
+
+# このファイルは利用者とチームメンバーの手元で動く。macOS 標準の bash 3.2 と BSD のコマンドで
+# 動くように書く: mapfile・連想配列・${var,,} を使わない。空かもしれない配列は
+# ${a[@]+"${a[@]}"} で展開する (3.2 は set -u の下で空の配列の展開を unbound variable で止める)。
+
+# sha256 の先頭 12 桁。引数のファイルか、無ければ標準入力を読む。
+# macOS には sha256sum が無い (shasum は標準で入っている)
+sha12() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$@"
+  else
+    shasum -a 256 "$@"
+  fi | cut -c1-12
+}
 
 banner() { # $1=ラベル $2=URL $3=その画面の説明 [$4 $5 $6 … 2 つ目の画面。同じ並び]
   printf '\n  \033[32m\033[1me2e ready\033[0m\n\n'
@@ -105,8 +122,14 @@ export E2E_VIEWER_NAME="${E2E_VIEWER_NAME:-${E2E_VIEWER_PREFIX}-e2e-viewer}"
 export E2E_VIEWER_PORT="${E2E_VIEWER_PORT:-9323}"
 export E2E_VIEWER_IMAGE="${E2E_VIEWER_IMAGE:-caddy:2-alpine}"
 
-# 9>&- はロック(fd 9)を子に持たせないため。下の「排他」を参照。
-compose() { docker compose --project-directory "$E2E_REPO_ROOT" -f "$E2E_ASSETS/compose.yml" "$@" 9>&-; }
+# docker の CLI は、どの呼び出しでもロック(fd 9)を閉じて起動する。下の「排他」を参照。
+# **呼び出しごとに 9>&- を付ける形に戻さないこと。** その形では docker build・image inspect・
+# port・rm -f に付け忘れが残っていた。関数にしておけば、後から足す呼び出しも漏れない。
+# **本体は command ではなく env で呼ぶこと。** macOS 標準の bash 3.2 では、command で起動した
+# 外部コマンドが 0 以外を返すと、呼び出し側が `|| rc=$?` や if で受けていても set -e で
+# スクリプトが終わる(bash:3.2 のイメージで実測。run の失敗の後の URL の一覧が出なくなった)。
+docker() { env docker "$@" 9>&-; }
+compose() { docker compose --project-directory "$E2E_REPO_ROOT" -f "$E2E_ASSETS/compose.yml" "$@"; }
 
 # --- 共有 viewer の起動 ------------------------------------------------------
 # 動いていれば Host 側の公開ポートを返す。**状態ファイルは持たない** — docker に聞けば
@@ -143,20 +166,20 @@ viewer_url() { # $1=report|ui|vnc $2=ポート
 # 可能性がある。落とすのは利用者か agent で、手段は `clean --viewer`(help と status に出す)。
 ensure_viewer() {
   local p err i conf have
-  conf="$(sha256sum "$E2E_ASSETS/Caddyfile.viewer" 2>/dev/null | cut -c1-12 || true)"
+  conf="$(sha12 "$E2E_ASSETS/Caddyfile.viewer" 2>/dev/null || true)"
   p="$(viewer_port)"
   if [ -n "$p" ]; then
     # **動いている viewer は起動時の Caddyfile.viewer のまま。** 資産を入れ替えても
     # 読み直さない(mv の rename なので bind mount は古い inode を指し続ける)。
     # 別の ID が使っているかもしれないので、ここでは落とさずに知らせるだけにする。
     have="$(docker inspect -f '{{ index .Config.Labels "e2e-cli.viewer-conf" }}' \
-              "$E2E_VIEWER_NAME" 2>/dev/null 9>&- || true)"
+              "$E2E_VIEWER_NAME" 2>/dev/null || true)"
     if [ "$have" != "$conf" ]; then
       warn "viewer が古い Caddyfile.viewer で動いています。使っている人がいなければ clean --viewer で落としてください"
     fi
     # 1.5.2 以前の資産で起こした viewer は、IP を付けずに公開したまま動いている (下の -p)。
     # 資産を入れ替えても、clean --all でも落ちないので、ここで知らせる
-    if docker port "$E2E_VIEWER_NAME" 80/tcp 2>/dev/null 9>&- | grep -qv '^127\.0\.0\.1:'; then
+    if docker port "$E2E_VIEWER_NAME" 80/tcp 2>/dev/null | grep -qv '^127\.0\.0\.1:'; then
       warn "viewer が 127.0.0.1 の外にも公開されています (1.5.2 以前の資産で起動したもの)。使っている人がいなければ clean --viewer で落としてください"
     fi
     printf '%s' "$p"; return 0
@@ -182,7 +205,7 @@ ensure_viewer() {
                 -l "e2e-cli.viewer=$E2E_VIEWER_PREFIX" \
                 -l "e2e-cli.viewer-conf=$conf" \
                 -v "$E2E_ASSETS/Caddyfile.viewer:/etc/caddy/Caddyfile:ro" \
-                "$E2E_VIEWER_IMAGE" 2>&1 >/dev/null 9>&-)"; then
+                "$E2E_VIEWER_IMAGE" 2>&1 >/dev/null)"; then
       msg "viewer を起動しました ($E2E_VIEWER_NAME, ポート $p)"
       printf '%s' "$p"; return 0
     fi
@@ -207,7 +230,7 @@ image_tag() {
     die "資産が足りません: $E2E_ASSETS/vnc-panel.js (契約 1.5.1 で追加。資産を入れ替えてください)"
   h="$(cat "$E2E_ASSETS/Dockerfile" "$E2E_ASSETS/entrypoint.sh" "$E2E_ASSETS/vnc-panel.js" \
            "$E2E_DEPS_DIR/package.json" "$E2E_DEPS_DIR/package-lock.json" \
-       | sha256sum | cut -c1-12)"
+       | sha12)"
   printf '%s:%s' "${E2E_IMAGE_NAME:-e2e-runner}" "$h"
 }
 
@@ -251,17 +274,24 @@ ensure_image() {
 # *.localhost の URL で要る: curl(8.22 で実測)も Chromium も DNS を引かずに
 # ループバックへ解決するので、ネットワーク上のサービスへ届かない(exit 7)。
 # ネットワーク alias を足しても引かれないので、この形でしか届かない。
+#
+# **curl の終了コードだけで「応答あり」としないこと。** 前段のプロキシ (caddy-preview や、
+# 開発サーバの前の Caddy) は、後ろがまだ起きていなくても 502 を返し、curl は 0 で終わる。
+# 待たずに進むと、最初の spec が 502 で落ちる (実機利用で起きた)。-f も使わない — 4xx でも
+# 失敗になり、ルートが 404 を返すアプリでいつまでも待つ。000 (繋がらない) と 5xx の間だけ待つ。
 wait_http() { # $1=URL $2=秒
-  local url="$1" limit="${2:-60}" i=0
+  local url="$1" limit="${2:-60}" i=0 code
   local -a connect=()
   if [ -n "${E2E_CONNECT_TO:-}" ]; then
     connect=(--connect-to "$E2E_CONNECT_TO")
   fi
   while [ "$i" -lt "$limit" ]; do
-    if docker run --rm --network "$E2E_NETWORK" curlimages/curl:latest \
-         "${connect[@]}" -s -o /dev/null -k --max-time 3 "$url" 2>/dev/null 9>&-; then
-      return 0
-    fi
+    code="$(docker run --rm --network "$E2E_NETWORK" curlimages/curl:latest \
+              ${connect[@]+"${connect[@]}"} -s -o /dev/null -w '%{http_code}' -k --max-time 3 \
+              "$url" 2>/dev/null)" || code=000
+    case "$code" in
+      [1-4][0-9][0-9]) return 0 ;;
+    esac
     i=$((i + 1)); sleep 1
   done
   return 1
@@ -281,8 +311,9 @@ wait_http() { # $1=URL $2=秒
 #   e2e-cli/<E2E_ID>/pending          最後に依頼された check のコミット
 #   e2e-cli/<E2E_ID>/results/<sha>/   status と log と生成物
 #
-# ロックは fd 9 で握る。docker の CLI に fd 9 を渡さないこと(compose() と wait_http の
-# 9>&-)。この bash が先に死ぬと、残った CLI がロックを握ったままになる。
+# ロックは fd 9 で握る。docker の CLI に fd 9 を渡さないこと(docker() が閉じる。
+# docker 以外の子は呼び出しに 9>&- を付ける)。この bash が先に死ぬと、残った子が
+# ロックを握ったままになり、その間に始めた run / check が待たされ続ける。
 state_dir() {
   local g
   g="$(git -C "$E2E_REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
@@ -540,7 +571,7 @@ do_check() { # $1=コミット
   git -C "$E2E_REPO_ROOT" worktree add --detach --quiet "$CHECK_SNAP" "$sha" >>"$CHECK_LOG" 2>&1 ||
     die "スナップショットを作れませんでした"
   read -r -a copy <<<"${E2E_CHECK_COPY:-}"
-  for p in "${copy[@]}"; do
+  for p in ${copy[@]+"${copy[@]}"}; do
     case "$p" in /*|..|../*|*/..|*/../*) die "E2E_CHECK_COPY はリポジトリのルートからの相対パスで書いてください: $p" ;; esac
     [ -e "$E2E_REPO_ROOT/$p" ] || die "E2E_CHECK_COPY のファイルがありません: $p"
     mkdir -p "$(dirname "$CHECK_SNAP/$p")"
@@ -614,9 +645,15 @@ do_clean() {
   fi
   if [ -n "${CLEAN_IMAGES:-}" ]; then
     local keep; keep="$(image_tag)"
-    docker images --format '{{.Repository}}:{{.Tag}}' \
-      | grep "^${E2E_IMAGE_NAME:-e2e-runner}:" | grep -v "^${keep}$" \
-      | xargs -r docker rmi >/dev/null 2>&1 || true
+    # 空なら呼ばないことを、ここで決める。xargs は使わない — docker() は関数なので
+    # xargs からは呼べず、素の docker が fd 9 を持ったまま動く (xargs -r も GNU のもの)
+    local old
+    old="$(docker images --format '{{.Repository}}:{{.Tag}}' \
+      | grep "^${E2E_IMAGE_NAME:-e2e-runner}:" | grep -v "^${keep}$" || true)"
+    if [ -n "$old" ]; then
+      # shellcheck disable=SC2086  # image 名の改行区切りをそのまま複数引数として渡したい。
+      docker rmi $old >/dev/null 2>&1 || true
+    fi
     msg "古い image を削除しました。"
   fi
 }
@@ -683,12 +720,15 @@ main() {
       --vnc)     vnc=1; shift ;;
       # **--port が指すのは viewer の Host 側。** コンテナ内の E2E_PORT は viewer が
       # upstream として使うので、利用者が動かす必要はない。
-      --port)    E2E_VIEWER_PORT="$2"; shift 2 ;;
+      # 値が無いと set -u の下で $2 が unbound variable になり、何が悪いのか出ない。
+      --port)    [ $# -ge 2 ] || usage_error "--port に番号を渡してください"
+                 E2E_VIEWER_PORT="$2"; shift 2 ;;
       --port=*)  E2E_VIEWER_PORT="${1#--port=}"; shift ;;
       --)        shift; passthru+=("$@"); break ;;
       *)         passthru+=("$1"); shift ;;
     esac
   done
+  [[ $E2E_VIEWER_PORT =~ ^[0-9]+$ ]] || usage_error "--port に番号を渡してください: $E2E_VIEWER_PORT"
   export E2E_PORT E2E_VIEWER_PORT
 
   # **build モードを使わない構成では、入口で止める。** 止めないと --build は preview の
@@ -703,8 +743,7 @@ main() {
   fi
   # --vnc は ui だけのもの。黙って無視すると、見えないのに見える前提で待つことになる。
   if [ -n "$vnc" ] && [ "$cmd" != ui ]; then
-    printf '  \033[31m%s\033[0m %s\n' "✗" "--vnc は ui でしか使えません。" >&2
-    exit 2
+    usage_error "--vnc は ui でしか使えません。"
   fi
 
   case "$cmd" in
@@ -721,7 +760,7 @@ main() {
       # **終了コードを playwright のものに保つ。** set -e で落とすと一覧が出ないので
       # 受け止めて、出してから返す(1=テスト失敗 / 130=Ctrl+C を agent が見ている)。
       local rc=0
-      compose --profile test run --rm test npx playwright test "${passthru[@]}" || rc=$?
+      compose --profile test run --rm test npx playwright test ${passthru[@]+"${passthru[@]}"} || rc=$?
       urls_after_run "$vport"
       return "$rc"
       ;;
@@ -739,7 +778,7 @@ main() {
         # 無い)。起動時の --headed が UI mode の各実行へ引き継がれる(実測)ので、ここで渡す。
         # headed のブラウザはディスプレイが無いと起動できないので、E2E_VNC とは必ず組にする。
         export E2E_VNC=1
-        passthru=(--headed "${passthru[@]}")
+        passthru=(--headed ${passthru[@]+"${passthru[@]}"})
         banner "UI mode:" "$(viewer_url ui "$vport")" "$(viewer_desc ui)。右下に noVNC のパネル。重なるので Single worker 推奨" \
                "noVNC:"   "$(viewer_url vnc "$vport")" "$(viewer_desc vnc)"
       else
@@ -749,7 +788,7 @@ main() {
       # ここは viewer から引ける名前が付いていればよい(--name がそのまま alias になる)。
       docker rm -f "${E2E_NAME_PREFIX}.ui" >/dev/null 2>&1 || true
       compose --profile ui run --rm --name "${E2E_NAME_PREFIX}.ui" ui \
-        npx playwright test --ui --ui-host=0.0.0.0 "--ui-port=$E2E_PORT" "${passthru[@]}"
+        npx playwright test --ui --ui-host=0.0.0.0 "--ui-port=$E2E_PORT" ${passthru[@]+"${passthru[@]}"}
       ;;
     report)
       ensure_image
@@ -758,7 +797,7 @@ main() {
       banner "Report:" "$(viewer_url report "$vport")" "$(viewer_desc report)"
       docker rm -f "${E2E_NAME_PREFIX}.report" >/dev/null 2>&1 || true
       compose --profile ui run --rm --name "${E2E_NAME_PREFIX}.report" ui \
-        npx playwright show-report --host 0.0.0.0 --port "$E2E_PORT" "${passthru[@]}"
+        npx playwright show-report --host 0.0.0.0 --port "$E2E_PORT" ${passthru[@]+"${passthru[@]}"}
       ;;
     check)
       # 結果はコミットに紐付けるので、絞り込みやモードの指定は受けない。

@@ -10,8 +10,9 @@
   "scripts": {
     "predev": "npm run docs:build",
     "dev": "vite",
-    "build": "npm run build:site && node scripts/build-examples.ts",
-    "build:site": "npm run docs:build && npm run build:lib && node scripts/build-demo.ts && node scripts/build-lp.ts",
+    "build": "npm run build:site && npm run build:lp && node scripts/build-examples.ts",
+    "build:site": "npm run docs:build && npm run build:lib && node scripts/build-demo.ts",
+    "build:lp": "node scripts/build-lp.ts",
     "build:lib": "node scripts/build-lib.ts",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.core.json && node tools/vue-tsc/check.mjs && node tools/svelte-check/check.mjs",

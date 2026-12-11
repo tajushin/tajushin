@@ -51,10 +51,11 @@ export E2E_WORKDIR=/work/e2e                    # コンテナ内の作業ディ
 # 依存の volume は docker/e2e-app の node:24(glibc)で入れたもの。alpine(musl)にすると、ネイティブの依存が読めない
 export E2E_NODE_IMAGE=node:24
 export E2E_IMAGE_NAME=tajushin-e2e
-# 写して使う例(examples/)を除いた、配布物・デモ・LP・ドキュメント(npm run build:site)。
+# GitHub Pages に出すもの(配布物・デモ・ドキュメント。npm run build:site)と、LP(npm run build:lp)。写して使う例(examples/)は除く。
+# LP は Pages に出さないが、Adapter をバンドルしても動くかを確かめるために作る。
 # 依存の volume は開発サーバと共有で、開発サーバを最後に起こしたときの lock で入れたもの。ビルドするもの(check ならそのコミット)の
 # package-lock.json と違えば、先に npm ci で入れ直す(docker/e2e-app/compose.yml と同じ写し .e2e-app-lock で見分ける)
-export E2E_BUILD_CMD="sh -c 'cmp -s package-lock.json node_modules/.e2e-app-lock || { npm ci && cp package-lock.json node_modules/.e2e-app-lock; } && exec npm run build:site'"
+export E2E_BUILD_CMD="sh -c 'cmp -s package-lock.json node_modules/.e2e-app-lock || { npm ci && cp package-lock.json node_modules/.e2e-app-lock; } && npm run build:site && exec npm run build:lp'"
 export E2E_PREVIEW_CMD='npm run preview -- --host 0.0.0.0 --port 4173 --strictPort'
 export E2E_PREVIEW_PORT=4173
 export E2E_PREVIEW_HOST=preview.test

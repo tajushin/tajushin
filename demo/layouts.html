@@ -13,16 +13,17 @@
         <a href="./">ホーム</a>
         <a href="blocks.html">基本ブロック</a>
         <a href="layouts.html" aria-current="page">テンプレート</a>
-        <a href="vue-lp/">Vue の LP</a>
-        <a href="react-lp/">React の LP</a>
-        <a href="svelte-lp/">Svelte の LP</a>
       </nav>
       <div class="edit-buttons" data-demo-control>
         <a class="header-link" href="docs/">ドキュメント</a>
-        <a class="header-link" href="admin.html">管理画面の例</a>
+        <!-- 編集画面の 3 つの開き方。?tour を付けて開くと、吹き出しで 1 つずつ説明する（site/tour.ts） -->
+        <div class="edit-modes" role="group" aria-label="編集画面の開き方">
+          <!-- このページの内容は、下のテンプレートごとのボタンで編集する。ほかのページと並びを揃えるため、ボタンは残して押せなくする -->
+          <button type="button" class="edit-button" data-preview="page" data-placement="overlay" disabled title="このページは、下のテンプレートごとのボタンで編集します">ページの中で編集</button>
+          <button type="button" class="edit-button edit-button--outline" data-preview="page" data-placement="dialog" disabled title="このページは、下のテンプレートごとのボタンで編集します">全画面で編集</button>
+          <a class="edit-button edit-button--outline" href="admin.html" data-admin-link title="管理画面の枠の中に編集画面を置く例のページに移る">管理画面の枠で編集</a>
+        </div>
         <button type="button" class="edit-button edit-button--quiet" id="reset-demo">初期の内容に戻す</button>
-        <!-- このページの内容は、下のテンプレートごとのボタンで編集する。ほかのページと並びを揃えるため、ボタンは残して押せなくする -->
-        <button type="button" class="edit-button" data-preview="page" disabled title="このページは、下のテンプレートごとのボタンで編集します">このページを編集</button>
       </div>
     </header>
 

@@ -1,6 +1,6 @@
 import { enableBlocks } from "tajushin/blocks/client";
 import { isFixedTemplateBlock, type Node, type Registry, type RootSnapshot } from "tajushin/core";
-import type { MountEditorPreviews } from "tajushin/editor";
+import type { EditorPlacement, MountEditorPreviews } from "tajushin/editor";
 import { renderPublished } from "tajushin/renderer";
 import { createLocalStorageAdapter, loadOrCreate } from "tajushin/storage";
 import { basicBlockSet } from "tajushin/blocks";
@@ -10,6 +10,7 @@ import { DEMO_STORAGE_PREFIX, resetDemo } from "./reset";
 import { renderer as initialRenderer } from "./renderer";
 import { addTemplateBlocks, createBlocksSeed, createHomeSeed, createLayoutsSeed } from "./seed";
 import { TEMPLATES, campaignHue } from "./template-blocks";
+import { startTour } from "./tour";
 
 // サイトの CSS は index.html の <link> で読む。HTML で渡すテンプレートにも足すので URL を求めておく
 // （バンドラを使わない npm run build のデモでも同じコードで動くように、Vite の ?url を使わない）
@@ -26,6 +27,10 @@ const noticeTemplateUrl = new URL("templates/notice.html", siteRoot).href;
 // 同じページが 2 通りに動く:
 //   通常       … 保存された内容を公開モードで描き、「編集」の各ボタンで Editor を開く
 //   ?tajushin=preview … Editor のプレビュー iframe として、Preview Agent を起動する
+// Editor の置き方は 2 通り。ボタンの data-placement で選ぶ（省いたら全画面）:
+//   ページの中（"overlay"） … 見ているページと同じ大きさ・同じスクロール位置のプレビューを重ね、編集の道具をその上に出す
+//   全画面（"dialog"）      … 画面全体を覆い、プレビューを道具の間に描く
+// 管理画面の枠の中に置く置き方（"inline"）は、管理画面の例（admin.html・site/admin.ts）
 
 /**
  * ページごとの、内容を保存する単位（Root）。名前は描く場所（#content）の data-root に書く。
@@ -166,7 +171,7 @@ async function renderPage(): Promise<void> {
 
 let editorOpen = false;
 
-async function openEditor(mode: PreviewMode): Promise<void> {
+async function openEditor(mode: PreviewMode, placement: EditorPlacement): Promise<void> {
   if (editorOpen) return;
   editorOpen = true;
   try {
@@ -176,6 +181,7 @@ async function openEditor(mode: PreviewMode): Promise<void> {
     ]);
     await mountEditor({
       container: document.querySelector<HTMLElement>("#tajushin-editor")!,
+      placement,
       registry,
       storage,
       rootId: ROOT_ID,
@@ -186,6 +192,7 @@ async function openEditor(mode: PreviewMode): Promise<void> {
       // 画像は保存するときに IndexedDB に入れ、サイトの media/ の下で公開する。公開パスは指定でき、
       // 空欄なら中身の SHA-256 から自動で決まる（"auto" は自動だけ、"manual" は指定だけ）
       assets: createMediaDriver("either", siteRoot),
+      // "overlay" では、プレビューで見ていた位置へページをスクロールさせてから呼ばれる
       onClose: ({ saved }) => {
         editorOpen = false;
         if (saved) void renderPage();
@@ -221,11 +228,14 @@ if (isPreview) {
   // 端末の境目をまたいだら、表示条件を評価し直して描き直す
   spQuery.addEventListener("change", () => void renderPage());
   for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-preview]")) {
-    button.addEventListener("click", () => void openEditor(button.dataset.preview as PreviewMode));
+    const placement = (button.dataset.placement ?? "dialog") as EditorPlacement;
+    button.addEventListener("click", () => void openEditor(button.dataset.preview as PreviewMode, placement));
   }
   document.querySelector("#reset-demo")!.addEventListener("click", async () => {
     if (await resetDemo()) await renderPage();
   });
+  // URL に ?tour があれば、編集画面の 3 つの開き方を吹き出しで順に示す（テンプレートのページでは編集のボタンを押せないので出さない）
+  startTour();
   if (import.meta.hot) {
     import.meta.hot.accept("./renderer", (mod) => {
       if (!mod) return;

@@ -5,13 +5,13 @@ Framework-agnostic visual editing for existing web applications.
 編集できるのはサイトが型（Definition）で決めたブロックだけで、保存する内容は型に沿った JSON になる。
 バンドラもフレームワークも要らず、既存のページの 1 区画から組み込める（`docs/guide/quick-start.md`）。
 
-![デモサイトで見出しを書き換え、お知らせ枠を足して保存するまで](docs/public/demo/editing-readme.webp)
+![デモサイトを「ページの中で編集」で開き、見出しを書き換え、お知らせ枠を足して保存するまで](docs/public/demo/editing-readme.webp)
 
 **既存のコンポーネントで描ける。** Vue 3・React・Svelte 5 で作ったサイトなら、その部品をそのままブロックの描き方にできる。
 部品はパレットに並び、プレビューの中で選ぶ・props を変える・その場で文字を直す・並べ替えるができる。基本ブロックと混ぜて置け、
 同じ内容をどのフレームワークでも描ける（`docs/guide/vue.md`・`react.md`・`svelte.md`。React と Svelte は experimental。
 Adapter はまだ配布物に入れておらず、リポジトリの `src/` から読む）。
-デモの「Vue の LP」「React の LP」「Svelte の LP」は、同じ LP を 3 つのフレームワークで作り、Definition と CSS を共通にしたもの。
+例は、同じ LP を 3 つのフレームワークで作り、Definition と CSS を共通にしたもの（`demo/vue-lp/`・`demo/react-lp/`・`demo/svelte-lp/`。開発サーバでだけ開ける）。
 
 tajushin が担うのは、画面の構成（Composition）と編集画面まで。コンテンツの管理（保存先・版の履歴・認証・権限・
 公開の流れ・URL と階層）は持たない。それは別のリポジトリで作る予定の CMS が担い、tajushin とは保存の契約
@@ -20,8 +20,9 @@ tajushin が担うのは、画面の構成（Composition）と編集画面まで
 設計は `DESIGN_PLAN.md`（コンセプト）と `CORE_DESIGN.md`（Core の設計）にある。
 使い方は `docs/`（VitePress）にあり、ビルドしたものをデモの `/docs/`（`npm run dev` なら http://localhost:5173/docs/ ）で読める。
 初めて読むなら、しくみと用語をまとめた「tajushin とは」（`docs/guide/overview.md`）から。
-既存サイトには、`npm run build` で作る配布物（`dist/tajushin/`）を置き、`<script type="module">` と import map で読み込む
-（バンドラは要らない。`docs/guide/installation.md`）。
+入れ方は 3 通り。PHP のレンタルサーバなら GitHub の Releases の `tajushin-php-<版>.zip`（`tajushin.php` を 1 つ置く例。
+`docs/guide/tajushin-php.md`）、バンドラのあるサイトなら `npm install tajushin`（`docs/guide/bundler.md`）、
+バンドラを使わないサイトなら Releases の `tajushin-<版>.zip` の配布物を置き、import map で読み込む（`docs/guide/installation.md`）。
 
 ## 開発
 
@@ -34,11 +35,11 @@ npm run dev      # http://localhost:5173/
 
 デモの「既存サイト」が開く。トップはサイトのカスタムブロックを主にしたページで、上のメニューの「基本ブロック」に
 基本ブロックをひととおり並べたページ、「テンプレート」に同じ内容を骨格の違うページ（テンプレート）で編集するページがある。
-右上の「このページを編集」のボタンで tajushin の編集画面が開き、
+右上の「ページの中で編集」（見ているページに重ねる）か「全画面で編集」（画面全体を覆う）のボタンで tajushin の編集画面が開き、
 ブロック（見出し・テキスト・リスト・画像・ボタン・区切り線・枠線・ディスクロージャー・タブ・グリッドなど）を
 追加・選択・編集・並べ替え・削除して保存できる。ブロックには、表示する端末と期間の条件（表示条件）も付けられる。ブロックは tajushin が用意する**基本ブロックセット**（`src/blocks/`）で、
 デモのサイトは、それを元にしたカスタムブロック（装飾見出し・お知らせ枠）と、テンプレートごとのブロックを足している。
-上のメニューの「Vue の LP」（`demo/vue-lp/`）・「React の LP」（`demo/react-lp/`）・「Svelte の LP」（`demo/svelte-lp/`）は、
+開発サーバでは、`/vue-lp/`（`demo/vue-lp/`）・`/react-lp/`（`demo/react-lp/`）・`/svelte-lp/`（`demo/svelte-lp/`）も開ける。メニューには出さず、GitHub Pages にも出さない。
 同じ LP を Vue 3・React・Svelte 5 で作り、`tajushin/vue`・`tajushin/react`・`tajushin/svelte`（React と Svelte は experimental）で編集するページで、
 フレームワークの部品のカード（特長・料金・お客様の声）がパレットに出る。Definition・初期の内容・CSS は 3 つで共通（`demo/lp/`）。
 テンプレートのページには、テンプレートごとに編集画面を開くボタンがある。
@@ -46,7 +47,7 @@ npm run dev      # http://localhost:5173/
 
 | ボタン | プレビュー | `mountEditor` の `preview` |
 |---|---|---|
-| このページを編集 | サイトのページそのもの（そのページに `?tajushin=preview` を付けたもの）。描く場所だけを差し替える | `{ url }` |
+| ページの中で編集・全画面で編集 | サイトのページそのもの（そのページに `?tajushin=preview` を付けたもの）。描く場所だけを差し替える | `{ url }` |
 | お知らせのテンプレートで編集 | テンプレートのページ `demo/templates/notice.html` | `{ url }` |
 | 特集のテンプレートで編集 | `demo/layouts.html` の `<template id="tajushin-template">` の HTML | `{ html: 文字列 }` |
 | キャンペーンのテンプレートで編集 | 開くときに `demo/site/main.ts` の関数が作る HTML | `{ html: 関数 }` |
@@ -65,8 +66,9 @@ npm run dev      # http://localhost:5173/
 | `npm run check` | 型検査と単体テスト |
 | `npm run typecheck` | 型検査。Core が DOM に依存していないことも `tsconfig.core.json` で検査する。Vue の LP の `.vue` は vue-tsc（`tools/vue-tsc/`）で、Svelte の LP と `tajushin/svelte` の `.svelte` は svelte-check（`tools/svelte-check/`）で検査する |
 | `npm test` | 単体テスト（Vitest） |
-| `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを import map で読むバンドラ無しのデモを作る（ドキュメントも `dist/docs/` に入る）。Vue・React・Svelte の LP は Vite でバンドルして `dist/vue-lp/`・`dist/react-lp/`・`dist/svelte-lp/` に出す。写して使う例（`examples/`）も、配布物と一緒に `dist/quick-start/`・`dist/tajushin-php/` に出す |
-| `npm run build:site` | `npm run build` のうち、写して使う例を除いたもの（配布物・デモ・LP・ドキュメント）。GitHub Pages に出すもの（`.github/workflows/pages.yml`）。デモと LP は相対の URL で書いてあり、どこに置いても動く。ドキュメントだけは置く場所を知る必要があるので、サイトの一番上でないなら `TAJUSHIN_SITE_BASE`（`/tajushin/` など）で渡す |
+| `npm run build` | `dist/` に、配布物（`dist/tajushin/`）と、それを import map で読むバンドラ無しのデモを作る（ドキュメントも `dist/docs/` に入る）。Vue・React・Svelte の LP も（`npm run build:lp`）。写して使う例（`examples/`）も、配布物と一緒に `dist/quick-start/`・`dist/tajushin-php/` に出す |
+| `npm run build:site` | `npm run build` のうち、LP と写して使う例を除いたもの（配布物・デモ・ドキュメント）。GitHub Pages に出すもの（`.github/workflows/pages.yml`）。デモと LP は相対の URL で書いてあり、どこに置いても動く。ドキュメントだけは置く場所を知る必要があるので、サイトの一番上でないなら `TAJUSHIN_SITE_BASE`（`/tajushin/` など）で渡す |
+| `npm run build:lp` | Vue・React・Svelte の LP を Vite でバンドルして `dist/vue-lp/`・`dist/react-lp/`・`dist/svelte-lp/` に出す。`npm run build:site` の後に流す（build:site は `dist/` の中を作り直す）。Pages には出さないが、E2E の build モードがバンドルした Adapter を確かめるために使う |
 | `npm run build:lib` | 配布物（`dist/tajushin/`）だけを作る。バンドラを使わないサイトが `<script type="module">` と import map で読む、役割ごとの 4 つの ES モジュール（runtime・client・editor・richtext）と CSS、型（`types/`） |
 | `npm run preview` | `npm run build` で作った `dist/` を http://localhost:4173/ で配信する |
 | `npm run docs:dev` | 使い方のドキュメント（VitePress）の開発サーバ |
@@ -86,8 +88,12 @@ npm run dev      # http://localhost:5173/
 AI エージェントが読む組み込みの手引き（`docs/public/llms-full.txt`）も、その版で変わったことに照らして読み直し、
 先頭の「この手引きの版」を同じにする（違えば `src/docs/llms.test.ts` が落ちる。手引きで入口を添えた API の名前
 （`` `validValue`（`tajushin/core`） `` の形）・示したドキュメントのページと見出しも、そのテストが確かめる。入口を添えていない名前は確かめない）。
-公開するときは、`CHANGELOG.md` の「未公開」の節の見出しを版と日付（`## 0.1.1 — 2027-01-10` の形）にし、その節を GitHub の
-Releases に写す。次の変更のために、上に空の「未公開」の節を足す。
+公開するときは、`CHANGELOG.md` の「未公開」の節の見出しを版と日付（`## 0.1.1 — 2027-01-10` の形）にし、次の変更のために、
+上に空の「未公開」の節を足してコミットする。そのコミットに版のタグ（`v0.1.1`）を付けて push すると、
+`.github/workflows/release.yml` が検査を通して配布物を作り、GitHub の Release を下書きで作る。本文は CHANGELOG のその版の節で、
+npm に出す tgz・配布物の zip・配布物を入れた PHP の例の zip を添付する。下書きの中身を確かめてから公開する。
+npm には、Trusted Publishing を設定した後（リポジトリの変数 `NPM_TRUSTED_PUBLISHING` を `true` にした後）は、同じ workflow が出す。
+最初の版（0.1.0）は、Trusted Publishing を設定できないので、Release に添付した tgz を手元から `npm publish` で出す（手順は workflow の冒頭）。
 
 ### HMR
 

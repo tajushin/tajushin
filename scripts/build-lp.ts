@@ -4,7 +4,8 @@ import { build, type PluginOption } from "vite";
 import { sveltePlugin, tajushinAliases } from "../vite.config.ts";
 import { ROOT } from "./package-layout.ts";
 
-// npm run build の最後（build-demo.ts の後。build-demo.ts は dist/ の中を作り直すため）。フレームワークで作った LP
+// npm run build:lp。npm run build と E2E の build モードで、build:site の後に流す（build-demo.ts は dist/ の中を作り直すため）。
+// LP は GitHub Pages には出さない（開発サーバで見る）。バンドルしても Adapter が動くかを E2E で確かめるために作る。フレームワークで作った LP
 // （demo/vue-lp/・demo/react-lp/・demo/svelte-lp/）を Vite でビルドして dist/vue-lp/・dist/react-lp/・dist/svelte-lp/ に出す。
 // ほかのデモと違い .vue・.tsx・.svelte の変換が要るので、バンドルする（tajushin も配布物の import map ではなく、src/ から一緒に入れる）。
 // .tsx は Vite が tsconfig.json の jsx（react-jsx）で変換するので、React のプラグインは使わない

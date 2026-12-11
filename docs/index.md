@@ -26,8 +26,11 @@ hero:
       text: デモの使い方
       link: /guide/demo
     - theme: alt
-      text: クイックスタート
-      link: /guide/quick-start
+      text: PHP のレンタルサーバで
+      link: /guide/tajushin-php
+    - theme: alt
+      text: バンドラのあるサイトで（npm）
+      link: /guide/bundler
 
 features:
   - title: サイトの描画をそのまま使う
@@ -75,7 +78,7 @@ onUnmounted(() => observer?.disconnect());
   <video ref="video" muted loop playsinline preload="none" poster="/demo/poster.webp" width="1280" height="800">
     <source src="/demo/editing.mp4" type="video/mp4" />
   </video>
-  <figcaption>デモサイトのトップを開き、見出しを書き換え、お知らせ枠を足して「注意」にし、保存すると公開ページに同じ見た目で出る（23 秒・音声なし）</figcaption>
+  <figcaption>デモサイトのトップで「ページの中で編集」を押し、見ているページのまま見出しを書き換え、お知らせ枠を足して「注意」にし、保存して閉じるとページがそのまま変わっている（30 秒・音声なし）</figcaption>
 </figure>
 
 <style scoped>
@@ -126,7 +129,7 @@ onUnmounted(() => observer?.disconnect());
 
 **Vue・React・Svelte で作ったサイトの部品を、そのまま並べて組む。**\
 サイトのカード（特長・料金・お客様の声など）がパレットに並び、基本ブロックのグリッドの中にも置ける。編集のために部品を作り直さない。\
-→ [Vue の部品で描く](/guide/vue)・[React](/guide/react)・[Svelte](/guide/svelte)（experimental）・<a href="../vue-lp/" target="_self">デモの「Vue の LP」</a>・<a href="../react-lp/" target="_self">「React の LP」</a>・<a href="../svelte-lp/" target="_self">「Svelte の LP」</a>
+→ [Vue の部品で描く](/guide/vue)・[React](/guide/react)・[Svelte](/guide/svelte)（experimental）
 
 ### 守る・出し分ける … 編集する人が迷わず、間違えないようにする
 

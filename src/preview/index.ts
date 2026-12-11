@@ -221,6 +221,11 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   let selected: string | null = null;
   let hovered: string | null = null;
   let pendingReveal: string | null = null;
+  /** 次に描き終えたときにスクロールする位置（render の scroll。placement: "overlay" でページと合わせる。CORE_DESIGN.md 13.4.3） */
+  let pendingScroll: { x: number; y: number } | null = null;
+  /** 文書のスクロールを親に知らせるか（render で scroll を受けたプレビューだけ）と、知らせる描くフレーム */
+  let reportScroll = false;
+  let scrollReportFrame = 0;
   let renderSeq = 0;
   let destroyed = false;
   /** 次の描画で、位置の変わったブロックを動かして見せるか（並べ替えの描画） */
@@ -379,6 +384,11 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       return;
     }
     collectFrames();
+    // ページと同じ位置へスクロールする（"overlay" で開いた最初の描画）。選んだブロックを画面内に出すのは、その後に決める
+    if (pendingScroll) {
+      scrollTo(pendingScroll.x, pendingScroll.y);
+      pendingScroll = null;
+    }
     // 動かし始める前（transform の掛かっていない、移った先の位置）で、画面内に出すかを決める
     revealPending();
     if (before) animateMoves(before);
@@ -976,6 +986,10 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
         // 印は描画のメッセージごとに決め直す（描画が飛ばされても、後の別の描き直しに持ち越さない）
         animateNext = message.animate === true;
         if (message.reveal) pendingReveal = message.selected;
+        if (message.scroll) {
+          pendingScroll = message.scroll;
+          reportScroll = true;
+        }
         if (editing && message.echo) {
           updateOverlay(); // 打った内容が親から戻ってきただけ。描き直すと編集が途切れる
           break;
@@ -1035,8 +1049,19 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
   document.documentElement.addEventListener("pointerleave", onPointerLeave);
   document.addEventListener("keydown", onKeyDown);
   addEventListener("scroll", layoutChanged, { capture: true, passive: true });
+  // 文書のスクロールだけを受ける（要素のスクロールは window まで上がらない）
+  addEventListener("scroll", onDocumentScroll, { passive: true });
   addEventListener("resize", layoutChanged);
   addEventListener("message", onMessage);
+
+  /** 文書のスクロールの位置を、描くフレームごとに 1 回まで親に知らせる（render で scroll を受けたプレビューだけ） */
+  function onDocumentScroll(): void {
+    if (!reportScroll || scrollReportFrame !== 0) return;
+    scrollReportFrame = requestAnimationFrame(() => {
+      scrollReportFrame = 0;
+      post({ protocol: PROTOCOL, type: "scroll", x: scrollX, y: scrollY });
+    });
+  }
 
   post({ protocol: PROTOCOL, type: "ready" });
 
@@ -1075,6 +1100,8 @@ export function startPreviewAgent(options: PreviewAgentOptions): PreviewAgent {
       document.documentElement.removeEventListener("pointerleave", onPointerLeave);
       document.removeEventListener("keydown", onKeyDown);
       removeEventListener("scroll", layoutChanged, { capture: true });
+      removeEventListener("scroll", onDocumentScroll);
+      cancelAnimationFrame(scrollReportFrame);
       removeEventListener("resize", layoutChanged);
       removeEventListener("message", onMessage);
       overlay.destroy();
@@ -1173,7 +1200,7 @@ function embedPlaceholder(el: Element): HTMLElement {
   const box = el.ownerDocument.createElement("div");
   box.setAttribute("data-tajushin-inert", "");
   box.style.cssText =
-    "padding:12px;border:1px dashed #8c959f;border-radius:4px;background:#f6f8fa;color:#57606a;font:12px/1.5 system-ui,sans-serif;";
+    "padding:12px;border:1px dashed #8f93ad;border-radius:4px;background:#f7f6fb;color:#5a5f78;font:12px/1.5 system-ui,sans-serif;";
   box.textContent = `埋め込み（${el.localName}）は、編集画面では表示しません`;
   return box;
 }
@@ -1329,16 +1356,16 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
   const { host, shadow } = createUiHost(document, "tajushin-overlay", {
     style: "inset:0;pointer-events:none;transform-origin:0 0;",
     css: `
-      :host { --block: #0969da; --template: #8250df; --condition: #9a6700; }
+      :host { --block: #2448c8; --template: #4a36c8; --condition: #9a6700; }
       [hidden] { display: none !important; }
       .box { position: fixed; box-sizing: border-box; pointer-events: none; border-radius: 2px; }
       .hover { outline: 1px dashed var(--block); outline-offset: 2px; }
       .selected { outline: 2px solid var(--block); outline-offset: 2px; }
       .box.template { outline-color: var(--template); }
       .selected.template .label { background: var(--template); }
-      /* その場で編集している間は、選択中（青・紫）と見分けられるよう緑にする */
-      .selected.editing { outline-color: #1a7f37; }
-      .selected.editing .label { background: #1a7f37; }
+      /* その場で編集している間は、選択中（青・瑠璃）と見分けられるよう水色（濃い方）にする */
+      .selected.editing { outline-color: #0a7fa3; }
+      .selected.editing .label { background: #0a7fa3; }
       .label {
         position: absolute; left: -4px; bottom: 100%; margin-bottom: 4px;
         display: inline-flex; align-items: center; gap: 4px;
@@ -1384,8 +1411,8 @@ function createOverlay(handlers: { onCommand(command: PreviewCommand): void }) {
       /* テンプレート固有ブロックの覆い。少し灰色にし、斜線で「テンプレートの部分」とわかるようにする */
       .tint {
         background:
-          repeating-linear-gradient(135deg, rgb(87 96 106 / 0.10) 0 6px, transparent 6px 12px),
-          rgb(87 96 106 / 0.10);
+          repeating-linear-gradient(135deg, rgb(90 95 120 / 0.10) 0 6px, transparent 6px 12px),
+          rgb(90 95 120 / 0.10);
         outline: 1px dashed color-mix(in srgb, var(--template) 45%, transparent); outline-offset: 2px;
       }`,
     html: `

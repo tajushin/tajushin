@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ResolvedNode } from "tajushin/core";
+  import type { EditorPlacement } from "tajushin/editor";
   import { Content, type SvelteRenderer } from "tajushin/svelte";
 
   // LP の外枠（ヘッダー・フッター）。tajushin が描くのは本文の場所（.lp-root）だけ。
@@ -7,7 +8,12 @@
   // （プレビューでは中身を Svelte に描かせない。Agent が別の Svelte の部品を置く）。
   // renderer は main.ts から受け取る（ここで import すると、renderer.ts を保存したときにこの部品も差し替えられ、
   // Agent が描いている .lp-root が作り直される）
-  let { renderer, preview, onEdit, onReset }: { renderer: SvelteRenderer; preview: boolean; onEdit(): void; onReset(): void } = $props();
+  let {
+    renderer,
+    preview,
+    onEdit,
+    onReset,
+  }: { renderer: SvelteRenderer; preview: boolean; onEdit(placement: EditorPlacement): void; onReset(): void } = $props();
   let tree = $state.raw<ResolvedNode | null>(null);
 
   /** 公開ページで描く内容を渡す（表示条件は今の端末と日時で評価済み） */
@@ -25,7 +31,8 @@
       <a class="lp-nav__link" href="../react-lp/">React の LP</a>
       <a class="lp-nav__link" href="../docs/">ドキュメント</a>
       <button type="button" class="lp-button lp-button--quiet" onclick={onReset}>初期の内容に戻す</button>
-      <button type="button" class="lp-button" onclick={onEdit}>このページを編集</button>
+      <button type="button" class="lp-button lp-button--outline" onclick={() => onEdit("dialog")}>全画面で編集</button>
+      <button type="button" class="lp-button" onclick={() => onEdit("overlay")}>ページの中で編集</button>
     </nav>
   {/if}
 </header>

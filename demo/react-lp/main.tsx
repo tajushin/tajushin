@@ -14,7 +14,7 @@ const host = createLpHost("react-lp", "React");
 const app = createRoot(document.querySelector("#app")!);
 /** 外枠を描く。tree は公開ページで描く内容（表示条件は今の端末と日時で評価済み） */
 const show = (tree: ResolvedNode | null): void =>
-  app.render(<App tree={tree} preview={host.isPreview} onEdit={() => void host.openEditor()} onReset={() => void host.reset()} />);
+  app.render(<App tree={tree} preview={host.isPreview} onEdit={(placement) => void host.openEditor(placement)} onReset={() => void host.reset()} />);
 // 本文の場所（.lp-root）を使うので、外枠は同期に描いておく
 flushSync(() => show(null));
 const root = document.querySelector<HTMLElement>(".lp-root")!;

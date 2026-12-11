@@ -6,7 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 async function openEditor(page: Page): Promise<void> {
   await page.goto("/");
-  await page.getByRole("button", { name: "このページを編集" }).click();
+  await page.getByRole("button", { name: "全画面で編集" }).click();
   await expect(page.getByRole("button", { name: "閉じる" })).toBeVisible();
 }
 
@@ -22,6 +22,8 @@ test("狭いとパレットとインスペクタがドロワーになり、境�
   await paletteToggle.click();
   await expect(paletteToggle).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("heading", { name: "ブロックを追加" })).toBeVisible();
+  // 開いたら、ドロワーの中へフォーカスを移す
+  await expect(page.locator(".palette :focus")).toHaveCount(1);
 
   // 広くすると、パレットは横に並び、開いていたドロワーは閉じる
   await page.setViewportSize({ width: 1200, height: 720 });

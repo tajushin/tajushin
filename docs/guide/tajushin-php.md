@@ -7,11 +7,15 @@ PHP が動くレンタルサーバで、静的なサイトの一部を編集で�
 公開ページが読むのは書き出した HTML と `tajushin-client.min.js`（約 3 kB）だけで、検索エンジンにも本文がそのまま見える。
 
 ::: tip 先に動かして見る
-例はリポジトリの `examples/tajushin-php/` にある。リポジトリで `npm run build` すると、配布物と一緒に `dist/tajushin-php/` に出る。
+[GitHub の Releases](https://github.com/tajushin/tajushin/releases) から `tajushin-php-<版>.zip` を落として展開する。
+配布物も `public/tajushin/<版>/` に入っているので、そのまま動く（レンタルサーバにも、この中身をそのまま置く）。
 
 ```sh
-php -S localhost:8000 -t dist/tajushin-php/public
+php -S localhost:8000 -t tajushin-php/public
 ```
+
+npm のパッケージには、この例を入れていない（配布物を公開ディレクトリに写したときに、例の `tajushin.php` まで公開されないように）。
+例のソースはリポジトリの `examples/tajushin-php/` にあり、リポジトリで `npm run build` すると `dist/tajushin-php/` にも同じものができる。
 
 `http://localhost:8000/tajushin.php` を開くと、編集する人を足す画面が出る（[編集する人を足す](#編集する人を足す)）。
 :::
@@ -23,7 +27,7 @@ php -S localhost:8000 -t dist/tajushin-php/public
 | PHP | 8.3 以上。拡張は標準のものだけを使う（mbstring・fileinfo が無くても動く） |
 | 書き込めるフォルダ | 保存した内容（`data/`）・書き出す断片（`public/content/`）・画像（`public/media/`）。PHP が書き込めるようにする |
 | HTTPS | パスワードと編集の内容を送るので、HTTPS で開く。`localhost` のほかで HTTP のまま開くと、画面に注意が出て、編集画面も開かない（[編集画面を開く](/guide/open-editor#editor-を開く)） |
-| 配布物 | `public/tajushin/0.1.0/` に置く（[インストール](/guide/installation#_2-サイトに置く)） |
+| 配布物 | `public/tajushin/0.1.0/` に置く。Releases の zip には、もう入っている（[インストール](/guide/installation#_2-サイトに置く)） |
 
 ## 置くもの
 

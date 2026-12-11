@@ -18,11 +18,14 @@
 #
 # 終了ステータス:
 #   0   何も拾わなかった
-#   1   拾った (「L<行番号>: <何として>: <拾った文字列>」を出す)
+#   1   拾った (「L<行番号>: <何として>: <拾った文字列>」を出す)。
+#       秘密らしい値は、値を伏せて出す (token=<伏せた>・ghp_<伏せた>)。
+#       値をもう一度画面と会話に写さないため。どこを伏せるかは行番号と名前で分かる
 #   64  下書きが空
 #
-# **同じ中身の写しが 4 つある** (配布元の masnmt/skills の gen-commit-message・ほかのスキルとその雛形・
-# setup-e2e-cli の資産)。スキルは別々に入れられるので 1 つにできない。
+# **同じ中身の写しが 6 つある** (配布元の masnmt/skills の gen-commit-message・ほかのスキルとその雛形・
+# setup-e2e-cli の資産)。
+# スキルは別々に入れられるので 1 つにできない。
 # 直すときは全部を揃える (配布元のテストが、揃っているかを見る)。
 #
 # bash 3.2 でも動くように書く (連想配列・mapfile を使わない)。
@@ -105,9 +108,12 @@ sed -E 's#[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]]+##g' "$draft" |
   report "ドメイン"
 grep -n -o -E '(^|[^A-Za-z0-9])(com|net|org|io|jp)\.[a-z0-9-]+\.[a-z0-9.-]+' "$draft" |
   sed -E 's/^([0-9]+:)[^A-Za-z0-9]/\1/' | report "逆ドメイン"
+# 秘密らしい値は、頭 (トークンの種類・代入の名前) だけを残して値を伏せる
 grep -n -o -E '(ghp_|gho_|ghu_|ghs_|github_pat_|glpat-|xox[abprs]-|sk-|AKIA|AIza)[A-Za-z0-9_-]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$draft" |
+  sed -E 's/^([0-9]+:)(ghp_|gho_|ghu_|ghs_|github_pat_|glpat-|xox[abprs]-|sk-|AKIA|AIza)[A-Za-z0-9_-]+$/\1\2<伏せた>/' |
   report "秘密らしい値"
 grep -n -o -i -E '(password|passwd|token|secret|api[_-]?key|access[_-]?key)[[:space:]]*[:=][[:space:]]*[^[:space:]]+' "$draft" |
+  sed -E 's/^([0-9]+:[^:=]*[:=][[:space:]]*).*$/\1<伏せた>/' |
   report "秘密らしい値"
 
 if [ -s "$hits" ]; then

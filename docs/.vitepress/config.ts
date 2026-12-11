@@ -54,9 +54,11 @@ export default defineConfig({
         items: [
           { text: "tajushin とは", link: "/guide/overview" },
           { text: "デモの使い方", link: "/guide/demo" },
-          { text: "インストール", link: "/guide/installation" },
+          // はじめ方は 2 本。PHP のレンタルサーバ（Releases の zip を置く）と、バンドラのあるサイト（npm）
+          { text: "PHP のレンタルサーバで（zip）", link: "/guide/tajushin-php" },
+          { text: "バンドラのあるサイトで（npm）", link: "/guide/bundler" },
+          { text: "インストール（import map）", link: "/guide/installation" },
           { text: "クイックスタート", link: "/guide/quick-start" },
-          { text: "PHP のサーバで使う（tajushin.php）", link: "/guide/tajushin-php" },
         ],
       },
       {

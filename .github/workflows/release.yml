@@ -1,0 +1,114 @@
+# 版のタグ（v0.1.0 など）を push すると、配布物を作り、GitHub の Release を下書きで作って、次のものを添付する。
+#   tajushin-<版>.tgz      npm に出すもの（npm pack）
+#   tajushin-<版>.zip      配布物だけ（バンドラを使わないサイトに置く。import map で読む）
+#   tajushin-php-<版>.zip  配布物を入れた PHP の例（レンタルサーバにそのまま置ける。PHP の例は npm には入れない）
+# Release の本文は、CHANGELOG.md のその版の節（"## <版> — <日付>"）。節が無ければ失敗にする。
+# 下書きは、中身を確かめてから手で公開する。
+#
+# npm に出す段（publish）は、リポジトリの変数 NPM_TRUSTED_PUBLISHING が "true" のときだけ動く。
+# npm の Trusted Publishing は、npm にパッケージがあるときにしか設定できないので、最初の版（0.1.0）は、
+# Release に添付した tgz を手元から npm publish で出す（2FA）。そのあと npmjs.com でこの workflow（release.yml）を
+# Trusted Publisher に設定し、変数を "true" にする。次の版からは、タグを push すると npm にも出る（provenance 付き）。
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Release の下書きを作る
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # npm run check の型検査が使う vue-tsc・svelte-check（README の「動かす」）
+      - run: npm --prefix tools/vue-tsc ci && npm --prefix tools/svelte-check ci
+      - run: npm run check
+
+      - id: version
+        name: タグと版が同じか
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "タグ（${GITHUB_REF_NAME}）が package.json の版（${version}）と違う" >&2
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      # 配布物（dist/tajushin/）と、それを入れた写して使う例（dist/tajushin-php/ など）
+      - run: npm run build:lib && node scripts/build-examples.ts
+
+      - name: 配布物がコミットしていない変更を含まないか
+        run: |
+          if [ "$(jq -r '.build.dirty' dist/tajushin/package.json)" != "false" ]; then
+            echo "配布物が、コミットしていない変更を含んで作られた（dist/tajushin/package.json の build.dirty）" >&2
+            exit 1
+          fi
+
+      - name: 添付するものを作る
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir out
+          npm pack ./dist/tajushin --pack-destination out
+          (cd dist && zip -qr "../out/tajushin-${VERSION}.zip" tajushin)
+          (cd dist && zip -qr "../out/tajushin-php-${VERSION}.zip" tajushin-php)
+          ls -l out
+
+      - name: CHANGELOG.md のその版の節を取り出す
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v v="$VERSION" '
+            index($0, "## " v " ") == 1 { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > out/notes.md
+          if [ ! -s out/notes.md ]; then
+            echo "CHANGELOG.md に「## ${VERSION} — <日付>」の節が無い" >&2
+            exit 1
+          fi
+
+      - name: Release の下書きを作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "tajushin ${VERSION}" --notes-file out/notes.md \
+            "out/tajushin-${VERSION}.tgz" "out/tajushin-${VERSION}.zip" "out/tajushin-php-${VERSION}.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: out/tajushin-${{ steps.version.outputs.version }}.tgz
+
+  publish:
+    needs: build
+    if: ${{ vars.NPM_TRUSTED_PUBLISHING == 'true' }}
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write # npm の Trusted Publishing（OIDC）と provenance
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Trusted Publishing には npm 11.5.1 以上が要る
+      - run: npm install -g npm@latest
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - run: npm publish "tajushin-${{ needs.build.outputs.version }}.tgz" --access public --provenance

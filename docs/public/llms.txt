@@ -6,7 +6,7 @@
 サイトへの組み込みを頼まれた AI エージェントは、まず「組み込みの手引き」（llms-full.txt）を読む。決めることと読むページの案内、
 気を付けること（間違えやすいところ）を 1 つにまとめてある。とくに次のことを守る。
 
-- npm のレジストリにはまだ公開していない。`npm install tajushin` をしない。配布物は tajushin のリポジトリで `npm run build` して作る（`dist/tajushin/`）。
+- バンドラを使うサイトは `npm install tajushin`。使わないサイトは GitHub の Releases の `tajushin-<版>.zip` を置いて import map で読む。PHP のレンタルサーバは `tajushin-php-<版>.zip` から始める。
 - 配布物は版ごとのフォルダ（`/tajushin/0.1.0/`）に写し、URL にクエリを付けない。中のファイルは直さない。
 - API の正確な形は、配布物の `types/` の `.d.ts` で確かめる。無い API を推測で使わない。
 - 保存先の `save` は楽観ロック。受け取った内容は、知らないキーも含めてそのまま保存する。権限は保存の API で検査する。

@@ -1,6 +1,7 @@
 import { basicBlockSet } from "tajushin/blocks";
 import { enableBlocks } from "tajushin/blocks/client";
 import { resolve, type ResolvedNode } from "tajushin/core";
+import type { EditorPlacement } from "tajushin/editor";
 import type { PreviewAgent } from "tajushin/preview";
 import type { Renderer } from "tajushin/renderer";
 import { createLocalStorageAdapter, loadOrCreate } from "tajushin/storage";
@@ -10,7 +11,8 @@ import { lpBlockSet, registry } from "./definitions";
 import { createLpSeed } from "./seed";
 
 // LP（Vue・React・Svelte）に tajushin を後付けする部分のうち、フレームワークに依らないもの。同じページが 2 通りに動く:
-//   通常              … 保存した内容を、サイトのアプリの中で描き（Vue・React は renderer.Content、Svelte は Content）、「このページを編集」で Editor を開く
+//   通常              … 保存した内容を、サイトのアプリの中で描き（Vue・React は renderer.Content、Svelte は Content）、
+//                       「ページの中で編集」「全画面で編集」で Editor を開く
 //   ?tajushin=preview … Editor のプレビュー iframe として、Preview Agent を起動する（renderer.mount で、部品のまま描く）
 // LP のアプリ（外枠）を作るのは、それぞれの main（demo/vue-lp/main.ts・demo/react-lp/main.tsx・demo/svelte-lp/main.ts）
 
@@ -24,8 +26,11 @@ export interface LpHost {
   startPublish(root: HTMLElement, show: (tree: ResolvedNode) => void): Promise<void>;
   /** プレビューとして、root に Preview Agent を起動する */
   startPreview(root: HTMLElement, renderer: Renderer): Promise<PreviewAgent>;
-  /** 編集画面を開く */
-  openEditor(): Promise<void>;
+  /**
+   * 編集画面を開く。"overlay" は、見ているページと同じ大きさ・同じスクロール位置のプレビューを重ね、編集の道具をその上に出す。
+   * "dialog" は画面全体を覆い、プレビューを道具の間に描く
+   */
+  openEditor(placement: EditorPlacement): Promise<void>;
   /** デモのすべてのページの内容と画像を消して、初期の内容に戻す（確かめてから） */
   reset(): Promise<void>;
 }
@@ -73,13 +78,14 @@ export function createLpHost(rootId: string, framework: string): LpHost {
       for (const editor of (await richtext).createRichTextEditors()) agent.addEditor(editor);
       return agent;
     },
-    async openEditor() {
+    async openEditor(placement) {
       if (editorOpen) return;
       editorOpen = true;
       try {
         const { mountEditor } = await import("tajushin/editor");
         await mountEditor({
           container: document.querySelector<HTMLElement>("#tajushin-editor")!,
+          placement,
           registry,
           storage,
           rootId,

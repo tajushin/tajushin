@@ -1,46 +1,59 @@
 # インストール
 
 tajushin は、バンドラ（Vite・webpack など）を使わないサイトにも `<script type="module">` だけで組み込める。
-リポジトリでビルドした配布物（`dist/tajushin/`）をサイトに置き、import map で `tajushin/core` などの名前を付けて読む。
-npm のパッケージとしては、まだ公開していない。
+配布物（`tajushin/` のフォルダ）をサイトに置き、import map で `tajushin/core` などの名前を付けて読む。
+このページは、その手順。
+
+| サイト | 入れ方 |
+| --- | --- |
+| バンドラを使わない | GitHub の Releases の `tajushin-<版>.zip` を置く（このページ） |
+| PHP のレンタルサーバ | Releases の `tajushin-php-<版>.zip`（配布物も入った例）を置く（[PHP のサーバで使う](/guide/tajushin-php)） |
+| バンドラを使う | `npm install tajushin`（[バンドラのあるサイトで使う](/guide/bundler)） |
 
 ## 必要なもの
 
 | もの | 内容 |
 | --- | --- |
 | ブラウザ | import map・`:has()`・`@property` に対応したもの（Chrome・Edge 105 以降、Safari 16.4 以降、Firefox 128 以降）。`:has()`・`@property` は基本ブロックセットの CSS が使う |
-| 配布物を作る環境 | Node.js（Vite 8 が動く版）。サイトの側には要らない |
+| 配布物を作る環境 | ソースから作るときだけ。Node.js（Vite 8 が動く版）。サイトの側には要らない |
 
 ## 手順
 
-### 1. 配布物を作る
+### 1. 配布物を手に入れる
+
+[GitHub の Releases](https://github.com/tajushin/tajushin/releases) から、使う版の `tajushin-<版>.zip` を落として展開する。
+中の `tajushin/` のフォルダが配布物。npm から入れた `node_modules/tajushin/` も、中身は同じ。
+
+::: details ソースから作る
+リポジトリを clone してビルドすると、`dist/tajushin/` に同じ配布物ができる。
 
 ```sh
-git clone <tajushin のリポジトリ> tajushin
+git clone https://github.com/tajushin/tajushin.git
 cd tajushin
 npm install
 npm run build
 ```
 
-`dist/` に次のものができる。サイトに置くのは `dist/tajushin/` だけ。
+`dist/tajushin/` が配布物。ほかに、配布物を import map で読むバンドラ無しのデモ（`index.html`・`site/` など。
+[デモの使い方](/guide/demo)）と、写して使う例（`quick-start/`・`tajushin-php/`）もできるが、サイトには要らない。
+:::
+
+配布物の中身は次のとおり。
 
 ```
-dist/
-  tajushin/                    配布物。サイトの版ごとのフォルダ（/tajushin/0.1.0/ など）に置く
-    tajushin.min.js            runtime: 保存した JSON を HTML にする（core・renderer・blocks・blocks/html・storage）
-    tajushin-client.min.js     公開ページで表示条件を評価し、動きを付ける（client・blocks/client）
-    tajushin-editor.min.js     編集画面と Preview Agent（editor・preview）
-    tajushin-richtext.min.js   プレビューで文字をその場で編集する UI（richtext。ProseMirror を含む）
-    tajushin.css               基本ブロックセットの CSS
-    types/                     型（.d.ts）。TypeScript で使うときに読む（TypeScript で使う）
-    package.json               サーバ（Node）や TypeScript から読むときに使う（npm install で入れる）。版と、作ったコミットも入る
-    LICENSE・THIRD_PARTY_LICENSES.md
-                               tajushin と、中に含めた ProseMirror などのライセンス
-    llms-full.txt              AI エージェントが読む、この版の組み込みの手引き（AI エージェントに頼むとき）
-    CHANGELOG.md               版ごとの変更の記録。版を上げるときに、何が変わり、どう移ればよいかを読む
-  index.html・site/・templates/ ほか
-                               配布物を import map で読む、バンドラ無しのデモ。サイトには要らない（デモの使い方を参照）
-  quick-start/                 クイックスタートのサンプル。配布物を /tajushin/0.1.0/ に置いた、そのまま開けるサイト
+tajushin/                    配布物。サイトの版ごとのフォルダ（/tajushin/0.1.0/ など）に置く
+  tajushin.min.js            runtime: 保存した JSON を HTML にする（core・renderer・blocks・blocks/html・storage）
+  tajushin-client.min.js     公開ページで表示条件を評価し、動きを付ける（client・blocks/client）
+  tajushin-editor.min.js     編集画面と Preview Agent（editor・preview）
+  tajushin-richtext.min.js   プレビューで文字をその場で編集する UI（richtext。ProseMirror を含む）
+  tajushin.css               基本ブロックセットの CSS
+  types/                     型（.d.ts）。TypeScript で使うときに読む（TypeScript で使う）
+  package.json               サーバ（Node）や TypeScript から読むときに使う。版と、作ったコミットも入る
+  README.md                  npm のページに出る案内
+  LICENSE・THIRD_PARTY_LICENSES.md
+                             tajushin と、中に含めた ProseMirror などのライセンス
+  llms-full.txt              AI エージェントが読む、この版の組み込みの手引き（AI エージェントに頼むとき）
+  CHANGELOG.md               版ごとの変更の記録。版を上げるときに、何が変わり、どう移ればよいかを読む
 ```
 
 JS は役割ごとの 4 つの ES モジュールで、圧縮してある（`.map` はデバッグ用）。ProseMirror も `tajushin-richtext.min.js` の
@@ -49,7 +62,7 @@ JS は役割ごとの 4 つの ES モジュールで、圧縮してある（`.ma
 
 ### 2. サイトに置く
 
-`dist/tajushin/` の中身を、版（`dist/tajushin/package.json` の `version`）ごとのフォルダに、構成を変えずに写す。
+配布物（`tajushin/`）の中身を、版（`tajushin/package.json` の `version`）ごとのフォルダに、構成を変えずに写す。
 写した配布物がどの版かは `package.json` の `version` で、どのコミットから作ったかは `build.commit` で分かる。
 JS・CSS の先頭のコメント（`/*! tajushin 0.1.0 (15c837661f6c) | MIT License */`）にも入っている。
 コミットに `-dirty` が付いていたら（`build.dirty` が `true`）、コミットしていない変更を含んで作ったもの。
@@ -142,25 +155,25 @@ CSS には import map が効かないので、URL で読む。サイトの CSS �
 
 ## サーバ（Node）で読む
 
-Node は import map を読まないので、サーバで描く（SSR）ときは、配布物をサーバのプロジェクトに npm で入れる。
-配布物の `package.json` の `exports` で、ブラウザと同じ名前（`tajushin/core` など）で読める。
+Node は import map を読まないので、サーバで描く（SSR）ときは、サーバのプロジェクトに npm で入れる。
+`package.json` の `exports` で、ブラウザと同じ名前（`tajushin/core` など）で読める。
 
 ```sh
-npm install <tajushin のリポジトリ>/dist/tajushin
+npm install tajushin
 ```
 
-フォルダを指すと、`node_modules/tajushin` はそのフォルダへのリンクになる。サーバへ配るときは、`dist/tajushin` で
-`npm pack` して作った `.tgz` を `npm install` してもよい。サイトの Definition と Renderer は、ブラウザと同じファイルを
+ブラウザに置いた配布物と同じ版を入れる（`npm install tajushin@0.1.0`）。手元の配布物のフォルダを指して
+`npm install ./vendor/tajushin` としてもよい。サイトの Definition と Renderer は、ブラウザと同じファイルを
 サーバでも読める。書き方は[サーバで描く](/guide/publish#サーバで描く)。
 
 ## TypeScript で使う
 
 配布物には型（`types/` の `.d.ts`）が入っている。配布物の `package.json` の `exports` が、import する名前ごとに型を指すので、
-配布物をパッケージとして入れれば、`import { Registry } from "tajushin/core"` と書くだけで型が付く。
+パッケージとして入れれば、`import { Registry } from "tajushin/core"` と書くだけで型が付く。
 `tsconfig.json` の `moduleResolution` は、`Bundler`（Vite のひな形の既定）でも `NodeNext` でもよい。
 
 ```sh
-npm install <tajushin のリポジトリ>/dist/tajushin
+npm install --save-dev tajushin@0.1.0   # ブラウザに置いた配布物と同じ版
 ```
 
 配布物をサイトのリポジトリに写して使う（`vendor/tajushin/` など）ときも、サイトの `package.json` の `dependencies` に
@@ -182,8 +195,8 @@ npm install <tajushin のリポジトリ>/dist/tajushin
 ```
 
 `tajushin/richtext` の型は ProseMirror の型を参照する。`tajushin/richtext` を使うなら、ProseMirror のパッケージ
-（`prosemirror-model`・`prosemirror-state`・`prosemirror-view`）も開発用に入れるか、`skipLibCheck: true`
-（Vite のひな形の既定）にする。ほかの名前の型は、ほかのパッケージの型を参照しない。
+（`prosemirror-model`・`prosemirror-state`・`prosemirror-view`。tajushin の任意の peerDependencies）も開発用に入れるか、
+`skipLibCheck: true`（Vite のひな形の既定）にする。ほかの名前の型は、ほかのパッケージの型を参照しない。
 
 `npm run build:lib` は、配布物だけを置いたプロジェクト（`Bundler` と `NodeNext`）で、import する名前ごとに型が付くかを確かめる
 （`scripts/package-types-check.ts`）。型が付かなければ、ビルドが失敗する。
@@ -208,9 +221,10 @@ npm install <tajushin のリポジトリ>/dist/tajushin
 （`./definitions` → `./definitions.js`。ブラウザは拡張子を補わない）。
 `npm run build` が作るデモの `dist/site/` が、`demo/site/` の TypeScript をそのように直したもの。
 
-## バンドラを使うサイト
+## バンドラで src を読む
 
-Vite などのバンドラを使うサイトは、配布物を使わずにリポジトリの `src/` を読むこともできる
+バンドラを使うサイトは、ふつうは npm から入れる（[バンドラのあるサイトで使う](/guide/bundler)）。
+Vue・React・Svelte の Adapter（まだ npm のパッケージに入れていない）を使うときなどは、リポジトリの `src/` を読むこともできる
 （デモの開発サーバはこの方法で動いている）。サイトの `vite.config.ts` に alias を足す（`../tajushin` はリポジトリの場所）。
 この方法では、ブロックごとの入口（`tajushin/blocks/frame` など）も読める。
 

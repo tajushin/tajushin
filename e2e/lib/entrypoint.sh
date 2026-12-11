@@ -97,8 +97,10 @@ if [ -n "${E2E_FILTER_LISTENING:-}" ]; then
   FILTER_PID=$!
   "$@" >"$FIFO" 2>&1 &
   CHILD_PID=$!
-  # 書き手(子)が開いた後は親側の参照を残す必要が無い。子の終了で FIFO が閉じ grep も終わる。
-  rm -f "$FIFO"
+  # 重要: FIFO はここで消さず、grep を待った後で消す。裏の 2 つが FIFO を開くのは fork の
+  # 後なので、ここで消すと開く前に消えることがある。片方が開けないと、もう片方の open が
+  # 相手を待ち続け、コンテナが止まったままになる(dash で同じ順を 12 本並べて 2000 回ずつ
+  # 回すと、読み手が "No such file" で開けない回が出た。実測)。
 else
   "$@" &
   CHILD_PID=$!
@@ -118,6 +120,7 @@ done
 # フィルタ(grep)が残りを吐き出し切るのを待つ(待たないと最終行が欠けることがある)。
 if [ -n "${FILTER_PID:-}" ]; then
   wait "$FILTER_PID" 2>/dev/null || true
+  rm -f "$FIFO"
 fi
 
 stop_vnc

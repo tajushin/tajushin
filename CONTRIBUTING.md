@@ -45,6 +45,7 @@ npm run dev      # http://localhost:5173/
 ## DCO（Developer Certificate of Origin）
 
 外からの貢献は [DCO 1.1](https://developercertificate.org/) で受ける。署名する形の CLA（貢献者ライセンス契約）は求めない。
+DCO を求めるのは、リポジトリを公開した後の Pull Request から。公開より前のコミットは作者が 1 人で書いたもので、`Signed-off-by` は付いていない。
 
 DCO は、コミットの内容について次のことを宣言するもの（要約。正式な内容は原文）。
 

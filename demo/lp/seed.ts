@@ -16,7 +16,7 @@ export function createLpSeed(registry: Registry, framework: string): Node {
     heading("チームのタスクを、<span class=\"lp-accent\">ひとつの帳面</span>に", "h1"),
     text(
       "<p>タスク帳は、チームのやることを 1 か所にまとめる、デモのための架空のサービスです。" +
-        `このページは ${framework} で作った LP で、右上の「このページを編集」から内容をその場で変えられます。</p>`,
+        `このページは ${framework} で作った LP で、右上の「ページの中で編集」から内容をその場で変えられます。</p>`,
     ),
     node("tajushin:button", { label: "14 日間 無料で試す", href: "#" }),
 

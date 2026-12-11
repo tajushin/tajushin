@@ -114,6 +114,16 @@ body {
   color: var(--lp-ink);
 }
 
+/* 枠線のボタン。「全画面で編集」（主に勧める「ページの中で編集」より一段控えめにする） */
+.lp-button--outline {
+  background: var(--lp-surface);
+  color: var(--lp-accent-strong);
+}
+
+.lp-button--outline:hover {
+  background: var(--lp-accent-soft);
+}
+
 .lp-content {
   max-width: 1080px;
   margin: 0 auto;

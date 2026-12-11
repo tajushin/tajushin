@@ -20,7 +20,7 @@ const siteStorage = createLocalStorageAdapter({ prefix: DEMO_STORAGE_PREFIX });
 const ROOT_ID = "home";
 /** ページの設定の保存先（デモの「初期の内容に戻す」で一緒に消えるよう、同じ頭のキーにする） */
 const SETTINGS_KEY = `${DEMO_STORAGE_PREFIX}admin-settings:${ROOT_ID}`;
-/** 本文のプレビュー。サイトのホームを、PC と SP（幅 375px）で読み込む（main.ts の「このページを編集」と同じ） */
+/** 本文のプレビュー。サイトのホームを、PC と SP（幅 375px）で読み込む（main.ts の「ページの中で編集」「全画面で編集」と同じ） */
 const previewUrl = new URL("./?tajushin=preview", siteRoot).href;
 const previews: PreviewOption[] = [
   { name: "pc", label: "PC", url: previewUrl, context: { device: "pc" } },

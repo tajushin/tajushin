@@ -137,7 +137,8 @@ Editor とプレビューは postMessage だけでやり取りする。プレビ
 ## このドキュメントの読み方
 
 1. [デモを動かす](/guide/demo)（tajushin を後付けしたデモサイトで、編集画面を触る）
-2. [インストール](/guide/installation)・[クイックスタート](/guide/quick-start)（最小の組み込み）
+2. はじめる：[PHP のレンタルサーバで](/guide/tajushin-php)（zip を置く）か、[バンドラのあるサイトで](/guide/bundler)（`npm install tajushin`）。
+   バンドラを使わないサイトは[インストール](/guide/installation)（import map）・[クイックスタート](/guide/quick-start)（最小の組み込み）
 3. [使いどころ](/usecases/)（場面ごとに、何ができて、どの機能を使うか）
 4. [組み込み](/guide/setup)（Definition・Renderer・保存先・公開ページで描く・編集画面を開く）
 5. [編集画面](/guide/editor)（画面の構成・[操作](/guide/editing)・プレビューの読み込み方）

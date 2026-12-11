@@ -144,9 +144,11 @@ export interface MountEditorBaseOptions {
   /** 保存まわりの文言の差し替え。省いたものは saveMode の既定（EDITOR_TEXTS）のまま */
   texts?: Partial<EditorTexts>;
   /**
-   * 置き方（CORE_DESIGN.md 13.3）。"dialog"（既定）は画面全体を覆い、背面のページを操作できなくする（showModal）。
+   * 置き方（CORE_DESIGN.md 13.3・13.4）。"dialog"（既定）は画面全体を覆い、背面のページを操作できなくする（showModal）。
    * "inline" は container の中に置き、大きさ（高さ）はサイトの CSS で決める。背面（管理画面）は止めず、Ctrl+Z などのキーは
-   * Editor の中にフォーカスがあるときだけ受け、Esc では閉じない（ドロワーを閉じるだけ）
+   * Editor の中にフォーカスがあるときだけ受け、Esc では閉じない（ドロワーを閉じるだけ）。
+   * "overlay" は "dialog" と同じく画面全体を覆い、プレビューをウィンドウと同じ大きさ・ページと同じスクロール位置で描いて、
+   * ツールバー・パレット・インスペクタをその上のドロワーにする。閉じたら、プレビューのスクロール位置をページに戻す
    */
   placement?: EditorPlacement;
   /** 閉じたときに呼ぶ。saved は、1 度でも保存（"apply" では反映）したか */
@@ -154,7 +156,7 @@ export interface MountEditorBaseOptions {
 }
 
 /** Editor の置き方（mountEditor の placement） */
-export type EditorPlacement = "dialog" | "inline";
+export type EditorPlacement = "dialog" | "inline" | "overlay";
 
 /** 表示条件で選べる端末（mountEditor の devices） */
 export interface DeviceOption {
@@ -205,15 +207,18 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
   /** 開く前にフォーカスのあった要素（「編集」のボタンなど）。閉じたら戻す。Root を読む間に動かされる前に取る */
   const opener = deepActiveElement();
   const { registry, storage } = options;
+  const placement = checkPlacement(options.placement);
   /** 管理画面の枠の中に置くか（placement: "inline"） */
-  const placedInline = checkPlacement(options.placement) === "inline";
+  const placedInline = placement === "inline";
+  /** ページに重ねるか（placement: "overlay"。CORE_DESIGN.md 13.4） */
+  const placedOverlay = placement === "overlay";
   const devices = options.devices ?? DEFAULT_DEVICES;
   /** 保存まわりの文言（保存の使い方の既定に、texts を上書きしたもの） */
   const text = editorTexts(options.saveMode, options.texts);
   const frames: PreviewFrame[] = previewEntries(
     options,
     devices.map((d) => d.value),
-  ).map((entry) => ({ ...newPreviewFrame(entry), sentAssets: -1, reveal: false }));
+  ).map((entry) => ({ ...newPreviewFrame(entry), sentAssets: -1, reveal: false, scroll: null, sendScroll: false }));
   /** プレビューを切り替えられるか（2 つ以上あるか）。ツールバーの切り替えと、プレビューの呼び方を決める */
   const switchable = frames.length > 1;
   /** 文脈を持つプレビューがあるか。あれば、出ないブロックを畳む（ツールバーの切り替えと、インスペクタの説明もそれに合わせる） */
@@ -296,7 +301,8 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
 
   const undoButton = toolbarButton("undo", "元に戻す", "元に戻す (Ctrl+Z)");
   const redoButton = toolbarButton("redo", "やり直す", "やり直す (Ctrl+Shift+Z)");
-  const paletteToggle = drawerToggle("palette", "＋ ブロック");
+  // 取っ手（開け閉めのボタン）の文言は、ドロワーの見出しと同じにする
+  const paletteToggle = drawerToggle("palette", "ブロックを追加");
   const inspectorToggle = drawerToggle("inspector", "設定");
   /** ドロワーを開いている間、プレビューに重ねる幕。押すとドロワーを閉じる */
   const scrim = h("div", { class: "scrim" });
@@ -304,14 +310,41 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
   const saveButton = h("button", { type: "button", class: "primary" }, text.save);
   const closeButton = h("button", { type: "button" }, "閉じる");
   /**
-   * パレットの「〈端末〉だけに出す」（CORE_DESIGN.md 10.6.6）。入れていれば、足すブロックに、見せているプレビューの端末の条件を付ける。
-   * 見せているプレビューの文脈に、devices にある端末があるときだけ出す。保存せず、プレビューを切り替えたら外す
+   * パレットの「表示する端末を絞る」（CORE_DESIGN.md 10.6.6）。開閉できる欄に、devices の端末ごとのチェックボックスを並べ、
+   * チェックした端末にだけ出すブロックとして足す（足すブロックに端末の条件を付ける）。初めはすべてチェックしてあり、すべてなら条件を付けない
+   * （端末で絞らないブロックになり、後から devices に足した端末にも出る）。どれもチェックしていない状態にはしない（最後の 1 つは外せない）。
+   * devices が空なら出さない。保存しない。見せているプレビューとは別に選ぶので、プレビューを切り替えても外さない
    */
-  const onlyDeviceInput = h("input", { type: "checkbox" });
-  const onlyDeviceText = h("span", {});
-  const onlyDevice = h("label", { class: "checkbox only-device" }, onlyDeviceInput, onlyDeviceText);
-  const palette = h("aside", { class: "palette", id: "palette" }, h("h2", {}, "ブロックを追加"), onlyDevice);
-  const inspector = h("aside", { class: "inspector", id: "inspector" });
+  // 見た目はスイッチ（editor.css の .switch）。最後の 1 つを押せなくしても、オンのまま色で分かるように
+  const deviceInputs = devices.map((device) => ({
+    device,
+    input: h("input", { type: "checkbox", role: "switch", class: "switch", checked: "" }),
+  }));
+  const onlyDevice = h(
+    "details",
+    { class: "palette-set only-device" },
+    h("summary", {}, "表示する端末を絞る"),
+    h(
+      "div",
+      { class: "palette-blocks" },
+      h("p", { class: "hint" }, "チェックした端末にだけ出すブロックとして足します。"),
+      ...deviceInputs.map(({ device, input }) => h("label", { class: "checkbox" }, input, device.label)),
+    ),
+  );
+  /** 欄を閉じているときに、見出しの下に出す、絞っている端末（すべてチェックしてあれば出さない） */
+  const onlyDeviceChosen = h("p", { class: "only-device-chosen", hidden: "" });
+  const onlyDeviceBox = h("div", {}, onlyDevice, onlyDeviceChosen);
+  onlyDeviceBox.hidden = devices.length === 0;
+  for (const { input } of deviceInputs) input.addEventListener("change", updateOnlyDevice);
+  onlyDevice.addEventListener("toggle", updateOnlyDevice);
+  /**
+   * パレットとインスペクタの中身（スクロールする部分）。aside は、"overlay" ではドロワーの取っ手も入れ、取っ手を aside の外へはみ出させるので、
+   * aside 自体はスクロールさせない（はみ出したものが切れる）
+   */
+  const paletteBody = h("div", { class: "drawer-body" }, h("h2", {}, "ブロックを追加"), onlyDeviceBox);
+  const palette = h("aside", { class: "palette", id: "palette" }, paletteBody);
+  const inspectorBody = h("div", { class: "drawer-body" });
+  const inspector = h("aside", { class: "inspector", id: "inspector" }, inspectorBody);
   /** プレビューの iframe を重ねて置く場所。見せていないものは visibility: hidden にする（大きさとスクロールの位置を保つ） */
   const frameBox = h("div", { class: "frames" });
   /** プレビューの枠。倍率を掛けたプレビューが枠より広ければ、横にスクロールする */
@@ -331,14 +364,20 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
   const zoomValue = h("button", { type: "button", class: "zoom-value", title: "100% にする" }, "100%");
   const zoomInButton = h("button", { type: "button", title: "拡大", "aria-label": "拡大" }, "＋");
   const zoomGroup = h("div", { class: "zoom", role: "group", "aria-label": "プレビューの倍率" }, zoomOutButton, zoomValue, zoomInButton);
-  const fitToggle = toolbarButton("fit", "幅に合わせる", "プレビューの幅が枠より広ければ、枠の幅に収まるまで縮める（50% まで）");
-  fitToggle.classList.add("fit-toggle");
+  const fitToggle = toolbarButton("fit", "幅に合わせる", "幅に合わせる: プレビューの幅が枠より広ければ、枠の幅に収まるまで縮める（50% まで）");
+  // 使う機会が少ないので、幅によらずアイコンだけにする（名前は読み上げと title で伝える。editor.css）
+  fitToggle.classList.add("fit-toggle", "icon-only");
   zoomOutButton.addEventListener("click", () => stepZoom(-1));
   zoomInButton.addEventListener("click", () => stepZoom(1));
   zoomValue.addEventListener("click", () => previews.setZoom(previews.active, 1));
   fitToggle.addEventListener("click", () => previews.setZoom(previews.active, previews.active.zoom === "fit" ? 1 : "fit"));
   /** 畳むかの切り替え。文脈を持つプレビューがあるときだけ出す */
-  const collapseToggle = toolbarButton("collapse", "出ないブロックを畳む", "今のプレビューで表示条件を満たさないブロックを、名札だけの行に畳む");
+  const collapseToggle = toolbarButton(
+    "collapse",
+    "出ないブロックを畳む",
+    "出ないブロックを畳む: 今のプレビューで表示条件を満たさないブロックを、名札だけの行に畳む",
+  );
+  collapseToggle.classList.add("icon-only"); // 「幅に合わせる」と同じく、アイコンだけにする
   collapseToggle.setAttribute("aria-pressed", "true");
   collapseToggle.addEventListener("click", () => {
     collapseUnshown = !collapseUnshown;
@@ -363,11 +402,11 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
       const button = h("button", { type: "button" }, `＋ ${def.editor.label}`);
       // 追加できたら、パレットのドロワーを閉じる（Editor が狭いとき）
       button.addEventListener("click", () => {
-        if (addBlock(def.type) && drawer === "palette") setDrawer(null);
+        if (addBlock(def.type) && openDrawers.has("palette")) setDrawer("palette", false);
       });
       list.append(button);
     }
-    palette.append(h("details", { class: "palette-set", open: "" }, h("summary", {}, set.label), list));
+    paletteBody.append(h("details", { class: "palette-set", open: "" }, h("summary", {}, set.label), list));
   }
 
   /**
@@ -399,41 +438,52 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
     ].filter((set) => set.blocks.length > 0);
   }
 
-  const app = h(
-    "div",
-    { class: "app" },
-    h(
-      "header",
-      { class: "toolbar" },
-      h("span", { class: "brand" }, "tajushin"),
-      h("span", { class: "page-id" }, `ページ: ${session.rootId}`),
-      paletteToggle,
-      ...(switchable ? [previewSwitch] : []),
-      ...(hasContext ? [collapseToggle] : []),
-      zoomGroup,
-      fitToggle,
-      h("span", { class: "spacer" }),
-      status,
-      inspectorToggle,
-      undoButton,
-      redoButton,
-      saveButton,
-      closeButton,
-    ),
-    palette,
-    stage,
-    inspector,
-    scrim,
-  );
   /**
-   * 編集画面。"dialog" では showModal() で開き、背面のページを操作できなくする（Tab・スクリーンリーダーも Editor の中だけを回る）。
+   * ツールバーの下にぶら下げる取っ手（"overlay" でだけ置く。CORE_DESIGN.md 13.4.2）。左端がパレット、右端がインスペクタの
+   * ドロワーの開け閉め（ツールバーの中の開け閉めのボタンを、ここへ移す）、その間がツールバーを畳む・出す取っ手。
+   * どの取っ手も持ち主の中に入れ、持ち主と一緒に動かす（ツールバーを畳む取っ手は header、ドロワーの取っ手はそれぞれの aside）。
+   * 畳むと、ページのプレビューと、ツールバーを出す取っ手だけが見える（開いているドロワーも閉じ、左右の取っ手は隠す）
+   */
+  const toolbarToggle = h("button", { type: "button", class: "toolbar-tab toolbar-toggle", "aria-expanded": "true" });
+  if (placedOverlay) {
+    paletteToggle.classList.add("toolbar-tab");
+    inspectorToggle.classList.add("toolbar-tab");
+    palette.prepend(paletteToggle);
+    inspector.prepend(inspectorToggle);
+  }
+  const toolbarItems = [
+    h("span", { class: "brand" }, iconSpan(EDITING_ICON, "brand-icon"), "tajushin"),
+    h("span", { class: "page-id" }, `ページ: ${session.rootId}`),
+    ...(placedOverlay ? [] : [paletteToggle]),
+    ...(switchable ? [previewSwitch] : []),
+    // 倍率の操作の右に、使う機会の少ない切り替え（幅に合わせる・出ないブロックを畳む）をアイコンだけで並べる
+    zoomGroup,
+    fitToggle,
+    ...(hasContext ? [collapseToggle] : []),
+    h("span", { class: "spacer" }),
+    status,
+    ...(placedOverlay ? [] : [inspectorToggle]),
+    undoButton,
+    redoButton,
+    saveButton,
+    closeButton,
+  ];
+  /**
+   * "overlay" のツールバーのボタンの列。header は、この列と、その下の段のツールバーを畳む取っ手を並べる（editor.css の grid）。
+   * 畳むときは header ごと上へずらし、この列だけを止める（取っ手は使えるまま）
+   */
+  const toolbarRow = placedOverlay ? h("div", { class: "toolbar-row" }, ...toolbarItems) : null;
+  const toolbar = h("header", { class: "toolbar" }, ...(toolbarRow ? [toolbarRow, toolbarToggle] : toolbarItems));
+  const app = h("div", { class: "app" }, toolbar, palette, stage, inspector, scrim);
+  /**
+   * 編集画面。"dialog" と "overlay" では showModal() で開き、背面のページを操作できなくする（Tab・スクリーンリーダーも Editor の中だけを回る）。
    * "inline" では container の中の領域にし、背面は止めない（CORE_DESIGN.md 13.3.2）。
-   * どちらも、開いたらフォーカスを Editor に移し、閉じたら開く前の要素（「編集」のボタンなど）に戻す
+   * どれも、開いたらフォーカスを Editor に移し、閉じたら開く前の要素（「編集」のボタンなど）に戻す
    */
   const screenAttrs = { class: "screen", "aria-label": "tajushin の編集画面" };
   const dialog = placedInline ? null : h("dialog", screenAttrs, app);
   const screen: HTMLElement = dialog ?? h("div", { ...screenAttrs, role: "region" }, app);
-  if (placedInline) host.dataset.placement = "inline"; // editor.css
+  if (placement !== "dialog") host.dataset.placement = placement; // editor.css
   shadow.append(style, screen);
   options.container.append(host);
   dialog?.showModal();
@@ -441,9 +491,10 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
   screen.tabIndex = -1;
   /**
    * 隠して開いているか（mountPreview の edit()。CORE_DESIGN.md 13.3.3）。見せているプレビューが初めて描けるか、版が違うと
-   * 分かるか、SHOW_TIMEOUT たったら見せる。隠している間は、フォーカスも移さない（隠している要素にはフォーカスが移らない）
+   * 分かるか、SHOW_TIMEOUT たったら見せる。隠している間は、フォーカスも移さない（隠している要素にはフォーカスが移らない）。
+   * "overlay" も、プレビューが描けてスクロール位置を合わせるまで隠す（それまでは下のページが見えている。13.4.2）
    */
-  let hiddenUntilShown = internals.onShown !== undefined;
+  let hiddenUntilShown = internals.onShown !== undefined || placedOverlay;
   if (hiddenUntilShown) {
     screen.toggleAttribute("data-hidden", true); // editor.css
     screen.inert = true;
@@ -470,7 +521,7 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
   function focusScreen(): void {
     const active = deepActiveElement();
     if (placedInline && active !== null && active !== document.body && active !== opener) return;
-    screen.focus({ preventScroll: placedInline });
+    screen.focus({ preventScroll: placement !== "dialog" });
   }
 
   /**
@@ -495,9 +546,21 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
   void previews.load(firstFrame, firstSource);
   updateFrames();
 
+  /**
+   * "overlay" で、ページとスクロール位置を合わせるプレビュー（CORE_DESIGN.md 13.4.3）。初めに見せるもので、幅を決めていないもの
+   * （幅の違うプレビューの位置は、ページの位置と対応しない）。読み込んだら今のページの位置へスクロールさせ、閉じたら、その最後の位置へ
+   * ページをスクロールさせる
+   */
+  const scrollFrame = placedOverlay && firstFrame.entry.width === undefined ? firstFrame : null;
+  if (scrollFrame) scrollFrame.scroll = { x: scrollX, y: scrollY };
+
   // 画面全体を覆うときは、編集中に下のページをスクロールさせない（"inline" では管理画面のまま）
-  const previousOverflow = document.documentElement.style.overflow;
-  if (!placedInline) document.documentElement.style.overflow = "hidden";
+  const root = document.documentElement;
+  const previousOverflow = root.style.overflow;
+  const previousGutter = root.style.getPropertyValue("scrollbar-gutter");
+  // "overlay" では、ページのスクロールバーの幅を残す（消えると、重ねたプレビューを見せるまでの間に、下のページが横にずれる）
+  if (placedOverlay && innerWidth > root.clientWidth) root.style.setProperty("scrollbar-gutter", "stable");
+  if (!placedInline) root.style.overflow = "hidden";
 
   // ───────────── プレビューとのやり取り ─────────────
 
@@ -535,7 +598,6 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
     updateFrames();
     updateZoom();
     updateToolbar();
-    updateOnlyDevice();
     scheduleRender(); // 読み込み中なら、scheduleRender は送らずに、ready の描画に持ち越す
   }
 
@@ -558,20 +620,24 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
     return devices.find((d) => d.value === name);
   }
 
-  /** 見せているプレビューの端末（文脈の device のうち、devices にあるもの）。無ければ null */
-  function activeDevice(): DeviceOption | null {
-    return deviceOf(previews.active.entry.context?.device) ?? null;
+  /** パレットの「表示する端末を絞る」でチェックしている端末（devices の順） */
+  function chosenDevices(): DeviceOption[] {
+    return deviceInputs.flatMap(({ device, input }) => (input.checked ? [device] : []));
   }
 
   /**
-   * パレットの「〈端末〉だけに出す」を、見せているプレビューに合わせる。切り替えるたびに外す
-   * （切り替えた先の端末の条件を、気付かずに付けないように）
+   * 「表示する端末を絞る」の表示を、チェックに合わせる。最後の 1 つは外せなくする。欄を閉じていて、すべてはチェックしていなければ、
+   * 見出しの下に絞っている端末を並べる（閉じていても、絞っていることが分かるように）
    */
   function updateOnlyDevice(): void {
-    const device = activeDevice();
-    onlyDevice.hidden = device === null;
-    onlyDeviceInput.checked = false;
-    onlyDeviceText.textContent = device ? withParticle(device.label, "だけに出す") : "";
+    const chosen = chosenDevices();
+    for (const { input } of deviceInputs) {
+      input.disabled = input.checked && chosen.length === 1;
+      input.title = input.disabled ? "どれか 1 つは選んでおく必要があるため、外せません" : "";
+    }
+    const narrowed = chosen.length < devices.length;
+    onlyDeviceChosen.hidden = onlyDevice.open || !narrowed;
+    onlyDeviceChosen.textContent = narrowed ? `${chosen.map((d) => d.label).join("・")}のみ` : "";
   }
 
 
@@ -633,7 +699,10 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
         rootClass: frame.entry.rootClass.length > 0 ? frame.entry.rootClass : undefined,
         // Resolve では評価しない（木にはすべて残す）。プレビューの文脈で満たさないブロックを、行に畳ませる
         collapsed: collapseUnshown && frame.entry.context ? collapsedNotes(tree, frame.entry.context, collapseOptions) : undefined,
+        // 読み込んで最初の描画で、ページと同じ位置へスクロールさせる（"overlay"。プレビューはその後の位置を scroll で知らせる）
+        scroll: frame.sendScroll && frame.scroll ? frame.scroll : undefined,
       });
+      frame.sendScroll = false;
       renderEcho = true;
       renderMoved = false;
       renderShow = new Set();
@@ -649,6 +718,8 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
     switch (message.type) {
       case "ready": // iframe を読み込み直したとき（HMR の全体再読み込みなど）にも来る
         frame.sentAssets = -1;
+        // スクロール位置を合わせるプレビューなら、次の描画で最後の位置へスクロールさせる（読み込み直しても位置を保つ）
+        frame.sendScroll = frame.scroll !== null;
         // 隠しているプレビューには、見せるときに送る
         if (frame === previews.active) {
           updateToolbar();
@@ -677,6 +748,9 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
         break;
       case "rendered":
         notifyShown(frame);
+        break;
+      case "scroll":
+        if (frame === scrollFrame) frame.scroll = { x: message.x, y: message.y };
         break;
     }
   }
@@ -728,22 +802,26 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
       return false;
     }
     const node = registry.createNode(type);
-    // 「〈端末〉だけに出す」を入れていれば、その端末の条件を付けて足す（1 つの変更なので、取り消しも 1 回で済む）
-    let device = onlyDeviceInput.checked ? activeDevice() : null;
-    // 型の表示条件で、その端末には出ない型なら付けない（付けると、どの端末にも出ないブロックになる）
+    // 「表示する端末を絞る」で絞っていれば（すべてはチェックしていなければ）、その端末の条件を付けて足す
+    // （1 つの変更なので、取り消しも 1 回で済む）。すべてなら条件を付けない（後から devices に足した端末にも出る）
+    const all = chosenDevices();
+    const chosen = all.length < devices.length ? all : [];
+    // 型の表示条件で、その型が出ない端末は外す。どれも出ない端末なら付けない（付けると、どの端末にも出ないブロックになる）
     const allowed = typeDevices(registry.get(type));
-    const skipped = device !== null && allowed !== null && !allowed.includes(device.value) ? device : null;
-    if (skipped) device = null;
-    if (device) node.when = [{ kind: DEVICE_CONDITION.kind, in: [device.value] }];
+    const shown = allowed === null ? chosen : chosen.filter((d) => allowed.includes(d.value));
+    const skipped = chosen.length > 0 && shown.length === 0;
+    const names = shown.map((d) => d.label).join("・");
+    if (shown.length > 0) node.when = [{ kind: DEVICE_CONDITION.kind, in: shown.map((d) => d.value) }];
     const ok = report(
       session.apply({
         ops: [{ op: "insert", ...target, node }],
-        meta: { label: device ? `${labels[type]}を追加（${withParticle(device.label, "だけ")}）` : `${labels[type]}を追加` },
+        meta: { label: shown.length > 0 ? `${labels[type]}を追加（${withParticle(names, "だけ")}）` : `${labels[type]}を追加` },
       }),
     );
     if (ok) select(node.id, true);
     if (ok && skipped) {
-      setStatus(`${labels[type]}は、型の表示条件で${withParticle(skipped.label, "には出ない")}ため、端末の条件を付けずに足しました`);
+      const chosenNames = chosen.map((d) => d.label).join("・");
+      setStatus(`${labels[type]}は、型の表示条件で${withParticle(chosenNames, "には出ない")}ため、端末の条件を付けずに足しました`);
     }
     return ok;
   }
@@ -1106,6 +1184,8 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
       }
     }
     destroy();
+    // "overlay" では、プレビューで見ていた位置へページをスクロールさせる（onClose でページを描き直すなら、その後の位置はサイトが直す）
+    if (scrollFrame?.scroll) scrollTo(scrollFrame.scroll.x, scrollFrame.scroll.y);
     try {
       options.onClose?.({ saved: savedOnce });
     } finally {
@@ -1148,22 +1228,22 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
 
   /** インスペクタを作り直す。focusKey を渡すと、その props の入力欄にフォーカスを戻す */
   function renderInspector(focusKey?: string): void {
-    inspector.replaceChildren();
+    inspectorBody.replaceChildren();
     controls = new Map();
     fieldRefreshers = [];
     const node = selectedId !== null ? session.get(selectedId) : undefined;
     if (insertion) {
       const parent = session.get(insertion.parent);
       const where = parent && parent !== session.root ? `${labels[parent.type] ?? parent.type}の中の` : "";
-      inspector.append(
+      inspectorBody.append(
         h("h2", {}, "ブロックを入れる場所"),
         h("p", { class: "hint" }, `${where}ブロックの間を選んでいます。左の「ブロックを追加」で選ぶと、ここに入ります。`),
       );
       return;
     }
     if (!node) {
-      inspector.append(
-        h("h2", {}, "編集"),
+      inspectorBody.append(
+        h("h2", {}, "設定"),
         h(
           "p",
           { class: "hint" },
@@ -1176,19 +1256,19 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
     const isTemplate = def !== undefined && isFixedTemplateBlock(def);
     const kind = isTemplate ? "template" : "block";
     const crumbs = breadcrumb(node.id);
-    if (crumbs) inspector.append(crumbs);
+    if (crumbs) inspectorBody.append(crumbs);
     // アイコンはプレビューの選択枠の名札と同じもの（固定の SVG 文字列）
     const icon = h("span", { class: "icon" });
     icon.innerHTML = blockIcon(kind);
     const title = h("p", { class: `node-title ${kind}` }, icon, def?.editor.label ?? `不明な型（${node.type}）`);
     if (isTemplate) title.append(h("span", { class: "tag" }, "テンプレート固有"));
-    inspector.append(title);
+    inspectorBody.append(title);
     if (!def) {
-      inspector.append(h("p", { class: "hint" }, "この型の Definition が登録されていないため編集できません。"));
+      inspectorBody.append(h("p", { class: "hint" }, "この型の Definition が登録されていないため編集できません。"));
       return;
     }
     if (isTemplate) {
-      inspector.append(
+      inspectorBody.append(
         h(
           "p",
           { class: "hint note" },
@@ -1200,7 +1280,7 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
     }
     const restricted = notAllowed(def);
     if (restricted) {
-      inspector.append(
+      inspectorBody.append(
         h("p", { class: "hint note" }, "この種類のブロック（任意の HTML など）を編集する権限がありません。移動と削除はできます。"),
       );
     } else {
@@ -1209,21 +1289,21 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
       for (const [key, spec] of Object.entries(def.props)) {
         // hidden の props は出さない。数値の欄の中に描く真偽値（toggle）も、単独の欄は出さない
         if (!inInspector(def, key, node.props) || toggleKeys[def.type]?.has(key)) continue;
-        if (spec.group === undefined) inspector.append(field(node, key, spec));
+        if (spec.group === undefined) inspectorBody.append(field(node, key, spec));
         else groups.set(spec.group, [...(groups.get(spec.group) ?? []), [key, spec]]);
       }
-      for (const [name, entries] of groups) inspector.append(propGroup(node, name, entries));
+      for (const [name, entries] of groups) inspectorBody.append(propGroup(node, name, entries));
     }
     // 中にブロックを置ける Node（マスなど）が空なら、追加のしかたを案内する
     for (const { spec, children } of blocksSlots(node)) {
       if (children.length > 0) continue;
       const where = spec.label ?? "中";
-      inspector.append(h("p", { class: "hint note" }, `${where}は空です。左の「ブロックを追加」で選ぶと、ここに入ります。`));
+      inspectorBody.append(h("p", { class: "hint note" }, `${where}は空です。左の「ブロックを追加」で選ぶと、ここに入ります。`));
     }
     // 表示条件を付けられるかは Session が決める（ブロックを置く場所の Node だけ。テンプレート固有ブロックには付けない）。
     // 付けられなくても、型の表示条件（Definition の when）があれば、変えられないものとして見せる
-    if (session.canSetWhen(node.id) === null && !restricted) inspector.append(conditionsSection(node, def));
-    else if (def?.when?.length) inspector.append(conditionsDisclosure(def));
+    if (session.canSetWhen(node.id) === null && !restricted) inspectorBody.append(conditionsSection(node, def));
+    else if (def?.when?.length) inspectorBody.append(conditionsDisclosure(def));
     if (focusKey !== undefined) controls.get(focusKey)?.focus();
     const moves = movesOf(node.id);
     if (moves) {
@@ -1240,7 +1320,7 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
         buttons.append(del);
       }
       // ブロックそのものの操作（中の文字や項目の操作と見分けるため、見出しを付ける）
-      inspector.append(h("section", { class: "actions" }, h("h2", {}, "ブロック操作"), buttons));
+      inspectorBody.append(h("section", { class: "actions" }, h("h2", {}, "ブロック操作"), buttons));
     }
   }
 
@@ -1845,13 +1925,13 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
 
   /** Esc などの閉じる要求。ドロワーを開いていたら、まずドロワーを閉じる。開いていなければ「閉じる」と同じ（未保存なら確認する） */
   function requestClose(): void {
-    if (drawer) setDrawer(null);
+    if (openDrawers.size > 0) closeDrawers();
     else void close();
   }
   // dialog の既定（そのまま閉じる）は止める。"inline" では、Esc はドロワーを閉じるだけで、Editor は閉じない
   // （枠の中の UI が Esc 1 つで自分ごと閉じに行くのは思いがけないため。CORE_DESIGN.md 13.3.2）
   screen.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || confirming || (placedInline && !drawer)) return;
+    if (e.key !== "Escape" || confirming || (placedInline && openDrawers.size === 0)) return;
     e.preventDefault();
     requestClose();
   });
@@ -1859,29 +1939,145 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
   // ───────────── Editor が狭いときのドロワー ─────────────
 
   /**
-   * プレビューの上に開いているパネル。Editor の幅が、パレットは 960px 以下、インスペクタは 640px 以下でドロワーになる（editor.css）。
-   * 広いときは data-drawer が付いていても見た目は変わらない
+   * プレビューの上に開くパネル。Editor の幅が、パレットは 960px 以下、インスペクタは 640px 以下でドロワーになる（editor.css）。
+   * 広いときは data-drawer が付いていても見た目は変わらない。"overlay" では、幅によらずどちらもドロワー（CORE_DESIGN.md 13.4.2）。
+   * label は閉じているときの取っ手の文字、arrow は "overlay" で開いているときの取っ手の文字（ドロワーを閉じる向き）
    */
   const drawers = {
-    palette: { panel: palette, toggle: paletteToggle },
-    inspector: { panel: inspector, toggle: inspectorToggle },
+    palette: { panel: paletteBody, toggle: paletteToggle, label: paletteToggle.textContent ?? "", arrow: "◀" },
+    inspector: { panel: inspectorBody, toggle: inspectorToggle, label: inspectorToggle.textContent ?? "", arrow: "▶" },
   };
-  let drawer: keyof typeof drawers | null = null;
-  function setDrawer(next: typeof drawer, moveFocus = true): void {
-    const prev = drawer;
-    drawer = next;
-    if (next) app.dataset.drawer = next;
-    else delete app.dataset.drawer;
-    for (const [name, { toggle }] of Object.entries(drawers)) toggle.setAttribute("aria-expanded", String(next === name));
+  type DrawerName = keyof typeof drawers;
+  // 取っ手の文字を矢印に替えても、読み上げの名前は変えない
+  if (placedOverlay) for (const { toggle, label } of Object.values(drawers)) toggle.setAttribute("aria-label", label);
+  /** 開いているドロワー（開いた順）。"overlay" で Editor が広いときは、パレットとインスペクタを同時に開ける。ほかは 1 つまで */
+  const openDrawers = new Set<DrawerName>();
+  /** パレットとインスペクタを同時に開けるか（"overlay" で、Editor の幅が広いとき。プレビューを覆いすぎない） */
+  const canOpenBoth = (): boolean => placedOverlay && widthStep === "wide";
+  /** ドロワーを開く・閉じる。同時に開けないときは、開くとほかを閉じる */
+  function setDrawer(name: DrawerName, open: boolean, moveFocus = true): void {
+    if (open === openDrawers.has(name)) return;
+    if (open && !canOpenBoth()) openDrawers.clear();
+    if (open) openDrawers.add(name);
+    else openDrawers.delete(name);
+    updateDrawers();
     if (!moveFocus) return;
     // 開いたらドロワーの中へ、閉じたら開け閉めのボタンへフォーカスを移す
-    if (next) drawers[next].panel.querySelector<HTMLElement>("button, summary, input, select, textarea")?.focus();
-    else if (prev) drawers[prev].toggle.focus();
+    if (open) drawers[name].panel.querySelector<HTMLElement>("button, summary, input, select, textarea")?.focus();
+    else drawers[name].toggle.focus();
+  }
+  /** 開いているドロワーをすべて閉じる。フォーカスは、最後に開いたドロワーの開け閉めのボタンへ移す */
+  function closeDrawers(moveFocus = true): void {
+    const last = [...openDrawers].at(-1);
+    openDrawers.clear();
+    updateDrawers();
+    if (moveFocus && last) drawers[last].toggle.focus();
+  }
+  /** 開いているドロワーを、data-drawer（空白で区切った名前。editor.css）と開け閉めのボタンに写す */
+  function updateDrawers(): void {
+    if (openDrawers.size > 0) app.dataset.drawer = [...openDrawers].join(" ");
+    else delete app.dataset.drawer;
+    for (const [name, { toggle, label, arrow }] of Object.entries(drawers)) {
+      const open = openDrawers.has(name as DrawerName);
+      toggle.setAttribute("aria-expanded", String(open));
+      if (!placedOverlay) continue;
+      toggle.textContent = open ? arrow : label;
+      toggle.title = open ? "閉じる" : "";
+    }
   }
   for (const name of ["palette", "inspector"] as const) {
-    drawers[name].toggle.addEventListener("click", () => setDrawer(drawer === name ? null : name));
+    drawers[name].toggle.addEventListener("click", () => setDrawer(name, !openDrawers.has(name)));
   }
-  scrim.addEventListener("click", () => setDrawer(null));
+  scrim.addEventListener("click", () => closeDrawers());
+
+  /** ツールバーを畳んでいるか（"overlay"） */
+  let toolbarHidden = false;
+  /** ツールバーを畳む・出す（"overlay"）。取っ手の文字と読み上げの名前も替える。フォーカスは押した取っ手のまま */
+  function setToolbarHidden(hidden: boolean): void {
+    toolbarHidden = hidden;
+    if (hidden) closeDrawers(false);
+    app.toggleAttribute("data-toolbar-hidden", hidden); // editor.css（左右の取っ手も隠す）
+    if (toolbarRow) toolbarRow.inert = hidden;
+    const label = hidden ? "ツールバーを出す" : "ツールバーを隠す";
+    // 畳んだら tajushin の編集中のアイコン（バッジ）を出し、ページの上で編集していることが一目で分かるようにする。
+    // 幅は開け閉めで変えない（editor.css）ので、取っ手は横に動かない
+    toolbarToggle.replaceChildren(hidden ? iconSpan(EDITING_ICON, "toolbar-toggle-icon") : "▲");
+    toolbarToggle.setAttribute("aria-label", label);
+    toolbarToggle.title = `${label}（ドラッグか ← → で左右に動かせる）`;
+    toolbarToggle.setAttribute("aria-expanded", String(!hidden));
+  }
+  setToolbarHidden(false);
+
+  /**
+   * ツールバーを畳む・出す取っ手の横の位置（0 が動ける範囲の左端、1 が右端）。ページの見たいところに重ならないよう、
+   * ドラッグか ← → で左右に動かせる。動ける範囲は、ツールバーを出しているときは左右の取っ手の間、畳んでいるときは Editor の幅いっぱい
+   * （editor.css の --tab-min・--tab-max）。閉じて開き直しても、ページを読み込み直すまでは保つ（handlePosition）
+   */
+  function placeHandle(position: number): void {
+    handlePosition = Math.min(1, Math.max(0, position));
+    toolbarToggle.style.setProperty("--handle-position", String(handlePosition));
+  }
+  placeHandle(handlePosition);
+  /**
+   * 取っ手の左端が動ける範囲（Editor の左端からの px）。editor.css の --tab-min・--tab-max と同じ。
+   * ツールバーを出していれば、左右の取っ手（開いたドロワーの取っ手はドロワーの外の端）の間。畳んでいるときも、閉じた左右の取っ手の間
+   * （左右の取っ手は隠れるが、範囲を変えると、開け閉めのたびに取っ手が横に動く）
+   */
+  function handleRange(): { min: number; max: number } {
+    const area = app.getBoundingClientRect();
+    const css = getComputedStyle(app);
+    const gap = parseFloat(css.getPropertyValue("--tab-gap"));
+    if (toolbarHidden) {
+      const side = parseFloat(css.getPropertyValue("--tab-side"));
+      return { min: side + gap, max: area.width - side - gap };
+    }
+    return {
+      min: paletteToggle.getBoundingClientRect().right - area.left + gap,
+      max: inspectorToggle.getBoundingClientRect().left - area.left - gap,
+    };
+  }
+  /** ドラッグの始まり（押した位置と、そのときの取っ手の左端）。動かしたら moved。押していなければ null */
+  let handleDrag: { pointerX: number; left: number; moved: boolean } | null = null;
+  toolbarToggle.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    delete toolbarToggle.dataset.dragged; // 前のドラッグの後に click が来なかったときの印を残さない
+    handleDrag = { pointerX: e.clientX, left: toolbarToggle.getBoundingClientRect().left, moved: false };
+    toolbarToggle.setPointerCapture(e.pointerId);
+  });
+  toolbarToggle.addEventListener("pointermove", (e) => {
+    if (!handleDrag) return;
+    const dx = e.clientX - handleDrag.pointerX;
+    // 少し動いただけなら、押しただけ（ツールバーを畳む・出す）とみなす
+    if (!handleDrag.moved && Math.abs(dx) < HANDLE_DRAG_THRESHOLD) return;
+    handleDrag.moved = true;
+    toolbarToggle.dataset.dragging = ""; // editor.css（位置の動きを止める）
+    const area = app.getBoundingClientRect();
+    const { min, max } = handleRange();
+    const room = max - min - toolbarToggle.offsetWidth;
+    if (room > 0) placeHandle((handleDrag.left + dx - area.left - min) / room);
+  });
+  const endHandleDrag = (): void => {
+    // 動かしたなら、続けて来る click でツールバーを畳まない・出さない
+    if (handleDrag?.moved) toolbarToggle.dataset.dragged = "";
+    // 位置の動きを戻す前に、最後に動かした位置を確定させる（同じフレームで戻すと、最後の一歩が前の位置から動いて見える）
+    void getComputedStyle(toolbarToggle).left;
+    delete toolbarToggle.dataset.dragging;
+    handleDrag = null;
+  };
+  toolbarToggle.addEventListener("pointerup", endHandleDrag);
+  toolbarToggle.addEventListener("pointercancel", endHandleDrag);
+  toolbarToggle.addEventListener("click", () => {
+    if (toolbarToggle.hasAttribute("data-dragged")) {
+      delete toolbarToggle.dataset.dragged;
+      return;
+    }
+    setToolbarHidden(!toolbarHidden);
+  });
+  toolbarToggle.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    placeHandle(handlePosition + (e.key === "ArrowLeft" ? -HANDLE_KEY_STEP : HANDLE_KEY_STEP));
+  });
   // Editor の幅がドロワーになる境目をまたいだら閉じる。画面の幅ではなく Editor の幅で見る（editor.css の @container と同じく、
   // .screen の内容の幅。CORE_DESIGN.md 13.3.2）。初めの段は、大きさの監視が最初に知らせたとき（描く前）に決める
   let widthStep: ReturnType<typeof editorWidthStep> | undefined;
@@ -1891,7 +2087,7 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
     if (width === 0) return;
     const next = editorWidthStep(width);
     if (next === widthStep) return;
-    if (widthStep !== undefined) setDrawer(null, false);
+    if (widthStep !== undefined) closeDrawers(false);
     widthStep = next;
     // 640px 以下では倍率の操作を出さない（editor.css）ので、幅に合わせる（戻せない倍率のまま残さない。edit() で引き継いだ倍率も）
     if (next === "narrow") for (const frame of frames) if (frame.zoom !== "fit") previews.setZoom(frame, "fit");
@@ -1932,7 +2128,8 @@ async function openEditor(options: MountEditorOptions, internals: EditorInternal
     removeEventListener("beforeunload", onBeforeUnload);
     previews.destroy();
     widthObserver.disconnect();
-    if (!placedInline) document.documentElement.style.overflow = previousOverflow;
+    if (!placedInline) root.style.overflow = previousOverflow;
+    if (placedOverlay) root.style.setProperty("scrollbar-gutter", previousGutter);
     dialog?.close();
     host.remove();
     assets?.destroy();
@@ -1972,6 +2169,16 @@ function deepActiveElement(): Element | null {
 const SHOW_TIMEOUT = 5000;
 
 /**
+ * "overlay" の、ツールバーを畳む・出す取っ手の横の位置（0 が動ける範囲の左端、1 が右端。CORE_DESIGN.md 13.4.2）。
+ * Editor を閉じて開き直しても保つ（ページを読み込み直したら、中央に戻る。どこにも保存しない）
+ */
+let handlePosition = 0.5;
+/** 取っ手をドラッグとみなす、動かした量（px）。これより少なければ押しただけ */
+const HANDLE_DRAG_THRESHOLD = 4;
+/** ← → で取っ手を動かす量（端から端までに対する割合） */
+const HANDLE_KEY_STEP = 0.05;
+
+/**
  * 呼び出し元に返す EditorHandle。閉じたら（release）中身を手放し、閉じた後の値を返す。
  * 中身は Editor の状態（Session・画面）を抱えた関数なので、handle を持ち続けられても、閉じた Editor を残さないように
  */
@@ -2000,13 +2207,17 @@ interface PreviewFrame extends BasePreviewFrame {
   sentAssets: number;
   /** 次の描画で、選んでいるブロックを画面内に出してもらうか（切り替えて見せたとき） */
   reveal: boolean;
+  /** ページとスクロール位置を合わせるプレビュー（"overlay"）の、最後のスクロール位置。合わせないプレビューは null */
+  scroll: { x: number; y: number } | null;
+  /** 次の描画で、scroll の位置へスクロールしてもらうか（読み込んだとき） */
+  sendScroll: boolean;
 }
 
 /**
- * 見せていないプレビューから受けるメッセージ。隠す前にその場の編集で打った値と、編集の区切りは、切り替えた後に届くことがある。
+ * 見せていないプレビューから受けるメッセージ。隠す前にその場の編集で打った値と、編集の区切りと、スクロールの位置は、切り替えた後に届くことがある。
  * 選択・操作の意図は捨てる（見えていないところで選択を変えない）
  */
-const FROM_HIDDEN_PREVIEW: ReadonlySet<FromPreview["type"]> = new Set(["ready", "setProp", "editing", "error", "rendered"]);
+const FROM_HIDDEN_PREVIEW: ReadonlySet<FromPreview["type"]> = new Set(["ready", "setProp", "editing", "error", "rendered", "scroll"]);
 
 /**
  * ブロック操作のボタンのアイコン（線の太さと SVG の path）。上へ・下へは太い矢印にし、
@@ -2053,8 +2264,8 @@ function drawerToggle(panelId: "palette" | "inspector", label: string): HTMLButt
 /** placement の値を確かめる。省いたら "dialog" */
 function checkPlacement(placement: unknown): EditorPlacement {
   if (placement === undefined || placement === "dialog") return "dialog";
-  if (placement === "inline") return "inline";
-  throw new Error(`placement は "dialog" か "inline" にしてください: ${String(placement)}`);
+  if (placement === "inline" || placement === "overlay") return placement;
+  throw new Error(`placement は "dialog"・"inline"・"overlay" のどれかにしてください: ${String(placement)}`);
 }
 
 /**
@@ -2076,6 +2287,13 @@ function iconSpan(svg: string, className: string): HTMLElement {
   icon.innerHTML = svg;
   return icon;
 }
+
+/**
+ * tajushin の編集中を表すアイコン（バッジ。brand/svg/app/tajushin-ui-badge.svg の写し。ガイドで「他者のサイトの上に出すとき」の版）。
+ * ツールバーの左端と、"overlay" で畳んだツールバーの取っ手に出す。色付きで、紺の円と白い輪を持つので、黒いツールバーの上でも見える。
+ * ロゴ本体と違い MIT License なので、編集画面に入れて配ってよい（brand/LICENSE.md）
+ */
+const EDITING_ICON = `<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" viewBox="0 0 32 32"><path d="M 31.25,16 A 15.25,15.25 0 0 1 16,31.25 15.25,15.25 0 0 1 0.75,16 15.25,15.25 0 0 1 16,0.75 15.25,15.25 0 0 1 31.25,16 Z" fill="#0B1530" /><path d="M 16,0 C 7.172,0 0,7.172 0,16 0,24.828 7.172,32 16,32 24.828,32 32,24.828 32,16 32,7.172 24.828,0 16,0 Z m 0,1.5 C 24.017,1.5 30.5,7.983 30.5,16 30.5,24.017 24.017,30.5 16,30.5 7.983,30.5 1.5,24.017 1.5,16 1.5,7.983 7.983,1.5 16,1.5 Z" fill="#FFFFFF" /><g transform="translate(16 16) scale(0.933) translate(-12 -12)" fill="#5FD3F5"><circle cx="15.444" cy="3.685" r="1.5" /><circle cx="20.315" cy="8.556" r="1.5" /><circle cx="20.315" cy="15.444" r="1.5" /><circle cx="15.444" cy="20.315" r="1.5" /><circle cx="8.556" cy="20.315" r="1.5" /><circle cx="3.685" cy="15.444" r="1.5" /><circle cx="3.685" cy="8.556" r="1.5" /><circle cx="8.556" cy="3.685" r="1.5" /></g><g transform="translate(16 16) scale(0.933) translate(-12 -12)"><g transform="translate(12 12.1) scale(0.13) translate(-2.5 32)"><path d="M 0,-67.199 A 7.7,7.7 0 0 0 -7.699,-59.5 v 46 c 0,9.132 7.567,16.699 16.699,16.699 h 4 A 7.7,7.7 0 0 0 20.699,-4.5 7.7,7.7 0 0 0 13,-12.199 H 9 c -0.809,0 -1.301,-0.492 -1.301,-1.301 v -46 A 7.7,7.7 0 0 0 0,-67.199 Z" fill="#F04E30" /><path d="M -8,-53.199 A 7.7,7.7 0 0 0 -15.699,-45.5 7.7,7.7 0 0 0 -8,-37.801 H 14 A 7.7,7.7 0 0 0 21.699,-45.5 7.7,7.7 0 0 0 14,-53.199 Z" fill="#F04E30" /></g></g></svg>`;
 
 /** 期間の入力欄で選べる最後の日時（core:period の日時は、年が 4 桁） */
 const MAX_DATE_TIME = "9999-12-31T23:59";

@@ -1,11 +1,22 @@
 import type { ResolvedNode } from "tajushin/core";
+import type { EditorPlacement } from "tajushin/editor";
 import { renderer } from "./renderer";
 
 // LP の外枠（ヘッダー・フッター）。tajushin が描くのは本文の場所（.lp-root）だけ。
 // 公開ページでは renderer.Content が保存した内容を描き、プレビューでは Preview Agent がその要素に描く
 // （プレビューでは中身を React に描かせない。Agent が別の React のルートを置く）
 
-export function App({ tree, preview, onEdit, onReset }: { tree: ResolvedNode | null; preview: boolean; onEdit(): void; onReset(): void }) {
+export function App({
+  tree,
+  preview,
+  onEdit,
+  onReset,
+}: {
+  tree: ResolvedNode | null;
+  preview: boolean;
+  onEdit(placement: EditorPlacement): void;
+  onReset(): void;
+}) {
   return (
     <>
       <header className="lp-header">
@@ -32,8 +43,11 @@ export function App({ tree, preview, onEdit, onReset }: { tree: ResolvedNode | n
             <button type="button" className="lp-button lp-button--quiet" onClick={onReset}>
               初期の内容に戻す
             </button>
-            <button type="button" className="lp-button" onClick={onEdit}>
-              このページを編集
+            <button type="button" className="lp-button lp-button--outline" onClick={() => onEdit("dialog")}>
+              全画面で編集
+            </button>
+            <button type="button" className="lp-button" onClick={() => onEdit("overlay")}>
+              ページの中で編集
             </button>
           </nav>
         )}

@@ -92,7 +92,7 @@ body {
   font-weight: 700;
 }
 
-/* 右上のデモの操作。ドキュメントへのリンク・初期の内容に戻す・編集のボタン */
+/* 右上のデモの操作。ドキュメントへのリンク・編集画面の 3 つの開き方・初期の内容に戻す（右端） */
 .edit-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -109,7 +109,20 @@ body {
   color: var(--site-ink);
 }
 
+/*
+ * 編集画面の 3 つの開き方（ページの中で編集・全画面で編集・管理画面の枠で編集）。ほかの操作と少し離してまとめる。
+ * 左から ?tour の吹き出しが指す順に並べ、吹き出しの「次へ」で右へ進むようにする
+ */
+.edit-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 4px;
+}
+
+/* 「管理画面の枠で編集」はほかのページに移るのでリンク（<a>）だが、ほかの 2 つと同じボタンの見た目にする */
 .edit-button {
+  display: inline-block;
   padding: 5px 12px;
   border: 1px solid var(--site-ink);
   border-radius: 999px;
@@ -117,6 +130,8 @@ body {
   color: #fff;
   font: inherit;
   font-size: 13px;
+  line-height: inherit;
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -137,7 +152,173 @@ body {
   outline-offset: 2px;
 }
 
-/* 押せない編集のボタン（テンプレートのページの「このページを編集」） */
+/* 枠線のボタン。「全画面で編集」と「管理画面の枠で編集」（主に勧める「ページの中で編集」より一段控えめにし、「初期の内容に戻す」よりは目立たせる） */
+.edit-button--outline {
+  background: #fff;
+  color: var(--site-ink);
+}
+
+.edit-button--outline:hover {
+  background: var(--site-bg);
+}
+
+/*
+ * ?tour を付けて開いた人への吹き出し（site/tour.ts）。上メニューの中に置き、指すボタンの下に出す（位置は tour.ts が top・left で決める）。
+ * 矢印は --tour-arrow-x（吹き出しの左端からの距離）を指す
+ */
+.tour {
+  position: absolute;
+  width: min(320px, calc(100vw - 16px));
+  margin-top: 14px;
+  padding: 14px 16px 12px;
+  border-radius: 10px;
+  background: var(--site-ink);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.7;
+  box-shadow: 0 12px 32px -8px rgb(29 36 51 / 0.45);
+  animation: tour-in 0.25s ease-out;
+}
+
+.tour::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: var(--tour-arrow-x, 50%);
+  width: 12px;
+  height: 12px;
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.tour-title {
+  margin: 0 0 4px;
+  padding-right: 24px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.tour-text {
+  margin: 0;
+}
+
+/* 吹き出しの右上の ×。見出しは × に重ならないよう右を空ける（.tour-title） */
+.tour-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* 吹き出しの下の操作。右に何段目かと「戻る」「次へ」（最後の段は「閉じる」） */
+.tour-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.tour-count {
+  margin-right: auto;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+.tour-back,
+.tour-next {
+  padding: 3px 12px;
+  border: 1px solid rgb(255 255 255 / 0.5);
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* 進む操作は塗って目立たせる */
+.tour-next {
+  border-color: #fff;
+  background: #fff;
+  color: var(--site-ink);
+}
+
+.tour-close:hover,
+.tour-back:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+
+.tour-next:hover {
+  background: rgb(255 255 255 / 0.85);
+}
+
+.tour-close:focus-visible,
+.tour-back:focus-visible,
+.tour-next:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.tour-nav [hidden] {
+  display: none;
+}
+
+/* 吹き出しを出している間、本文を少し暗くする幕。上メニュー（z-index: 10）の下で、本文の上に重ねる */
+.tour-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: rgb(29 36 51 / 0.4);
+  animation: tour-fade 0.25s ease-out;
+}
+
+/* 吹き出しが指しているボタン。周りに輪を出し、繰り返し広げて目を引く */
+.edit-button[data-tour-target] {
+  box-shadow: 0 0 0 3px var(--site-accent);
+  animation: tour-pulse 1.6s ease-out infinite;
+}
+
+@keyframes tour-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes tour-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes tour-pulse {
+  0% {
+    box-shadow: 0 0 0 3px var(--site-accent), 0 0 0 3px color-mix(in srgb, var(--site-accent) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 3px var(--site-accent), 0 0 0 14px transparent;
+  }
+}
+
+/* アニメーションを減らす設定では、輪は広げずに出したままにする */
+@media (prefers-reduced-motion: reduce) {
+  .tour,
+  .tour-backdrop,
+  .edit-button[data-tour-target] {
+    animation: none;
+  }
+}
+
+/* 押せない編集のボタン（テンプレートのページの「ページの中で編集」「全画面で編集」） */
 .edit-button:disabled {
   border-color: var(--site-line);
   background: var(--site-line);

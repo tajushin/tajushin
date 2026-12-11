@@ -98,7 +98,7 @@ Preview Agent（`tajushin/preview`）は、同じ版にする。
 - [見るだけのプレビュー](/guide/open-editor#見るだけのプレビュー)（`tajushin/editor` の `mountPreview`・`MountPreviewOptions`・`PreviewHandle` と、
   `startPreviewAgent` の `onViewStart`）
 - [管理画面の枠の中で編集する](/guide/open-editor#管理画面の枠の中で編集する)（`tajushin/editor` の `mountEditor` の `placement`、
-  `PreviewHandle` の `edit`・`PreviewEditOptions`）
+  `PreviewHandle` の `edit`・`PreviewEditOptions`）と、[ページに重ねて編集する](/guide/open-editor#ページに重ねて編集する)（`placement` の `"overlay"`）
 - プレビューの文書に UI を置くときの、編集画面での見え方（`tajushin/preview` の `previewView`・`onPreviewView`・`PreviewView`）
 
 ## 契約のテスト {#tests}
@@ -117,6 +117,5 @@ Preview Agent（`tajushin/preview`）は、同じ版にする。
 
 - 古いデータを新しい形に変える仕組み（`format` と、Definition の Migration）。今は形が 1 つ（`tajushin/1`）だけで、
   基本ブロックセットも版を上げる変更をしていない。
-- リリースノートの置き場所（npm で出すときに決める）。
 - 前の版が書き出した HTML を、後の版の CSS・`tajushin/client` で表示できるかを、自動で確かめる仕組み
   （今は、描く HTML が変わったことをテストで知らせるだけ）。
