@@ -1,0 +1,25 @@
+# スキル（design-taste-frontend）の検査の記録・検査用の Chrome のプロファイルと、検査のスクリーンショットは入れない
+.taste-skill/
+shots/
+
+# assets/ はスキルの部品をまるごと写したもの（38MB）。ページが読み込むもの（1440 と 390 で開いて最後までスクロールし、
+# 読み込まれたファイルを数えた）と、スキルのライセンスだけを入れる。残りは使っていない見本で、他人が撮った写真の見本
+# （作者の表示が要る CC BY-SA のものを含む）などがある。ページが読み込むものが変わったら、ここに足す
+assets/**
+!assets/**/
+!assets/LICENSE
+!assets/system.css
+!assets/system.js
+!assets/backgrounds/backgrounds.css
+!assets/backgrounds/backgrounds.js
+!assets/icons/icon.css
+!assets/layout/layout.css
+!assets/layout/layout.js
+!assets/moments/lib.js
+!assets/moments/moments.js
+!assets/moments/picture-develops/moment.css
+!assets/moments/picture-develops/moment.js
+!assets/motion/motion.css
+!assets/motion/motion.js
+!assets/ui/cards.css
+!assets/ui/ui.js

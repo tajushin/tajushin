@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="ja" data-type="place" data-radius="soft" data-buttons="block" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>おみゆの市花火大会｜8月第3日曜日 19:30〜20:30</title>
+<meta name="description" content="おみゆの市花火大会の公式サイトです。約1000発の打ち上げのプログラムと、有料席や交通規制のおしらせを載せています。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="おみゆの市花火大会｜8月第3日曜日 19:30〜20:30">
+<meta property="og:description" content="8月第3日曜日に約1000発を打ち上げます。雨天決行、荒天中止。">
+<meta property="og:image" content="share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#eeecea">
+<!-- <link rel="canonical" href="https://（大会のドメイン）/"> ドメインが決まるまでコメントのまま -->
+<meta name="site-kind" content="other">
+<meta name="page-type" content="place">
+<meta name="page-kind" content="place">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lora:wght@400..600&family=Nunito+Sans:wght@400..600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<style>
+:root {
+  --p-bg: #eeecea; --p-surface: #e4e1dd; --p-ink: #333231; --p-muted: #625f5b;
+  --p-accent: #5c6b54; --p-accent-ink: #ffffff; --p-action: #5c6b54; --p-action-ink: #ffffff;
+  --p-inv-bg: #333231; --p-inv-surface: #3e3d3c; --p-inv-ink: #eeecea; --p-inv-muted: #adaba9;
+  --p-inv-accent: #eeecea; --p-inv-accent-ink: #333231; --p-inv-action: #eeecea; --p-inv-action-ink: #333231;
+  --font-display: "Lora", Georgia, serif;
+  --font-text: "Nunito Sans", system-ui, sans-serif;
+  --display-weight: 400;
+  --display-tracking: -0.015em;
+}
+</style>
+<!-- 和文の書体: 配られた Lora / Nunito Sans には日本語の字形が無い。欧文と数字は配られた書体のまま、和文は OS の書体で出す
+     (Google Fonts の和文を足すと、perf.mjs の上限の 3 書体・6 ファイル・320KB を超える) -->
+<style>
+:root {
+  --font-display: "Lora", "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Noto Serif JP", serif;
+  --font-text: "Nunito Sans", "Hiragino Sans", "Yu Gothic", "YuGothic", "Noto Sans JP", sans-serif;
+}
+/* 日本語の見出しを文節で折り返す */
+:is(h1, h2, h3, .hero__lead, .t-lead) { word-break: auto-phrase; }
+</style>
+<!-- page CSS -->
+<style>
+  /* 行の説明(地元企業の協賛など)は名前の下に、16px の弱い色で */
+  .rows .rows__name small { display: block; font-weight: 400; color: var(--muted); font-size: var(--t-body); line-height: 1.5; }
+  /* 1023px 以下の写真の比率: プログラムは 3:2(既定のまま)、おしらせは 4:3、スマートフォンのおしらせは 4:5 */
+  @media (max-width: 1023px) { #news .pl-photo { --pl-r: 1.3333; } }
+  @media (max-width: 639px) { #news .pl-photo { --pl-r: .8; } }
+
+  /* ---- ここから、利用者の指定(2026-12-16)で足したもの: 装飾・背景の柄・区画の間を詰める。
+     スキルの決まり(place は平らな色と写真だけ、1 区画を 1 画面に)からは外れる ---- */
+  /* --p-muted は柄の上でも 4.5:1 を保つように、配られた #625f5b より少し濃くする */
+  :root { --gold: #b08a3e; --gold-line: rgb(232 196 128 / .6); --alert-red: #a33a26; --p-muted: #55524e; }
+
+  /* 背景の柄: 山・森・湖(内陸の町)。240x160 のタイルに、遠山・針葉樹・湖の波線の組を上下にずらして 2 つ。
+     文字の後ろが騒がしくならないよう、細い線を細かく繰り返さず、離れた淡い形にする(墨を 5〜9% の濃さで)。
+     山並みをタイルの端でつなげると横縞に見えるので、組ごとに離す */
+  body {
+    background-color: var(--p-bg);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='160' viewBox='0 0 240 160'%3E%3Cpath d='M10 60L34 40L46 48L70 24L96 56L104 52L112 60ZM130 140L150 122L162 130L186 104L210 132L218 128L232 140Z' fill='%23333231' fill-opacity='.05'/%3E%3Cpath d='M84 60l5-12l5 12zM94 60l4-9l4 9zM138 140l5-12l5 12zM148 140l4-9l4 9z' fill='%23333231' fill-opacity='.07'/%3E%3Cpath d='M30 68h24M38 73h12M170 148h26M178 153h12' stroke='%23333231' stroke-opacity='.09' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-size: 240px 160px;
+  }
+  /* ヒーローの文の下にも柄が見えるように(ヘッダーは地の色のまま) */
+  .hero--place { background: transparent; }
+
+  /* 区画の間を詰める: 1 区画 1 画面をやめ、中身の高さにする(ヒーローはスマートフォンでは 1 画面のまま) */
+  html main > section.section:not(.hero), html footer.closing { height: auto; min-height: 0; padding-block: 80px; }
+  @media (min-width: 640px) { html main > section.hero--place { height: auto; min-height: 0; } }
+  @media (max-width: 1023px) { html main > section.section:not(.hero), html footer.closing { padding-block: 64px; } }
+  @media (max-width: 639px) {
+    html main > section.section:not(.hero) { padding-block: 56px; }
+    html footer.closing { padding-block: 56px; }
+    /* 「おしらせを見る」はヘッダーの 1 つだけ(利用者の指定で、ヒーローと画面下の固定欄のボタンは外した)。
+       スマートフォンではヘッダーに並べると窮屈なので、メニューの中に入れる(kit が画面下の固定欄があるときにするのと同じ) */
+    /* (日本語の名前は欧文の約 2 倍の幅で、kit が想定する「名前・ボタン・メニューが 1 行」に収まらない) */
+    .nav:not(.is-open) .nav__actions { display: none; }
+    html body .nav:not(.is-open) .nav__actions + .nav__toggle { margin-left: auto; }
+    /* kit は写真つきの最後の画面を 2 画面に分ける(同じ高さの 2 行)。中身の高さに戻す */
+    html footer.closing:has(> .wrap > .closing__cta > .close__media) > .wrap { grid-template-rows: auto auto; row-gap: 56px; }
+  }
+  /* 最後の画面の写真: 区画が中身の高さになったので、高さを決める */
+  .closing__cta > .close__media { flex: none; height: 360px; }
+  @media (max-width: 639px) { .closing__cta > .close__media { height: 240px; } }
+
+  /* 特別なお知らせ欄: ヘッダーのすぐ下、ヒーローの前。朱の太い枠と「!」の印で、ページで最初に目に入るように。
+     固定のヘッダーが上に重なるので、その高さ分を空ける。ヒーローは欄の下から始まるので、ヒーローの中のヘッダー分(--nav)は 0 に */
+  .alert { position: relative; z-index: 1; padding-block: calc(var(--nav) + 16px) 16px; }
+  .alert__box {
+    display: flex; align-items: center; gap: 16px; padding: 16px 20px;
+    background: #fff; border: 2px solid var(--alert-red); border-left-width: 8px; border-radius: 4px;
+  }
+  .alert__icon {
+    flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
+    background: var(--alert-red); color: #fff; font: 500 20px/1 var(--font-text);
+  }
+  .alert__label { margin: 0 0 2px; font: 500 13px/1.4 var(--font-text); color: var(--alert-red); }
+  .alert__text { margin: 0; font: 500 clamp(18px, 1.2vw + 12px, 22px)/1.5 var(--font-text); color: var(--p-ink); }
+  .hero--place { --nav: 0px; }
+  @media (max-width: 639px) {
+    /* スマートフォンでも、ヒーローは中身の高さに(欄の分だけ 1 画面を超えて、ボタンが画面の外へ出ないように) */
+    html main > section.hero--place { height: auto; min-height: 0; }
+  }
+
+  /* 一番下の「おみゆの市」の前に、牛乳瓶と蛍の印(ヘッダーと同じ絵。favicon.svg を使う) */
+  .footer__logo { display: inline-block; width: 56px; height: 48px; margin-right: 12px; vertical-align: -10px; }
+  @media (max-width: 639px) { .footer__logo { width: 42px; height: 36px; vertical-align: -8px; } }
+
+  /* 見出しの飾り: 金の花火の印を h2 の上に、ヒーローの h1 の下に金の短い線 */
+  .section-head h2::before {
+    content: ""; display: block; width: 28px; height: 28px; margin-bottom: 12px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cg stroke='%23b08a3e' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M16 2v7M16 23v7M2 16h7M23 16h7M6.1 6.1l4.9 4.9M21 21l4.9 4.9M6.1 25.9l4.9-4.9M21 11l4.9-4.9'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='2.2' fill='%23b08a3e'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  /* おしらせの写真の上端を、見出しの文字にそろえる(印の 28px + 12px の分だけ下げる) */
+  @media (min-width: 1024px) { #news .pl-photo { margin-top: 40px; } }
+  .hero--place .hero__text > h1::after { content: ""; display: block; width: 56px; height: 2px; margin-top: 16px; background: var(--gold); }
+  /* ヒーローの写真の下端に金の線 */
+  .hero--place > picture.hero__bg::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--gold); }
+  /* ロゴの印: 牛乳瓶と蛍(利用者の指定)。キットの .mark は 1 色の型抜きなので、白い瓶・墨の線・金のふた、
+     右上に光る蛍(ゲンジボタル: 黒い体・赤い頭・黄緑の尾)と、瓶から飛んだ跡の金の点線を描いた SVG を直に置く */
+  .logo-milk { display: inline-block; flex: none; width: 36px; height: 31px; }
+
+  /* 写真の内側に金の細い枠 */
+  .pl-photo img, .close__media > img { outline: 1px solid var(--gold-line); outline-offset: -12px; }
+
+  /* プログラム: 番号を金の丸に */
+  #program .rows { counter-reset: prog; }
+  #program .rows > li { grid-template-columns: 44px minmax(0, 1fr) auto; align-items: start; }
+  /* 時刻は右の列に、数字の幅をそろえて(時刻表のように縦に揃う) */
+  #program .rows__value { grid-column: 3; grid-row: 1; }
+  /* 項目名と出演者は文節で折り返す。スマートフォンでは列の間を詰め、「ミュージックスターマイン」が 1 行に収まるように */
+  #program .rows__name { word-break: auto-phrase; }
+  @media (max-width: 639px) { #program .rows > li { grid-template-columns: 40px minmax(0, 1fr) auto; column-gap: 12px; } }
+  #program .rows > li::before {
+    counter-increment: prog; content: counter(prog, decimal-leading-zero);
+    display: grid; place-items: center; width: 32px; height: 32px; margin-top: -4px;
+    border: 1px solid var(--gold); border-radius: 50%; font: 400 14px/1 var(--font-display); color: var(--p-ink);
+  }
+
+</style>
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/picture-develops/moment.js">
+</head>
+<body>
+<!-- type: place(花火大会。人が来る催し)
+     deal: hero place(place は配らない), nav nav-split(nav-cards から配り直し: パネルの写真カードに回す写真が残らない),
+           close close-photo, footer footer-visit, rhythm space, buttons block, mark arc(利用者の指定で牛乳瓶の印に替えた),
+           offer strip(使わない: 短いページの形で、組と写真を 1 行に並べる), place pair(使わない: 場所の区画が無い),
+           type moment address(使わない: 番地も地区も無く、町の名前だけ), rooms row(使わない)
+     palette three-stones, type lora(和文は OS の書体)
+     moments: picture-develops(#program の写真。プログラムの区画に入ったとき、写真が 1 回だけ現像されるように出る)
+     利用者の指定(12-16)で、背景に青海波の柄・金の飾りを足し、区画は 1 画面ずつではなく中身の高さにした -->
+
+<header class="nav nav--split">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">本文へ移動</a>
+    <a class="nav__logo" href="#top"><svg class="logo-milk" viewBox="0 0 28 24" aria-hidden="true"><defs><radialGradient id="logo-glow"><stop offset="0" stop-color="#f1f77f" stop-opacity="1"/><stop offset=".4" stop-color="#dcef5c" stop-opacity=".7"/><stop offset="1" stop-color="#d9ec5a" stop-opacity="0"/></radialGradient></defs><g stroke="#333231" stroke-width="1.2" stroke-linejoin="round"><rect x="5.75" y="1.75" width="6.5" height="2.5" rx=".6" fill="#b08a3e"/><path d="M6.25 4.25h5.5v2.5c0 1.4 3.25 2.4 3.25 5v8.75a1.75 1.75 0 0 1-1.75 1.75h-8.5A1.75 1.75 0 0 1 3 20.5v-8.75c0-2.6 3.25-3.6 3.25-5z" fill="#fff"/><rect x="5" y="13.5" width="8" height="4" rx=".5" fill="none" stroke-width=".9"/></g><path d="M14.8 18c2.4-.8 3.8-3 4.7-6.4" fill="none" stroke="#b08a3e" stroke-width=".9" stroke-linecap="round" stroke-dasharray=".1 1.7"/><circle cx="21.1" cy="9" r="6" fill="url(#logo-glow)"/><g transform="rotate(35 22.5 7)"><ellipse cx="22.5" cy="6.6" rx="1.5" ry="2.3" fill="#333231"/><ellipse cx="22.5" cy="4.4" rx="1.2" ry=".9" fill="#c0392b"/><circle cx="22.5" cy="9.4" r="1.6" fill="#e2f05a"/></g></svg>おみゆの市花火大会</a>
+    <nav class="nav__links" aria-label="メインメニュー">
+      <div class="nav__item"><a class="nav__link" href="#program">プログラム</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="#news">おしらせを見る</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="メニュー">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+  <!-- 特別なお知らせ欄(利用者の指定): 開催の可否、天気が怪しいときの案内、緊急のお知らせ。ページで最初に読ませる -->
+  <aside class="alert" id="alert" aria-labelledby="alert-h">
+    <div class="wrap">
+      <div class="alert__box">
+        <span class="alert__icon" aria-hidden="true">!</span>
+        <div>
+          <p class="alert__label" id="alert-h">特別なお知らせ</p>
+          <p class="alert__text">開催の可否はこのHPでお知らせします。</p>
+        </div>
+      </div>
+    </div>
+  </aside>
+  <section class="hero hero--place" data-enter aria-labelledby="hero-h">
+    <picture class="hero__bg" data-phone-fill>
+      <source media="(max-width: 639px)" srcset="img/hero-phone-780.webp 780w" sizes="100vw">
+      <source media="(max-width: 1023px)" srcset="img/hero-tablet-820.webp 820w, img/hero-tablet-1640.webp 1640w" sizes="100vw">
+      <img src="img/hero-1440.webp" srcset="img/hero-1440.webp 1440w, img/hero-2400.webp 2400w" sizes="100vw" width="2400" height="1000" alt="夜空に開いた金色と赤の花火と、地上から昇る白い光の筋" fetchpriority="high" decoding="async" data-phone-fill data-source="client" data-subject="花火" style="--ly-pos: 50% 35%">
+    </picture>
+    <div class="wrap"><div class="hero-text">
+      <div class="hero__text">
+        <h1 id="hero-h">おみゆの市花火大会</h1>
+        <p class="hero__lead">8月第3日曜日の19:30〜20:30に、約1000発を打ち上げます。雨天決行、荒天中止。</p>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="section" id="news" style="--h: 1" aria-labelledby="news-h">
+    <div class="wrap grid grid--top">
+      <div class="span-6">
+        <div class="section-head">
+          <h2 id="news-h">おしらせ</h2>
+          <p>有料席や交通規制など、大会のご案内です。</p>
+        </div>
+        <ul class="rows">
+          <li><span class="rows__name">有料席があります</span><p>会場にとても快適に鑑賞できる椅子席（300円）を用意します。</p></li>
+          <li><span class="rows__name">当日は交通規制があります</span><p>会場周辺の道路で交通規制を行います。お車でのご来場はご遠慮ください。</p></li>
+          <li><span class="rows__name">大会は無事終了しました</span><p>ご来場ありがとうございました。次回の開催日は、決まりしだいこのページでお知らせします。</p></li>
+        </ul>
+      </div>
+      <figure class="pl-photo pl-photo--end span-6 start-7" style="--pl-r: 1"><picture><source media="(max-width: 639px)" srcset="img/news-phone-720.webp 720w" sizes="100vw"><img src="img/news-1200.webp" srcset="img/news-700.webp 700w, img/news-1200.webp 1200w" sizes="(max-width: 1023px) 100vw, 588px" width="1200" height="1200" alt="緑の大きな花火と小さな金色の菊、その下に並んで噴き上がる金色の吹き出し" loading="lazy" decoding="async" data-source="client" data-subject="花火"></picture></figure>
+    </div>
+  </section>
+
+  <section class="section" id="program" style="--h: 1" aria-labelledby="program-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="program-h">当日のプログラム</h2>
+        <p>時刻は前後することがあります。</p>
+      </div>
+      <div class="grid grid--top">
+        <ul class="rows span-6">
+          <li><span class="rows__name">オープニング花火</span><span class="rows__value">19:30〜</span></li>
+          <li><span class="rows__name">ミュージックスターマイン<small>地元企業の協賛</small></span><span class="rows__value">19:40〜</span></li>
+          <li><span class="rows__name">メッセージ花火<small>はがひろさん、ぱわーりすとさん、ほか多数</small></span><span class="rows__value">19:50〜</span></li>
+          <li><span class="rows__name">フィナーレ</span><span class="rows__value">20:15〜</span></li>
+          <li><span class="rows__name">光のメッセージ</span><span class="rows__value">20:25〜</span></li>
+        </ul>
+        <figure class="pl-photo pl-photo--end span-6 start-7" style="--pl-r: 1.5" data-moment="picture-develops"><img src="img/program-1200.webp" srcset="img/program-800.webp 800w, img/program-1200.webp 1200w" sizes="(max-width: 1023px) 100vw, 588px" width="1200" height="800" alt="青白い点の花火が横に連なって開き、金色の筋が重なる" loading="lazy" decoding="async" data-source="client" data-subject="花火"></figure>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing footer--visit" id="contact">
+  <div class="wrap">
+    <div class="closing__cta close--photo">
+      <div class="close__media"><img src="img/close-1000.webp" srcset="img/close-600.webp 600w, img/close-1000.webp 1000w" sizes="(max-width: 639px) 100vw, 1200px" width="1000" height="1000" alt="夜空いっぱいに開いた金色の大きな菊の花火" loading="lazy" decoding="async" data-source="client" data-subject="花火" style="--pos: 50% 30%"></div>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-6 stack-4">
+          <address class="footer__address"><img class="footer__logo" src="favicon.svg" width="56" height="48" alt="">おみゆの市</address>
+        </div>
+        <div class="span-6 start-7 stack-4">
+          <h3>開催日時</h3>
+          <dl class="hours"><dt>8月第3日曜日</dt><dd>19:30〜20:30</dd></dl>
+        </div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 おみゆの市花火大会</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+</body>
+</html>
