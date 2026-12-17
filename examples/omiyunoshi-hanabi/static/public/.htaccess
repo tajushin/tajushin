@@ -1,0 +1,10 @@
+# 公開ページ（index.html）は、tajushin.php が保存のたびに作り直す静的なファイル。
+# 何も指定しないと、ブラウザが「最終更新から経った時間の 1 割」ほど手元の写しを使い回すことがある。
+# 開催の可否などを直したら、すぐに見えるように、開くたびにサーバに変わっていないかを確かめさせる
+# （変わっていなければ 304 で中身を送らない）。Apache の mod_headers で付ける。前段のサーバ（nginx など）が
+# 静的なファイルを自分で返すレンタルサーバでは、この .htaccess は効かない（サーバの管理画面のキャッシュの設定で同じにする）
+<IfModule mod_headers.c>
+  <Files "index.html">
+    Header set Cache-Control "no-cache"
+  </Files>
+</IfModule>

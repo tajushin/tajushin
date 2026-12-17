@@ -11,7 +11,9 @@
 | もの | 版 | 備考 |
 | --- | --- | --- |
 | design-taste-frontend（tasteskill） | 2.5.1（`Leonxlnx/taste-skill` の commit `952435f`） | リポジトリの `.agents/skills/` に入れ、`.claude/skills/` から symlink。どちらもコミットしない |
-| tajushin | 0.1.0 | 組み込みには、公開している Release の zip を使う予定 |
+| tajushin | 0.1.0 | 組み込みには、公開している Release の `tajushin-php-0.1.0.zip` を使った（段階 2） |
+| PHP | 8.4.28 | 段階 2 の確かめに `php -S` で使った（tajushin.php は 8.3 以上が要る） |
+| htmx | 2.0.11 | 公開ページが断片を取り込む（段階 2）。npm の `htmx.org` の `dist/htmx.min.js` を `public/vendor/` に置いた（0BSD） |
 | Node.js | 24.14.1 | スキルは 22 以上が要る |
 | Chromium | 141.0.7390.37 | スキルの検査が使う。Chrome を入れていないので、Playwright が入れた Chromium を `CHROME_PATH` で指す |
 | ImageMagick | 7.1.1-43 | 写真の EXIF を消して縮める |
@@ -373,3 +375,275 @@ layout の検査（check.mjs）の `hero-lines` は、検査の誤りと判断�
 - 検査のスクリーンショット（`shots/`）は 20MB、`.taste-skill/` には検査用の Chrome のプロファイルが入る。どちらもコミットしない
 - スキルは英語のページを前提にしている（書体・copy-lint・h1 の検査・skip link の検査）。日本語のページでは、
   書体を自分で足し、いくつかの WARN を読み替える必要がある
+
+---
+
+## 2. tajushin を組み込む（2026-12-17）
+
+段階 1 と別のセッションで、AI エージェント（Claude Code）に組み込ませた。
+
+### 渡したプロンプト
+
+```
+examples/oyimuyunoshi-hanabi/にtajushinを適用してください
+```
+
+- フォルダ名は打ち間違い（正しくは `omiyunoshi-hanabi`）。エージェントは `examples/` の中を見て、`omiyunoshi-hanabi` のことと読んで進めた
+- `llms-full.txt` を読め、とは書いていない。エージェントは、リポジトリの `docs/public/llms-full.txt`（組み込みの手引き）を自分で見つけて読んだ。
+  記事の読者には、Release の zip の中の `public/tajushin/0.1.0/llms-full.txt` を読ませる形になる（中身は同じ）
+- 編集できる区画（おしらせ・特別なお知らせ欄）は、段階 1 の終わりに人が決め、この WORKLOG に書いてあった。エージェントはここを読んで区画を決めた
+
+### エージェントが読んだもの
+
+`llms-full.txt` の「始める前に決めること」「気を付けること」から、次の順に読んだ。
+
+- `docs/guide/tajushin-php.md`（PHP のサーバで使う）と、`examples/tajushin-php/` のファイル（`index.php`・`site.js`・`page.js`・`editor.js`・`tajushin.php`）
+- `docs/guide/overview.md`・`docs/guide/setup.md`・`docs/preview/index.md`・`docs/preview/page.md`（プレビューの方式: ページ全体）
+- `docs/guide/definition.md`・`docs/guide/custom-blocks.md`・`docs/guide/renderer.md`（型と描き方）
+- `docs/guide/conditions.md` の `applyConditions`（段階 3 の表示条件に備えて）
+- 配布物の `types/` の `.d.ts`（`blockComponent`・`editable`・`richText`・`mountEditor` の設定）
+
+### 「始める前に決めること」への答え
+
+| 決めること | 決めたこと | 理由 |
+| --- | --- | --- |
+| 配布物の読み方 | Release の `tajushin-php-0.1.0.zip` から、`tajushin.php`・`tajushin-head.html`・`config.php`・配布物（`public/tajushin/0.1.0/`）を写す | バンドラが無い。置き先は PHP のレンタルサーバ（段階 4） |
+| 公開ページで描く場所 | 編集画面で保存するとき（`tajushin.php` が断片を書き出し、`index.php` が `readfile` で読む） | Node が無い。編集するのは実行委員（信頼できる、小さな現場） |
+| 保存先 | `tajushin.php` | 同上 |
+| 保存のしかた | 保存（既定） | ページの設定は編集しない |
+| プレビュー | ページそのもの（`/index.php?tajushin=preview&area=<区画>`） | LP の見た目のまま直せる |
+| 見るだけのプレビュー・Editor の置き方 | 使わない・既定（ページ全体を覆う） | 管理画面は `tajushin.php` の一覧だけ |
+| 編集できる人 | `config.php` の `users`（`tajushin.php` のログイン） | 役割は分けない |
+| 期間・端末 | 公開ページの `page.js` で `applyConditions`（端末は幅 639px 以下を sp。LP の CSS のスマートフォンの境目） | 段階 3 で使う |
+
+### したこと
+
+**フォルダを、公開ディレクトリ（`public/`）とその外に分けた。** `config.php` と `data/`（保存した内容）は公開ディレクトリの外に置く、と手引きにあるため。
+レンタルサーバには `public/` の中身を `public_html` などに、`config.php` をその 1 つ上に置く（zip と同じ形）。
+`WORKLOG.md`・`photos/`（元の写真）も、公開されないところに残る。
+
+```
+config.php            編集する人・編集できるページ（alert・news）。zip のものに pages を書いた
+data/                 保存した内容（tajushin.php が作る。git に入れない）
+photos/               元の写真（段階 0）
+public/
+  index.php           もとの index.html（git mv）。区画を 2 つ足した
+  page.js             公開ページ: 表示条件を評価する。プレビュー: Preview Agent を起動する
+  site.js             区画の型（Definition）と描き方（Renderer）
+  editor.js           編集画面（zip のものを元に、区画ごとの型を使うようにした）
+  tajushin.php        zip のまま
+  tajushin-head.html  zip のまま（import map と tajushin.css）
+  tajushin/0.1.0/     配布物。zip のまま写す（git に入れない）
+  content/            書き出した断片（tajushin.php が作る。git に入れない）
+  assets/ img/ favicon.svg share.jpg   段階 1 のまま（場所だけ移した）
+```
+
+**区画は 2 つで、それぞれを 1 つのページ（Root）として保存する。** `config.php` の `pages` に `alert`（特別なお知らせ）と `news`（おしらせ）を書き、
+どちらも同じ `index.php` に読み込む。プレビューの URL に `&area=alert` などを付け、`page.js` がその区画（`#alert-content`・`#news-content`）にだけ
+Preview Agent を起動する。もう一方の区画は、保存してある断片のまま見える。
+
+**区画には、その区画のために作ったブロックだけを置ける（基本ブロックセットは使わない）。** 実行委員が直しても LP の見た目が崩れないように。
+
+| 区画 | ルートの型 | 置けるブロック | 描くマークアップ |
+| --- | --- | --- | --- |
+| 特別なお知らせ | `omiyunoshi:alert` | 「お知らせの文」（`omiyunoshi:alert-message`。段落・太字・リンクなどのある本文） | `<div class="alert__messages"><div class="alert__text"><p>…</p></div></div>` |
+| おしらせ | `omiyunoshi:news` | 「おしらせ」（`omiyunoshi:news-item`。見出しと本文） | `<ul class="rows"><li><span class="rows__name">…</span><div class="rows__body"><p>…</p></div></li></ul>` |
+
+- マークアップと class は、段階 1 の HTML と同じにした（本文だけ、段落を持てるように `<p>` を `<div class="rows__body">` で包んだ。CSS は `.rows > li > p` と同じものを `.rows__body` に足した）
+- 見出し・本文はプレビューの中でその場で直せる。空の見出し・本文は、編集中は「（見出し）」「（本文）」の目印を出し、公開ページには出さない
+- **特別なお知らせの文が 1 つも無いとき（消したとき・表示する期間の外）は、欄ごと出さない**（CSS の `:has()`）。欄が空けていたヘッダーの分の余白は、ヒーローに戻す。
+  編集画面で特別なお知らせを直している間は、文が無くても欄を出す（そこにブロックを足すため）
+- まだ一度も保存していない区画は、`index.php` がもとの HTML を出す。編集画面を初めて開いたときの内容（`site.js` の `createFirst`）も同じにした
+- 基本ブロックを使わず、ルートの型にも余白の props が無いので、手引きの「ページの型では `tajushin-slot` と `commonMarginStyle`」は付けなかった（どちらも基本ブロックの余白のため。
+  `tajushin-slot` は `display: flex` を足すので、`<ul class="rows">` に付けると LP の CSS とずれるおそれもある）
+- 開閉・タブのブロックが無いので、`enableBlocks` は呼ばない。画像の props も無いので、`editor.js` の画像の保存先は外した
+- `tajushin-head.html`（import map と `tajushin.css`）は、`index.php` の `<head>` で、ページの CSS と `modulepreload` より前に読む
+- **編集画面への入口（「編集」のリンク）は、ページに置かなかった。** 大会の公式ページに出すものではないので、実行委員に `/tajushin.php` の URL を伝える
+  （手引きの「入口を知られたくないなら、リンクを消し、編集する人にだけ URL を伝える」）
+
+### 確かめたこと
+
+使い捨ての写し（作業用のフォルダに `config.php` と `public/` を写し、`config.php` にテスト用の編集する人を足したもの）を `php -S localhost:8765` で開き、
+E2E の Chromium を playwright-core（1.65.2。作業用のフォルダに入れた）で動かした。比べるために、段階 1 の `index.html`（`git archive HEAD`）も別の口で開いた。
+
+| 確かめたこと | 結果 |
+| --- | --- |
+| 公開ページの見た目が、段階 1 と同じか（1440・390 のページ全体のスクリーンショット） | 違う画素 0（`compare -metric AE -fuzz 2%`）。区画・項目の位置と大きさも同じ |
+| 公開ページのコンソール・読むファイル | エラー無し。tajushin のものは `tajushin.css`・`page.js`・`tajushin-client.min.js` の 3 つを 1 回ずつ（編集画面の JS は読まない） |
+| 編集画面を開く | 一覧に「特別なお知らせ（一番上の欄）」「おしらせ」が出る。プレビューは LP の見た目のまま、パレットにはその区画のブロックだけ（「＋ おしらせ」「＋ お知らせの文」） |
+| 見出しをその場で直す・おしらせを足して書く・保存 | `public/content/news.html` に書き出され、公開ページを開き直すと出る |
+| 2 つのタブで同じページを直し、後から保存する | 「ほかの場所で更新されたため保存できませんでした」と断られる（楽観ロック） |
+| ログインしていない API（load・save） | どちらも 401 |
+| 特別なお知らせの文を消して保存 | 公開ページで欄ごと出ず、ヒーローの写真がヘッダーのすぐ下から始まる（1440・390）。文を足し直して保存すると、また出る |
+| 表示条件（段階 3 の下見）: おしらせの 1 件の期間の終わりを過去にして保存 | 断片では `<ul>` の中の `<template data-tajushin-when>` になり、公開ページでは消える。残った先頭の項目の上の余白も、もとのまま（0） |
+
+編集画面のコンソールに `404 (Not Found)` が 1 つ出る。まだ保存していないページを開いたときに `load` が 404 を返す（`loadOrCreate` が初めの内容を作る）ためで、
+zip の例と同じ振る舞い。版がぶつかったときの `409` も同じ。
+
+### 確かめていないこと
+
+- `docker/rental-server/`（Apache ＋ PHP-FPM、HTTPS）と、本物のレンタルサーバでは動かしていない（段階 4）
+- スマートフォンの幅での編集画面、Mac・Windows の実機のブラウザ
+- design-taste-frontend の検査（consistency・gate）は流し直していない。公開ページの見た目は、スクリーンショットの比べ合わせで同じと確かめた
+
+### 気付いたこと
+
+- 1 つのページに編集できる区画が 2 つあるときの組み方は、手引きにもドキュメントにも無い。区画ごとに 1 つのページ（Root）にし、
+  プレビューの URL のクエリで描く区画を選ぶ形にした（`tajushin.php` の `pages` を 2 つ書くだけで、`tajushin.php` は直さずに済んだ）
+- 手引きの「ページの型では `tajushin-slot` と `commonMarginStyle` を付ける」は、基本ブロックを使わないときには当てはまらない。そのことは手引きに書いていない
+- 区画の中身を `<ul>` にすると、表示条件のあるブロックは `<ul>` の中の `<template>` になる。`applyConditions` が `<template>` を消すので、
+  LP の CSS の `:first-child` もそのまま効いた
+- 静的な LP を PHP にするので、`index.html` は `index.php` に変わる。レンタルサーバに `index.html` が残っていると、多くの設定でそちらが先に出る（置き換えるときに消す）
+  （→ 次の節で、`index.html` に戻した）
+
+### 公開ページを静的な index.html に戻し、htmx で断片を取り込む（2026-12-17、利用者の指定）
+
+上の形（`index.php` が断片を `readfile` で読む）を見た利用者の指定:
+
+```
+サイトはindex.htmlで公開して、htmxでお知らせなどの断片を取り込む形にしてください。
+こうすることで公開サイトはPHPを利用せずセキュアなページとして提供できます。
+唯一のPHPファイルであるtajushin.phpのファイル名をわかりにくいものにすれば、PHPの脆弱性を狙った攻撃を受けにくくなるのも利点かと思います。
+今回はtajushin.phpのままでいいです
+```
+
+公開ページは静的な HTML だけになり、PHP のファイルは `tajushin.php`（編集画面と保存の API）の 1 つだけになった。
+
+| ファイル | 変えたこと |
+| --- | --- |
+| `public/index.php` → `public/index.html` | PHP を外した。区画は空の `<div id="alert-content" hx-get="content/alert.html" hx-trigger="load" data-loading>`（おしらせも同じ）にし、htmx が取り込む。`tajushin-head.html` を読み込んでいたところには、同じ import map と `tajushin.css` を直に書いた |
+| `public/vendor/htmx.org@2.0.11/` | htmx（`htmx.min.js` と LICENSE）。外の CDN からは読まない |
+| `public/page.js` | 断片を取り込んだら（`htmx:afterSwap`）表示条件を評価する。プレビューでは、編集している区画の `hx-get` を外して htmx に取り込ませない（Preview Agent が描いたものを上書きされないように） |
+| `public/content/.htaccess` | 断片に `Cache-Control: no-cache` を付ける（下の「キャッシュ」） |
+| `config.php` | プレビューの URL を `/index.html?tajushin=preview&area=…` に |
+| `public/tajushin-head.html` | そのまま（編集画面の `tajushin.php` が読む）。`index.html` と同じ版の URL を書いておく |
+
+決めたこと:
+
+- **htmx の設定**（`<meta name="htmx-config">`）: 取り込んだ断片の中のスクリプトを動かさない（`allowScriptTags: false`）、文字列を JS として評価しない
+  （`allowEval: false`）、htmx が `<style>` を足さない（`includeIndicatorStyles: false`）、このサイトの外へ要求しない（`selfRequestsOnly: true`。2.x の既定）。
+  断片は tajushin の Renderer が無害化して書き出すものだが、取り込む側でも動かすものを持たないようにした
+- **htmx は自分のサイトに置く**（`vendor/`）。外の CDN の JS を読ませない。版はフォルダの名前に入れた（tajushin の配布物と同じ考え方）
+- **まだ書き出していない区画は空のまま**（404 なので htmx は取り込まない）。もとの HTML を区画に入れておく案は、取り込むまでの一瞬に古い内容
+  （大会の前の「大会は無事終了しました」など）が見えるので、やめた。断片は、編集画面でその区画を**開くだけで**書き出される
+  （`loadOrCreate` が初めの内容を保存する）。置いたあと、実行委員か制作者が一度ずつ開いておく
+- **特別なお知らせ欄は、取り込むまで文の高さを空けて出しておく**（1 行分。スマートフォンは 2 行分）。取り込んだら中身の高さになり、文が無ければ欄ごと消える。
+  JavaScript が動かないときは、欄を出さない（`<noscript>` の CSS）
+
+**キャッシュ。** PHP で出していたときは、ページを開くたびに断片をサーバで読んでいた。静的なファイルにすると、Apache は `Last-Modified` を付けて返し、
+ブラウザは「最終更新から経った時間の 1 割」ほど手元の写しを使い回すことがある（例: 10 日前の断片なら約 1 日）。開催の可否を直しても見えないことになるので、
+`content/.htaccess` で `Cache-Control: no-cache` を付け、取り込むたびにサーバに確かめさせる（変わっていなければ 304）。
+前段の nginx が静的なファイルを自分で返すサーバでは `.htaccess` が効かないので、段階 4 の本物のサーバで確かめる。
+
+#### 確かめたこと
+
+使い捨ての写しを `php -S` で開いた（前の節と同じやり方）。Apache での振る舞いは、`docker/rental-server/` の像（Apache ＋ PHP-FPM）を、
+別の名前のプロジェクト（`-p omiyu-check`）と別の口（18080）で写しに向けて動かして見た（リポジトリの `dist/` と、いつもの口は使っていない）。
+
+| 確かめたこと | 結果 |
+| --- | --- |
+| まだ何も書き出していない公開ページ | 特別なお知らせ欄は出ず、ヒーローがヘッダーのすぐ下から始まる。おしらせは空。コンソールに断片の 404 が出る（htmx も 404 をエラーとして出す） |
+| 編集画面で区画を開くだけ（保存しない） | `content/alert.html`・`content/news.html` が書き出される（版 1） |
+| 断片を書き出した後の公開ページ | 段階 1 の LP と、1440・390 のページ全体のスクリーンショットで違う画素 0。レイアウトのずれ（CLS）も段階 1 と同じ（390 で 0.0011） |
+| 公開ページが読むもの | `tajushin.css`・`htmx.min.js`・`page.js`・`tajushin-client.min.js`・断片 2 つ。コンソールにエラー無し |
+| プレビュー（おしらせを編集） | おしらせは Preview Agent が描き（その場で直せる）、htmx は取り込まない。特別なお知らせ欄は htmx が保存してある断片を取り込む |
+| 直して保存・1 件の期間の始まりを未来に | 公開ページに直した見出しが出て、期間の外の 1 件は出ない |
+| 特別なお知らせを消して保存 | 公開ページで欄ごと出ない。ただし、取り込むまで空けていた高さが消えるので、レイアウトのずれ（CLS）が 0.13（1440）・0.23（390）出る |
+| Apache の応答 | 断片だけに `Cache-Control: no-cache` が付き、`If-None-Match` を付けると 304。`/` は `index.html` を返す。ブラウザで開くと、htmx が断片を取り込み、表示条件も評価される |
+
+#### 気付いたこと
+
+- 特別なお知らせ欄は「文が無ければ出さない」ので、取り込むまでの高さを空けておくと、文が無いときにずれ、空けないと文があるときにずれる。
+  ふだんは文がある（「開催の可否はこのHPでお知らせします。」）として、文があるときにずれない方を選んだ
+- 断片が 404 のとき、htmx はコンソールにエラーを出す。置いた直後に一度ずつ開いておけば出ない
+- `index.html` に import map を直に書いたので、tajushin の版を上げるときは `index.html` と `tajushin-head.html` の 2 か所を直す
+  （→ 次の節で、特別なお知らせは「ふだんは空」に変えた）
+
+### htmx 版と static 版の 2 つに分けた（2026-12-17、利用者の指定）
+
+上の htmx の形を見た利用者の指定:
+
+```
+これをhtmx版として、もう1つ作りたいです。tajushin.phpでindex.htmlを毎回生成するstatic版です。index.template.htmlのようなものを作ればいいはずです。htmx版の特別なお知らせは基本空を前提にしてください。
+```
+
+フォルダを 2 つに分けた。どちらも、レンタルサーバには `public/` の中身を公開ディレクトリに、`config.php`（static 版は `index.template.html` も）をその 1 つ上に置く。
+`WORKLOG.md` と `photos/` は 2 つで共通。
+
+```
+htmx/                      htmx 版（前の節の形）
+  config.php
+  public/
+    index.html             静的。区画は htmx が content/*.html から取り込む
+    content/               断片（tajushin.php が書き出す。.htaccess だけ git に入れる）
+    vendor/htmx.org@2.0.11/
+    page.js site.js editor.js tajushin.php tajushin-head.html assets/ img/ …
+static/                    static 版
+  config.php               pages の断片を data/fragments/ に。generate（作る公開ページ => ひな形）を足した
+  index.template.html      公開ページのひな形。公開ディレクトリの外
+  data/fragments/          断片（tajushin.php が書き出す。公開しない）
+  public/
+    index.html             tajushin.php が、保存のたびにひな形から作る（git に入れない）
+    .htaccess              index.html に Cache-Control: no-cache
+    page.js site.js editor.js tajushin.php tajushin-head.html assets/ img/ …
+```
+
+#### htmx 版: 特別なお知らせは「ふだんは空」
+
+- 編集画面を初めて開いたときの特別なお知らせ（`site.js` の `createFirst`）を空にした。ふだんは欄が出ない
+- 取り込むまで欄の高さを空けておくのをやめた（`data-loading` と、その CSS・`<noscript>` を外した）。欄は、文を取り込んだときにだけ出る。
+  そのときはヒーローから下が欄の高さだけ下がるが、特別なお知らせのあるとき（開催の可否・荒天・緊急）だけなので、それでよいとした
+- 段階 1 で欄に入れていた「開催の可否はこのHPでお知らせします。」は、htmx 版では初めは出ない（出すなら編集画面で書く。そのときは、開くたびに欄が後から出る）
+
+#### static 版: tajushin.php が index.html を作る
+
+- **ひな形（`static/index.template.html`）** は、htmx 版の `index.html` から htmx を外し、区画を `<!--tajushin:alert-->`〜`<!--/tajushin:alert-->`
+  （おしらせは `news`）の印で囲んだもの。印の間には段階 1 の内容を入れてあり、ひな形のままでもページとして見られる
+- **tajushin.php（zip のものに足した）**: 保存のたびに、ひな形の印の間を、そのページの断片に置き換えて `public/index.html` を書き出す（`generate_pages`）。
+  まだ保存していないページは、ひな形の印の間のまま。印は `index.html` にも残る
+  - 順番は「断片 → `index.html` → JSON」。`index.html` を作れなければ、JSON を書かずに保存できなかったと返す（版がずれない）
+  - 作り直すのは 1 つずつ（`data/generate.lock`）。2 つの区画を同時に保存しても、後から作ったほうが両方の新しい断片を使う
+  - `index.html` が無いか、ひな形より古ければ、ログインしてページの一覧か編集画面を開いたときにも作る（`generate_pages_if_stale`）。
+    置いた直後と、ひな形を直して置き直したときのため
+  - 設定は `config.php` の `generate`（`作る公開ページ => ひな形`）。ページを増やすときは組を足し、ひな形に印を書く
+- **断片は公開しない**（`data/fragments/`）。公開ページに埋め込む材料なので、公開ディレクトリの外に置いた。公開ディレクトリにあるのは `index.html` だけ
+- **特別なお知らせは、段階 1 のとおり「開催の可否はこのHPでお知らせします。」をふだんから出す。** 中身が `index.html` に埋め込まれていて、
+  開いたあとで欄が出てずれることが無いため。文を消すと欄ごと出ない（htmx 版と同じ CSS）
+- `page.js` は、埋め込んだ区画の表示条件を評価する（期間は見るときに評価するので、`index.html` を作り直さなくても期間で出し分けられる）。
+  プレビューでは、編集している区画にだけ Preview Agent を起動する
+- `public/.htaccess` で `index.html` に `Cache-Control: no-cache` を付ける（htmx 版の断片と同じ理由）
+- **置くときの注意**: `index.html` は git に入れていない。置いた直後は `index.html` が無く、ログインするまでトップを開いても 404（Apache では、
+  設定によってはフォルダの中の一覧が出る）。置いたらすぐに `tajushin.php` にログインするか、最初だけ `index.template.html` を `public/index.html` として置く。
+  また、作り直した `index.html` を、制作者の手元の古いもので上書きしない（置き直すのはひな形のほう）
+- PHP が公開ディレクトリに `index.html` を書くので、`public/` に PHP が書き込めるようにする（共用のレンタルサーバの多くは、PHP をファイルの持ち主として動かすので、そのままでよい）
+
+#### 確かめたこと
+
+2 つの版の使い捨ての写しを作り（テスト用の編集する人を足した `config.php`）、`php -S` で開いて、前の節と同じく Chromium で動かした。
+Apache での振る舞いは、前の節と同じく `docker/rental-server/` の像を別の名前・別の口で、static 版の写しに向けて見た。
+
+| 版 | 確かめたこと | 結果 |
+| --- | --- | --- |
+| static | 置いた直後 | `index.html` が無く、トップは 404 |
+| static | ログインする | ひな形と同じ `index.html` ができる |
+| static | 編集画面で区画を開くだけ | 断片が `data/fragments/` に書き出され（`public/content/` はできない）、`index.html` の印の間に埋め込まれる |
+| static | 公開ページを段階 1 の LP と比べる（1440・390） | 特別なお知らせ・おしらせ・ヒーローの位置・ページの高さが同じ。CLS も同じ程度（0.0003・0.0011）。読むものは `tajushin.css`・`page.js`・`tajushin-client.min.js` だけ（htmx も断片も読まない）。コンソールにエラー無し |
+| static | プレビュー（おしらせを編集） | おしらせは Preview Agent が描き、特別なお知らせ欄は `index.html` に埋め込んだもののまま |
+| static | 直して保存・1 件の期間の始まりを未来に | `index.html` に直した見出しと `<template data-tajushin-when>` が入り、公開ページでは期間の外の 1 件が出ない |
+| static | 特別なお知らせを消して保存 | 欄ごと出ず、ずれも無い（CLS 0.0006・0.0028） |
+| static | ひな形を新しくして、ログインし直す | `index.html` が作り直され、保存した内容（直した見出し・空の特別なお知らせ）はそのまま |
+| static | Apache の応答 | `/` と `/index.html` に `Cache-Control: no-cache`、`If-None-Match` を付けると 304。ほかのファイル（`page.js`）には付かない |
+| htmx | 区画を開くだけ → 公開ページ | 特別なお知らせの断片は空（`<div class="alert__messages"></div>`）で、欄は出ない。ヒーローの写真はヘッダーのすぐ下から。CLS 0.0011（1440）・0.0235（390。スマートフォンでは、おしらせが 1 画面目の中に入ってくるため） |
+| htmx | 特別なお知らせを書いて保存 | 欄が出る。開くたびに欄が後から出るので、CLS 0.13（1440）・0.58（390。画面全体が欄の高さだけ下がる） |
+
+編集画面のコンソールには、まだ保存していないページを初めて開いたときの `load` の 404 と、htmx 版のプレビューで、まだ書き出していない断片を取り込もうとした 404 が出る（どちらも、初めの 1 回だけ）。
+
+途中で 1 つ直した: 初めは `GENERATE_MARK`（印の正規表現）の `const` を「公開ページを作る」の節に書いていて、ログインすると 500 になった。
+PHP のファイルの直下の `const` は、その行まで動いたときに決まる（関数と違い、先に決まらない）。`tajushin.php` は、要求を受ける処理（ファイルの前のほう）の中で
+`exit` するので、後ろに書いた `const` は決まらないまま使われる。ほかの `const` と同じく、ファイルの前のほうに移した。
+
+#### 気付いたこと
+
+- static 版は、公開ページに中身が埋め込まれるので、特別なお知らせの欄がずれる問題が無く、検索エンジンにも本文が見える（htmx 版は JavaScript で取り込むまで中身が無い）。
+  代わりに、`tajushin.php` が公開ディレクトリの `index.html` を書き換え、置き方（`index.html` を上書きしない・置いた直後にログインする）に気を付けることが増える
+- 期間の出し分けは、どちらの版も見るときに `page.js` が評価するので、`index.html`・断片を作り直さなくても期間どおりに出る（JavaScript が動かなければ、期間のあるブロックは出ない）

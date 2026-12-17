@@ -1,6 +1,13 @@
 <!doctype html>
 <html lang="ja" data-type="place" data-radius="soft" data-buttons="block" data-motion>
 <head>
+<!-- おみゆの市花火大会の公開ページ(htmx 版)。静的な HTML のまま配信する(PHP で作らない)。
+     tajushin で編集できる区画が 2 つあり、tajushin.php が編集画面で保存したときに書き出す断片を、htmx で取り込む。
+       特別なお知らせ欄(#alert-content) … content/alert.html(ふだんは空。文があるときだけ欄が出る)
+       おしらせ(#news-content)          … content/news.html
+     断片は、編集画面でその区画を初めて開いたときに書き出される(まだ無ければ、区画は空のまま)。
+     ?tajushin=preview&area=<区画> を付けて開くと、編集画面のプレビューになる(page.js)。
+     編集画面の入口(tajushin.php)へのリンクは、このページに置かない(実行委員にだけ URL を伝える) -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>おみゆの市花火大会｜8月第3日曜日 19:30〜20:30</title>
@@ -16,6 +23,30 @@
 <meta name="site-kind" content="other">
 <meta name="page-type" content="place">
 <meta name="page-kind" content="place">
+<!-- tajushin の import map と tajushin.css。tajushin-head.html(編集画面の tajushin.php が読む)と同じものを書く。
+     tajushin の版を上げたら、ここと tajushin-head.html の両方を直す(編集画面とプレビューは同じ版を読む)。
+     import map は、どの module の読み込み(modulepreload を含む)よりも前に、tajushin.css は、ページの CSS より前に置く -->
+<script type="importmap">
+  {
+    "imports": {
+      "tajushin/core": "/tajushin/0.1.0/tajushin.min.js",
+      "tajushin/renderer": "/tajushin/0.1.0/tajushin.min.js",
+      "tajushin/blocks": "/tajushin/0.1.0/tajushin.min.js",
+      "tajushin/blocks/html": "/tajushin/0.1.0/tajushin.min.js",
+      "tajushin/storage": "/tajushin/0.1.0/tajushin.min.js",
+      "tajushin/client": "/tajushin/0.1.0/tajushin-client.min.js",
+      "tajushin/blocks/client": "/tajushin/0.1.0/tajushin-client.min.js",
+      "tajushin/editor": "/tajushin/0.1.0/tajushin-editor.min.js",
+      "tajushin/preview": "/tajushin/0.1.0/tajushin-editor.min.js",
+      "tajushin/richtext": "/tajushin/0.1.0/tajushin-richtext.min.js"
+    }
+  }
+</script>
+<link rel="stylesheet" href="/tajushin/0.1.0/tajushin.css">
+<!-- htmx: 編集できる区画の断片(content/*.html)を取り込む。外のサイトから読まずに、このサイトに置いたものを読む。
+     断片の中のスクリプトは動かさない・文字列を JS として評価しない・見た目の style を足さない・このサイトの外へは要求しない -->
+<meta name="htmx-config" content='{"allowScriptTags":false,"allowEval":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
+<script src="vendor/htmx.org@2.0.11/htmx.min.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Lora:wght@400..600&family=Nunito+Sans:wght@400..600&display=swap" rel="stylesheet">
@@ -144,6 +175,19 @@
     border: 1px solid var(--gold); border-radius: 50%; font: 400 14px/1 var(--font-display); color: var(--p-ink);
   }
 
+  /* ---- ここから、tajushin で編集できるようにした区画(段階 2)。区画の中のマークアップは site.js の描き方が作り、htmx が取り込む ---- */
+  /* 特別なお知らせ: 文(.alert__text)は段落(<p>)を持ち、いくつも並べられる */
+  .alert__messages { display: grid; gap: 8px; }
+  .alert__text p + p, .rows__body p + p { margin-top: .5em; }
+  /* 特別なお知らせ欄は、ふだんは空(文が無い)。文が 1 つも無いとき(取り込む前・消した・表示する期間の外・まだ書き出していない)は、
+     欄ごと出さず、ヒーローには欄が空けていたヘッダーの分の余白を戻す。文を取り込んだときにだけ欄が出る
+     (そのときは、ヒーローから下が欄の高さだけ下がる。特別なお知らせのあるときだけなので、空けておかない)。
+     編集画面で特別なお知らせを直している間は、文が無くても欄を出す(page.js が html に data-tajushin-preview を付ける) */
+  html:not([data-tajushin-preview="alert"]) .alert:not(:has(.alert__text)) { display: none; }
+  html:not([data-tajushin-preview="alert"]) .alert:not(:has(.alert__text)) + .hero--place { --nav: inherit; }
+  /* おしらせ: 本文(.rows__body)は、もとの <p> と同じく見出しの下の列に、本文の色・1 行 56ch まで */
+  .rows > li > .rows__body { grid-column: 1; color: var(--ink); max-width: 56ch; }
+
 </style>
 <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 <script src="assets/backgrounds/backgrounds.js"></script>
@@ -179,14 +223,15 @@
 </header>
 
 <main id="top">
-  <!-- 特別なお知らせ欄(利用者の指定): 開催の可否、天気が怪しいときの案内、緊急のお知らせ。ページで最初に読ませる -->
+  <!-- 特別なお知らせ欄(利用者の指定): 開催の可否、天気が怪しいときの案内、緊急のお知らせ。ページで最初に読ませる。
+       文(#alert-content の中)は、tajushin の編集画面で直し、htmx が content/alert.html から取り込む。文が無ければ、欄ごと出さない(CSS) -->
   <aside class="alert" id="alert" aria-labelledby="alert-h">
     <div class="wrap">
       <div class="alert__box">
         <span class="alert__icon" aria-hidden="true">!</span>
         <div>
           <p class="alert__label" id="alert-h">特別なお知らせ</p>
-          <p class="alert__text">開催の可否はこのHPでお知らせします。</p>
+          <div id="alert-content" hx-get="content/alert.html" hx-trigger="load"></div>
         </div>
       </div>
     </div>
@@ -212,11 +257,8 @@
           <h2 id="news-h">おしらせ</h2>
           <p>有料席や交通規制など、大会のご案内です。</p>
         </div>
-        <ul class="rows">
-          <li><span class="rows__name">有料席があります</span><p>会場にとても快適に鑑賞できる椅子席（300円）を用意します。</p></li>
-          <li><span class="rows__name">当日は交通規制があります</span><p>会場周辺の道路で交通規制を行います。お車でのご来場はご遠慮ください。</p></li>
-          <li><span class="rows__name">大会は無事終了しました</span><p>ご来場ありがとうございました。次回の開催日は、決まりしだいこのページでお知らせします。</p></li>
-        </ul>
+        <!-- おしらせの項目(#news-content の中)は、tajushin の編集画面で直し、htmx が content/news.html から取り込む -->
+        <div id="news-content" hx-get="content/news.html" hx-trigger="load"></div>
       </div>
       <figure class="pl-photo pl-photo--end span-6 start-7" style="--pl-r: 1"><picture><source media="(max-width: 639px)" srcset="img/news-phone-720.webp 720w" sizes="100vw"><img src="img/news-1200.webp" srcset="img/news-700.webp 700w, img/news-1200.webp 1200w" sizes="(max-width: 1023px) 100vw, 588px" width="1200" height="1200" alt="緑の大きな花火と小さな金色の菊、その下に並んで噴き上がる金色の吹き出し" loading="lazy" decoding="async" data-source="client" data-subject="花火"></picture></figure>
     </div>
@@ -267,5 +309,7 @@
 <script type="module" src="assets/system.js"></script>
 <script type="module" src="assets/motion/motion.js"></script>
 <script type="module" src="assets/layout/layout.js"></script>
+<!-- tajushin: 編集できる区画の表示条件(期間・端末)を評価する。編集画面のプレビューでは、Preview Agent を起動する -->
+<script type="module" src="page.js"></script>
 </body>
 </html>

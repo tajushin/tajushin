@@ -2,24 +2,38 @@
 .taste-skill/
 shots/
 
-# assets/ には、スキルの部品のうちページが読み込むもの（1440 と 390 で開いて最後までスクロールし、読み込まれたファイルを
+# 組み込みは 2 通り（htmx/・static/）。どちらも、config.php とその外のもの（data/ など）・公開ディレクトリ（public/）に分けてある
+
+# tajushin.php が動いて作るもの（保存した内容・書き出した断片・画像）。tajushin-php-0.1.0.zip の .gitignore と同じ。
+# htmx 版の断片のフォルダの .htaccess（キャッシュの設定）だけは入れる
+/*/data/
+/*/public/media/
+/htmx/public/content/*
+!/htmx/public/content/.htaccess
+# static 版の公開ページ。tajushin.php が、保存のたびに static/index.template.html から作る
+/static/public/index.html
+
+# tajushin の配布物。tajushin-php-0.1.0.zip の public/tajushin/0.1.0/ を、構成を変えずにそのまま写す（ビルドの出力なので入れない）
+/*/public/tajushin/
+
+# public/assets/ には、スキルの部品のうちページが読み込むもの（1440 と 390 で開いて最後までスクロールし、読み込まれたファイルを
 # 数えた）と、スキルのライセンスだけを置く。スキルを使い直して部品をまるごと写したときに、使わないもの（38MB。他人が撮った
 # 写真の見本で作者の表示が要る CC BY-SA のものを含む）が入らないように、それ以外は外す。ページが読み込むものが変わったら、ここに足す
-assets/**
-!assets/**/
-!assets/LICENSE
-!assets/system.css
-!assets/system.js
-!assets/backgrounds/backgrounds.css
-!assets/backgrounds/backgrounds.js
-!assets/icons/icon.css
-!assets/layout/layout.css
-!assets/layout/layout.js
-!assets/moments/lib.js
-!assets/moments/moments.js
-!assets/moments/picture-develops/moment.css
-!assets/moments/picture-develops/moment.js
-!assets/motion/motion.css
-!assets/motion/motion.js
-!assets/ui/cards.css
-!assets/ui/ui.js
+/*/public/assets/**
+!/*/public/assets/**/
+!/*/public/assets/LICENSE
+!/*/public/assets/system.css
+!/*/public/assets/system.js
+!/*/public/assets/backgrounds/backgrounds.css
+!/*/public/assets/backgrounds/backgrounds.js
+!/*/public/assets/icons/icon.css
+!/*/public/assets/layout/layout.css
+!/*/public/assets/layout/layout.js
+!/*/public/assets/moments/lib.js
+!/*/public/assets/moments/moments.js
+!/*/public/assets/moments/picture-develops/moment.css
+!/*/public/assets/moments/picture-develops/moment.js
+!/*/public/assets/motion/motion.css
+!/*/public/assets/motion/motion.js
+!/*/public/assets/ui/cards.css
+!/*/public/assets/ui/ui.js
