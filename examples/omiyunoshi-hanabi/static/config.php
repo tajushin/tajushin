@@ -16,7 +16,8 @@ return [
         'alert' => [
             // 編集画面のページの一覧に出す名前
             'label' => '特別なお知らせ（一番上の欄）',
-            // 保存したときに書き出す断片。static 版では公開しない（generate の公開ページに埋め込む材料）ので、公開ディレクトリの外に置く
+            // 保存したときに書き出す断片。表示条件を評価する前のもので、期間の外のブロックも入っている。
+            // 公開しない（期間で出し分けてから generate の公開ページに埋め込む材料）ので、公開ディレクトリの外に置く
             'fragment' => __DIR__ . '/data/fragments/alert.html',
             // 編集画面のプレビューに読み込む URL（公開ページに ?tajushin=preview を付け、どの区画を描くかを area で渡す）
             'preview' => '/index.html?tajushin=preview&area=alert',
@@ -29,9 +30,10 @@ return [
     ],
 
     // 保存のたびに作り直す公開ページ。作るファイル => 元にするひな形。
-    // ひな形の <!--tajushin:ID-->…<!--/tajushin:ID--> の間を、pages のその ID の断片に置き換えて書き出す
+    // ひな形の <!--tajushin:ID-->…<!--/tajushin:ID--> の間を、pages のその ID の断片を今の日時の期間で出し分けたものに置き換えて書き出す
     // （まだ保存していないページは、ひな形の間の HTML のまま）。ひな形は公開ディレクトリの外に置く。
-    // ひな形を直して置き直したら、tajushin.php にログインすると作り直す（ひな形が公開ページより新しいとき）
+    // 期間の始まり・終わりを過ぎたときも、cron で毎分動かす tajushin.php tick が作り直す。
+    // ひな形を直して置き直したら、tajushin.php にログインすると作り直す（ひな形が公開ページより新しいとき。tick も作り直す）
     'generate' => [
         __DIR__ . '/public/index.html' => __DIR__ . '/index.template.html',
     ],

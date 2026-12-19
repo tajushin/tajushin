@@ -1,0 +1,80 @@
+# おみゆの市花火大会の 2 つの版（htmx/・static/）を、レンタルサーバに近い環境で動かす。使い方は README.md
+# Apache 2.4 ＋ PHP-FPM 8.5 は docker/rental-server/ と同じもの。cron の代わりに、毎分 tajushin.php tick を動かすサービスを置く
+#
+#   http://localhost:8091/  htmx 版
+#   http://localhost:8092/  static 版
+#
+# 配信するフォルダは HTMX_SITE・STATIC_SITE で変えられる（使い捨ての写しで試すときなど。既定は、この上の htmx/・static/）
+name: omiyunoshi-hanabi
+
+x-php: &php
+  build: ../../../docker/rental-server/php
+  image: omiyunoshi-hanabi/php
+  # docker/rental-server/ と同じく、PHP をファイルの持ち主と同じ利用者で動かす（書き出す data/ と公開するファイルの持ち主になる）
+  user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+  restart: "no"
+
+x-apache: &apache
+  build: ../../../docker/rental-server/apache
+  image: omiyunoshi-hanabi/apache
+  restart: "no"
+
+x-cron: &cron
+  <<: *php
+  # cron の代わり。起動したときと、その後は毎分 0 秒に tajushin.php tick を動かす（cron.sh）
+  entrypoint: ["sh", "/cron.sh"]
+  network_mode: none
+
+services:
+  htmx-php:
+    <<: *php
+    volumes:
+      - ${HTMX_SITE:-../htmx}:/srv/site
+    networks:
+      htmx:
+        # Apache（docker/rental-server/apache/site.conf）は、.php を php:9000 に渡す
+        aliases: [php]
+
+  htmx-apache:
+    <<: *apache
+    depends_on: [htmx-php]
+    volumes:
+      # 公開ディレクトリだけを読む。PHP の側と同じパスにする（docker/rental-server/compose.yml と同じ）
+      - ${HTMX_SITE:-../htmx}/public:/srv/site/public:ro
+    networks: [htmx]
+    ports:
+      - "127.0.0.1:8091:80"
+
+  htmx-cron:
+    <<: *cron
+    volumes:
+      - ${HTMX_SITE:-../htmx}:/srv/site
+      - ./cron.sh:/cron.sh:ro
+
+  static-php:
+    <<: *php
+    volumes:
+      - ${STATIC_SITE:-../static}:/srv/site
+    networks:
+      static:
+        aliases: [php]
+
+  static-apache:
+    <<: *apache
+    depends_on: [static-php]
+    volumes:
+      - ${STATIC_SITE:-../static}/public:/srv/site/public:ro
+    networks: [static]
+    ports:
+      - "127.0.0.1:8092:80"
+
+  static-cron:
+    <<: *cron
+    volumes:
+      - ${STATIC_SITE:-../static}:/srv/site
+      - ./cron.sh:/cron.sh:ro
+
+# 版ごとに分ける（どちらの Apache も、php という名前で自分の版の PHP-FPM を見つけるように）
+networks:
+  htmx: {}
+  static: {}

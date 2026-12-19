@@ -54,7 +54,7 @@ try {
       return res.json();
     },
     async save(snapshot, baseRevision) {
-      // 表示条件は評価せずに描く（条件のあるブロックは <template> に入り、公開ページの page.js が評価する）
+      // 表示条件は評価せずに描く（条件のあるブロックは <template> に入る）。tajushin.php が、今の日時の期間で出し分けてから公開する
       const html = await renderPublished(snapshot, { registry: area.registry, renderer });
       const res = await api(
         "save",
@@ -75,6 +75,9 @@ try {
     rootId: boot.page,
     preview: { url: boot.preview },
     blockSets: [area.blockSet],
+    // 表示条件の欄に端末を出さない（期間だけを選べる）。期間の出し分けは tajushin.php が済ませ、公開ページでは評価しないので、
+    // 端末の条件を付けたブロックは、どの端末にも出なくなる
+    devices: [],
     // 閉じたら、ページの一覧に戻る
     onClose: () => location.assign(boot.api),
   });

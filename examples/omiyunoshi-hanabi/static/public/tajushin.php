@@ -14,12 +14,16 @@ declare(strict_types=1);
 //   保存のたびに、設定（config.php）の generate のひな形の <!--tajushin:ID-->…<!--/tajushin:ID--> の間を、ページの断片に
 //   置き換えて、公開ページ（静的な HTML）を書き出す。ひな形が公開ページより新しければ、ログインしたときにも作り直す。
 //   公開ページは静的な HTML だけになり、見るときに PHP も JavaScript の取り込みも要らない
-//   （足したところは「公開ページを作る」の節と、api_save・pages_page・editor_page の generate を呼ぶ行）
+//   （足したところは「公開ページを作る」の節と、api_save・pages_page・editor_page の publish を呼ぶ行）
+// さらに、期間で出し分ける処理を足した:
+//   公開ページに埋め込むのは、保存した断片を今の日時の期間で出し分けたもの。期間の始まり・終わりを過ぎたら、
+//   cron で毎分動かす「php tajushin.php tick」が公開ページを作り直す（「期間で出し分ける」の節と、コマンドラインの入口）
 //
 // 守っていること:
 // - 編集できる人は、設定（config.php）の ID とパスワードのハッシュで決める。ログインの失敗が続いたら、しばらく受け付けない
 // - 書き換える要求（POST）は、セッションの CSRF のトークンと、Origin・Sec-Fetch-Site を確かめる
-// - 書き込めるのは、設定に書いたページの JSON と断片、generate の公開ページ、画像のフォルダの中だけ。ページの ID と画像の公開パスは決まった形に限る
+// - 書き込めるのは、設定に書いたページの JSON と断片、generate の公開ページ、出し分けの記録、画像のフォルダの中だけ。
+//   ページの ID と画像の公開パスは決まった形に限る
 // - 保存した内容（JSON）と設定は、公開ディレクトリの外に置く
 //
 // 守っていないこと: 送られてきた HTML（断片）は検査せずに書き出す。HTML の安全は、ブラウザの tajushin の Renderer
@@ -58,6 +62,10 @@ const MAX_SAVE_BYTES = 8 * 1024 * 1024;
  * （ID はページの ID）。PHP の const は、その行まで動いたときに決まるので、ほかの const と同じく、要求を受ける処理より前に書く
  */
 const GENERATE_MARK = '/(<!--tajushin:([a-z0-9][a-z0-9-]*)-->)(.*?)(<!--\/tajushin:\2-->)/s';
+/** 表示条件の日時の形（tajushin の core:period と同じ）。時差（Z か ±hh:mm）を必ず付ける（「期間で出し分ける」で使う） */
+const CONDITION_TIME = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})\z/';
+/** 表示条件のあるブロックを包む <template> の始まり（tajushin の Renderer が、評価しなかった条件のあるブロックをこれで包む） */
+const CONDITION_OPEN = '<template data-tajushin-when="';
 /** 無い ID でログインしようとしたときにも、パスワードの照合に同じだけ時間をかけるためのハッシュ（中身に意味は無い） */
 const DUMMY_HASH = '$2y$12$VXqO0ywUHZYnDyCulcj3geZCGWaADnOIxVOdZdg9cxjaF1K.73uI.';
 
@@ -74,6 +82,12 @@ final class HttpError extends Exception
 if (PHP_VERSION_ID < 80300) {
     http_response_code(500);
     exit(basename(__FILE__) . ' には PHP 8.3 以上が要ります（今は ' . PHP_VERSION . '）。');
+}
+
+// コマンドラインから動かしたとき（cron）は、期間で出し分け直すだけにする（run_command）。
+// Web からの要求には必ず REQUEST_METHOD があるので、ここには来ない
+if (!isset($_SERVER['REQUEST_METHOD'])) {
+    exit(run_command($_SERVER['argv'] ?? []));
 }
 
 send_security_headers();
@@ -324,8 +338,8 @@ function api_save(array $config): never
             "<!-- tajushin: 編集画面で保存して書き出した（ページ {$page['id']}・版 {$revision}）。手で直さず、編集画面で直す -->\n{$html}\n",
             0644,
         );
-        // 断片を埋め込んだ公開ページを作り直す（static 版で足した。作れなければ、JSON を書かずに保存できなかったと返す）
-        generate_pages($config);
+        // 今の日時の期間で出し分けた断片を埋め込んで、公開ページを作り直す（static 版で足した。作れなければ、JSON を書かずに保存できなかったと返す）
+        publish_pages($config, new DateTimeImmutable());
         write_atomic($path, encode_json($snapshot), 0600);
         write_atomic(saved_info_path($config, $page['id']), encode_json(['user' => $user, 'time' => $now, 'revision' => $revision]), 0600);
         file_put_contents(
@@ -458,56 +472,256 @@ function saved_info_path(array $config, string $id): string
 // ───────────── 公開ページを作る（おみゆの市花火大会の static 版で足した） ─────────────
 
 /**
- * 設定の generate の公開ページを、ひな形から作り直す。ひな形の印の間を、pages のその ID の断片に置き換える
- * （断片がまだ無いページは、ひな形の印の間の HTML のまま）。印は公開ページにも残す。
- * 作り直すのは 1 つずつにする（ロック）。そのときの断片をすべて読んでから書くので、2 つのページを同時に保存しても、
- * 後から作ったほうが、両方の新しい断片を使う
+ * 設定の generate の公開ページを、ひな形から作り直す。ひな形の印の間を、fragments（ページの ID => 期間で出し分けた断片）に置き換える
+ * （断片がまだ無いページは、ひな形の印の間の HTML のまま）。印は公開ページにも残す。publish_pages が、ロックの中で呼ぶ
  */
-function generate_pages(array $config): void
+function generate_pages(array $config, array $fragments): void
 {
-    if (($config['generate'] ?? []) === []) {
-        return;
+    foreach ($config['generate'] ?? [] as $output => $template) {
+        $source = @file_get_contents($template);
+        if ($source === false) {
+            // 応答にはファイルの場所を入れない（公開ディレクトリの外の場所を見せない）。場所はエラーログに書く
+            error_log(basename(__FILE__) . ": 公開ページのひな形を読めません: {$template}");
+            throw new HttpError(500, '公開ページのひな形を読めないため、公開ページを作れませんでした（サーバのエラーログに場所を書きました）。');
+        }
+        $html = preg_replace_callback(
+            GENERATE_MARK,
+            fn (array $m): string => isset($fragments[$m[2]]) ? "{$m[1]}\n{$fragments[$m[2]]}{$m[4]}" : $m[0],
+            $source,
+        );
+        if ($html === null) {
+            throw new HttpError(500, '公開ページのひな形の印を読めませんでした。');
+        }
+        write_atomic($output, $html, 0644);
     }
+}
+
+// ───────────── 期間で出し分ける（おみゆの市花火大会の static 版で足した） ─────────────
+//
+// 編集画面（editor.js）は、表示条件を評価せずに断片を描いて送る。条件のあるブロックは <template data-tajushin-when="…"> に入っている
+// （tajushin のガイドの「保存するときに描く」）。tajushin.php はそれを保存した断片（pages の fragment。公開しない）とし、そこから
+// 今の日時の期間の中のブロックだけを残した HTML を作って、公開ページ（generate）に埋め込む。
+// 期間の外のブロックは、公開ページに入れない（始まる前のおしらせを、公開ページの HTML から読まれないように）。
+// 期間の始まり・終わりを過ぎたら作り直す。それは、cron で毎分動かす「php tajushin.php tick」が受け持つ（run_command）。
+// 出し分けた日時・次に表示が変わりうる日時・条件のあるブロックの状態は data/schedule.json に書き、tick はそれを見て、
+// 作り直す時が来たかを決める
+
+/**
+ * コマンドラインの入口。cron で毎分動かす（crontab の例: * * * * * /usr/bin/php /home/<利用者>/<置いた場所>/public/tajushin.php tick）。
+ *   tick               作り直す時が来ていたら、公開ページを出し分け直す（publish_if_due）
+ *   tick --now=<日時>   今の代わりに、その日時（時差つきの ISO 8601）で出し分ける。確かめるためのもので、
+ *                      その後の --now の無い tick は、今の日時で出し分け直す
+ * 出し分け直したときだけ 1 行出す（cron は、出力があるとメールで送る）。失敗したら、標準エラーに出して 0 以外で終える
+ */
+function run_command(array $argv): int
+{
+    $args = array_slice($argv, 1);
+    $now = isset($args[1]) && str_starts_with($args[1], '--now=') ? substr($args[1], strlen('--now=')) : null;
+    if (($args[0] ?? null) !== 'tick' || count($args) !== ($now === null ? 1 : 2)) {
+        file_put_contents('php://stderr', '使い方: php ' . basename(__FILE__) . " tick [--now=2027-08-15T17:00+09:00]\n");
+        return 2;
+    }
+    $at = $now === null ? new DateTimeImmutable() : parse_condition_time($now);
+    if ($at === null) {
+        file_put_contents('php://stderr', "--now は時差つきの日時（2027-08-15T17:00+09:00 の形）にしてください: {$now}\n");
+        return 2;
+    }
+    try {
+        $state = publish_if_due(load_config(), $at);
+    } catch (HttpError $e) {
+        file_put_contents('php://stderr', basename(__FILE__) . ": {$e->getMessage()}\n");
+        return 1;
+    }
+    if ($state !== null) {
+        $shown = count(array_filter($state['blocks'], fn (array $block): bool => $block['shown'] === true));
+        echo "{$state['time']} 期間で出し分け直しました（条件のあるブロック " . count($state['blocks']) . " 件のうち、出すもの {$shown} 件）。"
+            . '次に変わりうる日時: ' . ($state['next'] ?? '無し') . "\n";
+    }
+    return 0;
+}
+
+/**
+ * 作り直す時が来ていたら、公開ページを出し分け直し、data/schedule.json に書いた内容を返す（来ていなければ null）。
+ * 作り直すのは、次に変わりうる日時を過ぎたとき、前に出し分けた日時より前のとき（tick --now で先の日時を試した後・時計が戻ったとき）、
+ * 公開ページが無いか、ひな形・保存した断片より古いとき（置いた直後・ひな形を直して置き直したとき・公開ページを消したとき）
+ */
+function publish_if_due(array $config, DateTimeImmutable $at): ?array
+{
+    $state = json_decode((string)@file_get_contents(schedule_path($config)), true);
+    $time = parse_condition_time(is_array($state) ? ($state['time'] ?? null) : null);
+    $next = parse_condition_time(is_array($state) ? ($state['next'] ?? null) : null);
+    $due = $time === null || $at < $time || ($next !== null && $at >= $next) || published_is_stale($config);
+    return $due ? publish_pages($config, $at) : null;
+}
+
+/**
+ * 保存した断片を at の日時で出し分けて公開ページを作り直し、出し分けの状態を data/schedule.json に書く（書いた内容を返す）。
+ * 作り直すのは 1 つずつにする（ロック）。そのときの断片をすべて読んでから書くので、2 つのページを同時に保存しても、
+ * 保存と tick が重なっても、後から作ったほうが、そのときの保存した断片をすべて使う
+ */
+function publish_pages(array $config, DateTimeImmutable $at): array
+{
     ensure_dir($config['data_dir'], 0700);
-    locked("{$config['data_dir']}/generate.lock", function () use ($config): void {
+    return locked("{$config['data_dir']}/publish.lock", function () use ($config, $at): array {
+        $blocks = [];
+        $next = null;
         $fragments = [];
         foreach ($config['pages'] as $id => $page) {
-            $fragment = @file_get_contents($page['fragment']);
-            if ($fragment !== false) {
-                $fragments[(string)$id] = $fragment;
+            $source = @file_get_contents($page['fragment']);
+            if ($source !== false) {
+                $fragments[(string)$id] = resolve_conditions($source, $at, (string)$id, $blocks, $next);
             }
         }
-        foreach ($config['generate'] as $output => $template) {
-            $source = @file_get_contents($template);
-            if ($source === false) {
-                // 応答にはファイルの場所を入れない（公開ディレクトリの外の場所を見せない）。場所はエラーログに書く
-                error_log(basename(__FILE__) . ": 公開ページのひな形を読めません: {$template}");
-                throw new HttpError(500, '公開ページのひな形を読めないため、公開ページを作れませんでした（サーバのエラーログに場所を書きました）。');
-            }
-            $html = preg_replace_callback(
-                GENERATE_MARK,
-                fn (array $m): string => isset($fragments[$m[2]]) ? "{$m[1]}\n{$fragments[$m[2]]}{$m[4]}" : $m[0],
-                $source,
-            );
-            if ($html === null) {
-                throw new HttpError(500, '公開ページのひな形の印を読めませんでした。');
-            }
-            write_atomic($output, $html, 0644);
-        }
+        generate_pages($config, $fragments);
+        $zone = new DateTimeZone(date_default_timezone_get());
+        $state = [
+            'time' => $at->setTimezone($zone)->format(DATE_ATOM),
+            'next' => $next?->setTimezone($zone)->format(DATE_ATOM),
+            'blocks' => $blocks,
+        ];
+        write_atomic(schedule_path($config), encode_json($state), 0600);
+        return $state;
     });
 }
 
-/** 公開ページが無いか、ひな形より古ければ作り直す（置いた直後・ひな形を直して置き直したとき・公開ページを消したとき） */
-function generate_pages_if_stale(array $config): void
+/** 公開ページが無いか、ひな形・保存した断片より古いか */
+function published_is_stale(array $config): bool
 {
+    $inputTimes = [];
+    foreach ($config['pages'] as $page) {
+        $inputTimes[] = @filemtime($page['fragment']);
+    }
     foreach ($config['generate'] ?? [] as $output => $template) {
         $outputTime = @filemtime($output);
-        $templateTime = @filemtime($template);
-        if ($outputTime === false || ($templateTime !== false && $templateTime > $outputTime)) {
-            generate_pages($config);
-            return;
+        if ($outputTime === false) {
+            return true;
+        }
+        foreach ([@filemtime($template), ...$inputTimes] as $inputTime) {
+            if ($inputTime !== false && $inputTime > $outputTime) {
+                return true;
+            }
         }
     }
+    return false;
+}
+
+/**
+ * 断片の中の、表示条件のある <template data-tajushin-when="…"> を at の日時で評価する。tajushin の applyConditions と同じく、
+ * 満たせば中身に置き換え、満たさなければ消す（中身の <template> も続けて評価する）。期間でない条件（端末・サイト独自の種類）が
+ * 残るブロックは、<template> のまま残す（表示されない。このサイトの編集画面では、端末を選べないようにしてある）。
+ * 条件のあるブロックの状態を blocks に足し、期間の始まり・終わりのうち at より後で一番早いものを next にする。
+ * <template> は tajushin の Renderer が描いたもの（中の文は Renderer が無害化してあり、<template> の文字列は出ない）なので、
+ * HTML を解析せずに、文字列で対応する </template> を探す
+ */
+function resolve_conditions(string $html, DateTimeImmutable $at, string $page, array &$blocks, ?DateTimeImmutable &$next): string
+{
+    $result = '';
+    $pos = 0;
+    while (($open = strpos($html, CONDITION_OPEN, $pos)) !== false) {
+        $valueStart = $open + strlen(CONDITION_OPEN);
+        $valueEnd = strpos($html, '">', $valueStart);
+        $close = $valueEnd === false ? false : template_end($html, $valueEnd + 2);
+        if ($close === false) {
+            // 対応する </template> が無い（壊れた断片）。残りはそのまま出す
+            break;
+        }
+        $when = json_decode(html_entity_decode(substr($html, $valueStart, $valueEnd - $valueStart), ENT_QUOTES | ENT_HTML5, 'UTF-8'), true);
+        $inner = substr($html, $valueEnd + 2, $close - $valueEnd - 2);
+        $shown = evaluate_when($when, $at, $next);
+        $blocks[] = ['page' => $page, 'text' => text_summary($inner), 'when' => $when, 'shown' => $shown];
+        $end = $close + strlen('</template>');
+        $result .= substr($html, $pos, $open - $pos);
+        if ($shown === true) {
+            $result .= resolve_conditions($inner, $at, $page, $blocks, $next);
+        } elseif ($shown === null) {
+            $result .= substr($html, $open, $end - $open);
+        }
+        $pos = $end;
+    }
+    return $result . substr($html, $pos);
+}
+
+/** from（<template …> の直後）から、対応する </template> の位置を探す（入れ子の <template> を数える）。無ければ false */
+function template_end(string $html, int $from): int|false
+{
+    $depth = 1;
+    while (preg_match('~<(/?)template[\s>]~i', $html, $m, PREG_OFFSET_CAPTURE, $from)) {
+        $from = $m[0][1] + strlen($m[0][0]);
+        $depth += $m[1][0] === '/' ? -1 : 1;
+        if ($depth === 0) {
+            return $m[0][1];
+        }
+    }
+    return false;
+}
+
+/**
+ * 表示条件の並び（すべてを満たすときだけ出す）を at の日時で評価する。tajushin の evaluateConditions と同じ規則で、
+ * 満たさない条件が 1 つでもあれば false、すべて満たせば true、期間でない条件が残れば null（評価しない）。
+ * 形の崩れた条件は満たさないものとする。期間の始まり・終わりで at より後のものが next より早ければ、next にする
+ */
+function evaluate_when(mixed $when, DateTimeImmutable $at, ?DateTimeImmutable &$next): ?bool
+{
+    if (!is_array($when) || !array_is_list($when)) {
+        return false;
+    }
+    $pending = false;
+    foreach ($when as $condition) {
+        if (!is_array($condition) || array_is_list($condition) || !is_string($condition['kind'] ?? null)) {
+            return false;
+        }
+        if ($condition['kind'] !== 'core:period') {
+            $pending = true;
+            continue;
+        }
+        // 省いた側は false、書いてあって読めなければ null
+        $start = array_key_exists('start', $condition) ? parse_condition_time($condition['start']) : false;
+        $end = array_key_exists('end', $condition) ? parse_condition_time($condition['end']) : false;
+        // start・end のどちらかは要り、start は end より前（tajushin の core:period の check と同じ）
+        if ($start === null || $end === null || ($start === false && $end === false) || ($start !== false && $end !== false && $start >= $end)) {
+            return false;
+        }
+        foreach ([$start, $end] as $time) {
+            if ($time !== false && $time > $at && ($next === null || $time < $next)) {
+                $next = $time;
+            }
+        }
+        if (($start !== false && $at < $start) || ($end !== false && $at >= $end)) {
+            return false;
+        }
+    }
+    return $pending ? null : true;
+}
+
+/** 表示条件の日時（時差つきの ISO 8601。tajushin の core:period と同じ形）を読む。形が違うか、無い日（2 月 30 日など）なら null */
+function parse_condition_time(mixed $value): ?DateTimeImmutable
+{
+    if (
+        !is_string($value) ||
+        !preg_match(CONDITION_TIME, $value) ||
+        !checkdate((int)substr($value, 5, 2), (int)substr($value, 8, 2), (int)substr($value, 0, 4))
+    ) {
+        return null;
+    }
+    try {
+        return new DateTimeImmutable($value);
+    } catch (Exception) {
+        return null;
+    }
+}
+
+/** ブロックの HTML を、data/schedule.json で見分けるための短い文にする（タグを外し、40 文字まで） */
+function text_summary(string $html): string
+{
+    $text = html_entity_decode((string)preg_replace('/<[^>]*>/', ' ', $html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $text = trim((string)preg_replace('/\s+/u', ' ', $text));
+    return preg_match('/^(.{40})./us', $text, $m) ? "{$m[1]}…" : $text;
+}
+
+/** 出し分けの記録（出し分けた日時・次に変わりうる日時・条件のあるブロックの状態） */
+function schedule_path(array $config): string
+{
+    return $config['data_dir'] . '/schedule.json';
 }
 
 // ───────────── 画面 ─────────────
@@ -640,8 +854,8 @@ function login_page(?string $error): never
 /** 編集できるページの一覧 */
 function pages_page(array $config): never
 {
-    // 置いた直後・ひな形を直して置き直したときは、ここで公開ページを作る（static 版で足した）
-    generate_pages_if_stale($config);
+    // 置いた直後・ひな形を直して置き直したときは、ここで公開ページを作る。cron が動いていなくても、期間の出し分けを今に合わせる（static 版で足した）
+    publish_if_due($config, new DateTimeImmutable());
     $items = '';
     foreach ($config['pages'] as $id => $page) {
         $saved = json_decode((string)@file_get_contents(saved_info_path($config, $id)), true);
@@ -660,8 +874,8 @@ function pages_page(array $config): never
 /** 編集画面。tajushin の配布物と editor.js を読み、この PHP の API（boot の api）を保存先にして mountEditor を開く */
 function editor_page(array $config, array $page): never
 {
-    // プレビューは公開ページを読むので、無ければ先に作る（static 版で足した）
-    generate_pages_if_stale($config);
+    // プレビューは公開ページを読むので、無ければ先に作り、期間の出し分けも今に合わせておく（static 版で足した）
+    publish_if_due($config, new DateTimeImmutable());
     $boot = [
         'page' => $page['id'],
         'preview' => $page['preview'],
